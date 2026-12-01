@@ -5,6 +5,7 @@ import { RTC_DECLINE_BACKOFF_CAP_MS } from './rtc-force-probe';
 
 /** 信令里没有独立的 busy/reject。decline 走现有 rtc.signal SDP：旧对端把未知 type 丢掉，不抛。 */
 export const DC_OFFER_DECLINE_TYPE = 'decline';
+const DECLINE_SCOPE_PROMOTE = 'promote';
 
 export type DcOfferDeclineReason = DcOfferBlockReason;
 
@@ -14,6 +15,8 @@ export type DcOfferDeclineExtra = {
   until?: number | null;
   retryAfterMs?: number | null;
   epoch?: number | null;
+  /** 冷却来自路由层 DC 晋升退避（对端 live 是 ws-secure），不是熔断。 */
+  promote?: boolean;
 };
 
 export type DcOfferDeclineDetail = {
@@ -21,6 +24,7 @@ export type DcOfferDeclineDetail = {
   until: number | null;
   retryAfterMs: number | null;
   epoch: number | null;
+  promote?: boolean;
 };
 
 /**
@@ -43,6 +47,7 @@ export function encodeDcOfferDecline(
   if (extra?.epoch != null && Number.isSafeInteger(extra.epoch) && extra.epoch >= 0) {
     body.epoch = extra.epoch;
   }
+  if (extra?.promote === true) body.scope = DECLINE_SCOPE_PROMOTE;
   return JSON.stringify(body);
 }
 
@@ -60,6 +65,7 @@ export function readDcOfferDeclineDetail(
       until?: unknown;
       retryAfterMs?: unknown;
       epoch?: unknown;
+      scope?: unknown;
     };
     if (parsed.sdp !== 'disabled' && parsed.sdp !== 'cooling') return null;
     return {
@@ -67,6 +73,7 @@ export function readDcOfferDeclineDetail(
       until: finiteMs(parsed.until),
       retryAfterMs: finiteMs(parsed.retryAfterMs),
       epoch: finiteEpoch(parsed.epoch),
+      ...(parsed.scope === DECLINE_SCOPE_PROMOTE ? { promote: true } : {}),
     };
   } catch {
     return null;
@@ -101,6 +108,7 @@ export class DcDeclinedError extends Error {
   readonly until: number | null;
   readonly retryAfterMs: number | null;
   readonly epoch: number | null;
+  readonly promote: boolean;
 
   constructor(detail: DcOfferDeclineDetail) {
     super('dc-declined');
@@ -109,6 +117,7 @@ export class DcDeclinedError extends Error {
     this.until = detail.until;
     this.retryAfterMs = detail.retryAfterMs;
     this.epoch = detail.epoch;
+    this.promote = detail.promote === true;
   }
 }
 
@@ -119,6 +128,7 @@ export function dcDeclineNoticeOf(err: unknown): DcOfferDeclineDetail | null {
       until: err.until,
       retryAfterMs: err.retryAfterMs,
       epoch: err.epoch,
+      promote: err.promote,
     };
   }
   return null;
@@ -176,6 +186,7 @@ export function dcOfferDeclineCtl(opts: {
   until?: number | null;
   retryAfterMs?: number | null;
   epoch?: number | null;
+  promote?: boolean;
 }): {
   t: 'rtc.signal';
   rtcSession: string;
@@ -192,6 +203,7 @@ export function dcOfferDeclineCtl(opts: {
       until: opts.until,
       retryAfterMs: opts.retryAfterMs,
       epoch: opts.epoch,
+      promote: opts.promote,
     }),
   };
 }

@@ -13,10 +13,17 @@ export function declineIncomingWake(input: {
   fromNodeId: string;
   msg: RtcSignalMessage;
   send: (msg: RtcSignalMessage) => void;
+  /** 路由层 DC 晋升退避剩余毫秒：> 0 时不起 ICE，直接回 cooling。 */
+  promoteCoolingMs?: number;
 }): boolean {
-  const reason = input.breaker.inboundBlock(input.fromNodeId);
-  if (!reason || !wakingOfferRefused(reason)) return false;
-  const cooldown = input.breaker.refusalCooldown(input.fromNodeId);
+  const blocked = input.breaker.inboundBlock(input.fromNodeId);
+  const promoteMs = input.promoteCoolingMs ?? 0;
+  const refused = blocked != null && wakingOfferRefused(blocked);
+  if (!refused && promoteMs <= 0) return false;
+  const reason: DcOfferBlockReason = refused && blocked ? blocked : 'cooling';
+  const cooldown = refused
+    ? input.breaker.refusalCooldown(input.fromNodeId)
+    : { until: null, retryAfterMs: promoteMs };
   const session = input.msg.rtcSession || peerRtcSession(input.selfId, input.fromNodeId);
   const ctl = dcOfferDeclineCtl({
     rtcSession: session,
@@ -24,6 +31,7 @@ export function declineIncomingWake(input: {
     reason,
     until: cooldown.until,
     retryAfterMs: cooldown.retryAfterMs,
+    promote: !refused,
   });
   input.send({
     rtcSession: ctl.rtcSession,

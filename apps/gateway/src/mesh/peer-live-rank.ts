@@ -55,10 +55,10 @@ export function applyExistingLive(
 export function earlyTrackResult(
   intercept: TrackIntercept | undefined,
   prev: LivePeer | undefined,
-  close: (reason: string) => void
+  close: (reason: string, retryAfterMs?: number) => void
 ): { result: LinkSession | null } | null {
   if (!intercept || intercept.action === 'continue') return null;
-  if (intercept.action === 'reject') close(intercept.reason);
+  if (intercept.action === 'reject') close(intercept.reason, intercept.retryAfterMs);
   return { result: prev?.session ?? null };
 }
 

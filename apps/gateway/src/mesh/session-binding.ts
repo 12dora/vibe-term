@@ -24,6 +24,8 @@ export type BindingHandlers = {
   queueStreams?: boolean;
   onStream?: (stream: LinkStream) => void;
   onCtl?: (bytes: Uint8Array) => void;
+  /** follower 候选：收到 leader 已装上的证据（link.hello / node.status / 入站用户流）。 */
+  onLeaderProof?: () => void;
 };
 
 type Binding = {
@@ -34,6 +36,7 @@ type Binding = {
   queueStreams: boolean;
   onStream: ((stream: LinkStream) => void) | null;
   onCtl: ((bytes: Uint8Array) => void) | null;
+  onLeaderProof: (() => void) | null;
   claimed: boolean;
   closedOnce: boolean;
   ctlBuf: Uint8Array[];
@@ -108,9 +111,11 @@ export function claimSession(session: LinkSession, handlers: BindingHandlers): v
   binding.queueStreams = handlers.queueStreams === true;
   binding.onStream = handlers.onStream ?? null;
   binding.onCtl = handlers.onCtl ?? null;
+  binding.onLeaderProof = handlers.onLeaderProof ?? null;
   binding.claimed = true;
   flushCtl(binding);
   flushStreams(binding);
+  if (binding.streamBuf.length > 0) noteLeaderProof(binding);
 }
 
 export function setSessionRole(session: LinkSession, role: SessionRole): void {
@@ -119,6 +124,7 @@ export function setSessionRole(session: LinkSession, role: SessionRole): void {
   binding.role = role;
   if (role !== 'live' && role !== 'retiring') return;
   binding.queueStreams = false;
+  binding.onLeaderProof = null;
   flushStreams(binding);
   replayHeld(binding);
 }
@@ -133,6 +139,7 @@ export function markSessionDead(session: LinkSession, peerId: string): void {
   binding.claimed = true;
   binding.onStream = null;
   binding.onCtl = null;
+  binding.onLeaderProof = null;
   closeOnce(binding, 'stale-link');
   flushStreams(binding);
 }
@@ -167,6 +174,7 @@ function blank(session: LinkSession): Binding {
     queueStreams: true,
     onStream: null,
     onCtl: null,
+    onLeaderProof: null,
     claimed: false,
     closedOnce: false,
     ctlBuf: [],
@@ -179,6 +187,7 @@ function dispatchStream(binding: Binding, stream: LinkStream): void {
   if (stream.dead) return;
   if (!binding.claimed || binding.queueStreams) {
     binding.streamBuf.push(stream);
+    if (binding.claimed) noteLeaderProof(binding);
     return;
   }
   if (binding.role === 'dead') {
@@ -207,7 +216,7 @@ function dispatchCtl(binding: Binding, bytes: Uint8Array): void {
   const msg = parseOpenPayload(bytes);
   const type = msg && typeof msg.t === 'string' ? msg.t : '';
   if (type === ROUTE_PROMOTED_CTL) {
-    for (const handler of promotedHandlers) handler(binding.peerId, binding.session);
+    dispatchPromoted(binding, bytes);
     return;
   }
   if (!binding.claimed) {
@@ -218,12 +227,39 @@ function dispatchCtl(binding: Binding, bytes: Uint8Array): void {
     answerPing(binding, msg);
     return;
   }
-  if (binding.role === 'candidate' && type !== 'pong') {
-    binding.heldForOwner.push(bytes);
+  if (binding.role === 'candidate' && heldForCandidateOwner(type)) {
+    holdForOwner(binding, type, bytes);
     return;
   }
   if (binding.role === 'parked' || binding.role === 'dead') return;
   binding.onCtl?.(bytes);
+}
+
+/** 认领前到的也先派发（pending-measure 按 session 认），再留一份等认领后重放给候选。 */
+function dispatchPromoted(binding: Binding, bytes: Uint8Array): void {
+  if (!binding.claimed) binding.ctlBuf.push(bytes);
+  for (const handler of promotedHandlers) handler(binding.peerId, binding.session);
+}
+
+function holdForOwner(binding: Binding, type: string, bytes: Uint8Array): void {
+  binding.heldForOwner.push(bytes);
+  if (LEADER_PROOF_CTL.has(type)) noteLeaderProof(binding);
+}
+
+/** 候选只直接收 pong 与 link.route-close（对端拒绝晋升时的退避），其余等升成 live 再回放。 */
+function heldForCandidateOwner(type: string): boolean {
+  return type !== 'pong' && type !== 'link.route-close';
+}
+
+/** 测量中的 leader 不在候选上发这些；收到即说明对端已把它装成 live。 */
+const LEADER_PROOF_CTL = new Set(['link.hello', 'node.status']);
+
+function noteLeaderProof(binding: Binding): void {
+  if (binding.role !== 'candidate') return;
+  const proof = binding.onLeaderProof;
+  if (!proof) return;
+  binding.onLeaderProof = null;
+  proof();
 }
 
 function flushCtl(binding: Binding): void {

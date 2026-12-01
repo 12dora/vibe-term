@@ -179,6 +179,7 @@ export class PeerManager extends PeerCollaboratorHost {
       isTrusted: this.isTrusted,
       maybeUpgrade: (nodeId, upgradeOpts) => this.maybeUpgrade(nodeId, upgradeOpts),
       handleIncomingRtcWake: (fromNodeId, msg) => this.handleIncomingRtcWake(fromNodeId, msg),
+      promoteCoolingMs: (nodeId) => this.routes.dcPromoteCoolingMs(nodeId),
     };
   }
 
@@ -344,9 +345,16 @@ export class PeerManager extends PeerCollaboratorHost {
       this.maybeUpgrade(nodeId, { cooldown: true });
       return;
     }
-    for (const id of this.state.live.keys()) {
+    for (const id of [...this.state.live.keys()]) {
       this.maybeUpgrade(id, { cooldown: true });
+      this.maybeRecheckWs(id);
     }
+  }
+
+  /** 15 s 扫描：live DC 回头复测 ws-secure，与 maybeUpgrade 同一套暂停 / 选路门。 */
+  private maybeRecheckWs(nodeId: string): void {
+    if (isNodePaused(nodeId) || !this.routes.allowsUpgrade(nodeId, false)) return;
+    this.dcUpgrade.recheckWs(nodeId);
   }
 
   noteRelayPresence(nodeId: string, online: boolean): boolean {

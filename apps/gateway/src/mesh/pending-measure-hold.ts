@@ -125,7 +125,12 @@ export function remoteDirectBlocked(coord: object, nodeId: string, now: number):
   return now < (state.until.get(nodeId) ?? 0);
 }
 
+const promotedSent = new WeakSet<LinkSession>();
+
+/** 每条 session 只发一次：候选判定装上与 installLive 直装都会走到这里。 */
 export function signalRoutePromoted(session: LinkSession): void {
+  if (promotedSent.has(session)) return;
+  promotedSent.add(session);
   quiet(() => session.ctl.send(encodeJsonBytes({ t: ROUTE_PROMOTED_CTL })));
 }
 

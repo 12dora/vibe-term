@@ -14,6 +14,11 @@ const ROUTE_DECLINE_REASONS = new Set([
   'route-relay',
 ]);
 
+/** DC 晋升被拒 / 退避：对端据此只按「live 是 ws-secure」理解这次冷却。 */
+export function isPromoteCloseReason(reason: unknown): boolean {
+  return reason === 'dc-promote-reject' || reason === 'dc-promote-backoff';
+}
+
 /** 路由主动拆已建立的 DC 前，先在这条 session 上发 link.route-close，再发 decline。 */
 export function signalRouteDecline(input: {
   selfId: string;
@@ -38,6 +43,7 @@ export function signalRouteDecline(input: {
       reason: 'cooling',
       retryAfterMs,
       epoch: input.epoch,
+      promote: isPromoteCloseReason(input.reason),
     })
   );
   quiet(() => input.session.ctl.send(routeClose));
@@ -56,6 +62,7 @@ export function closeRouteSession(input: {
   also?: LinkSession | null;
   reason: string;
   epoch?: number;
+  retryAfterMs?: number;
 }): void {
   takeSessionRtcUnsub(input.session)?.();
   signalRouteDecline(input);

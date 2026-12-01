@@ -175,6 +175,8 @@ export type RtcWakePorts = {
   hasDcInflight?: (nodeId: string) => boolean;
   sendPeerCtl: (live: RtcWakeLivePeer, payload: Record<string, unknown>) => void;
   uplinkSendCtl: (payload: UplinkRtcSignal) => void;
+  /** 路由层 DC 晋升退避剩余毫秒（0 = 不在退避）。 */
+  promoteCoolingMs?: (nodeId: string) => number;
 };
 
 export class RtcWakeGate {
@@ -305,6 +307,7 @@ export class RtcWakeGate {
       fromNodeId,
       msg,
       send: (signal) => this.sendRtcSignal(fromNodeId, signal),
+      promoteCoolingMs: this.ports.promoteCoolingMs?.(fromNodeId) ?? 0,
     });
   }
 

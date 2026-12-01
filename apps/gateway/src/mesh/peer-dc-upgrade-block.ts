@@ -1,4 +1,5 @@
 import type { LinkSession } from '@vibeterm/shared/link';
+import type { WsRecheckPorts } from './peer-ws-recheck';
 import type { MeshScheduler, PeerTransportKind } from './types';
 
 /** pending / 非本次升级的 DC 在途时，短冷却后再拨；0 会热循环，15s 扫描会丢升级。 */
@@ -46,6 +47,7 @@ export type DcUpgradePorts = {
   allowsUpgrade?: (nodeId: string) => boolean;
   peerCapability?: (nodeId: string) => { version: string | null; directCapable: boolean } | null;
   dcProven?: (nodeId: string) => boolean;
+  wsRecheck?: WsRecheckPorts;
 };
 
 export function isUpgradeBlockedByInflight(

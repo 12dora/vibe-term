@@ -196,7 +196,7 @@ const ROUTE_CLOSE_REASONS = new Set([
 ]);
 export const ROUTE_CLOSE_DEFAULT_MS = 60_000;
 
-const routeCloseByLive = new WeakMap<LivePeer, { until: number }>();
+const routeCloseByLive = new WeakMap<LivePeer, { until: number; promote: boolean }>();
 
 /** 已建立 DC 上的选路关闭。旧对端不认识这条 ctl，直接丢掉。 */
 export function noteIncomingRouteClose(
@@ -209,19 +209,29 @@ export function noteIncomingRouteClose(
   const raw = msg.retryAfterMs;
   const retryAfterMs =
     typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : ROUTE_CLOSE_DEFAULT_MS;
-  routeCloseByLive.set(live, { until: now + retryAfterMs });
+  routeCloseByLive.set(live, {
+    until: now + retryAfterMs,
+    promote: reason === 'dc-promote-reject' || reason === 'dc-promote-backoff',
+  });
 }
 
 /** 随后的 channel-closed 不计失败，并按对端给的 retryAfter 冷却再拨 DC。 */
 export function applyRouteCloseCooldown(
-  breaker: { noteRemoteRefusal(peer: string, until: number | null, now?: number): void },
+  breaker: {
+    noteRemoteRefusal(
+      peer: string,
+      until: number | null,
+      now?: number,
+      opts?: { promote?: boolean }
+    ): void;
+  },
   live: LivePeer | undefined,
   peer: string,
   reason: string
 ): boolean {
   const mark = live ? routeCloseByLive.get(live) : undefined;
   if (live && mark) routeCloseByLive.delete(live);
-  if (mark) breaker.noteRemoteRefusal(peer, mark.until);
+  if (mark) breaker.noteRemoteRefusal(peer, mark.until, undefined, { promote: mark.promote });
   return isIntentionalDcLoss(reason) || mark != null;
 }
 

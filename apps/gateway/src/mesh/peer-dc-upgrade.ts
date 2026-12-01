@@ -17,6 +17,7 @@ import {
   noteBackgroundDcUpgradeAttempt,
 } from './peer-dc-upgrade-gate';
 import { RelayPresenceGap } from './peer-reconnect-wake';
+import { WsRecheckScheduler } from './peer-ws-recheck';
 import {
   type DcRearmSource,
   type RtcDialBreaker,
@@ -55,6 +56,7 @@ export class DcUpgradeCoordinator {
   private readonly blockedWatches = new Set<string>();
   private readonly presenceGap = new RelayPresenceGap();
   private readonly ports: DcUpgradePorts;
+  private readonly wsRecheck: WsRecheckScheduler | null;
   private readonly capSnap = new Map<
     string,
     { version: string | null; directCapable: boolean; at: number }
@@ -68,6 +70,13 @@ export class DcUpgradeCoordinator {
       }),
       () => this.ports.scheduler.now()
     );
+    const recheck = ports.wsRecheck;
+    this.wsRecheck = recheck
+      ? new WsRecheckScheduler({
+          ...recheck,
+          busy: (nodeId) => this.dialBusy(nodeId) || recheck.busy(nodeId),
+        })
+      : null;
   }
 
   startScan(tick: () => void): void {
@@ -171,6 +180,7 @@ export class DcUpgradeCoordinator {
     this.presenceGap.reset();
     this.capSnap.clear();
     this.blockedWatches.clear();
+    this.wsRecheck?.dispose();
     this.dcBreaker.reset();
   }
 
@@ -355,7 +365,14 @@ export class DcUpgradeCoordinator {
     this.noteLiveDcHealth();
     for (const nodeId of this.ports.live().keys()) {
       this.maybeUpgrade(nodeId, { cooldown: true });
+      this.recheckWs(nodeId);
     }
+  }
+
+  /** live DC 复测 ws-secure（R3）；生产由 PeerManager 的 15 s 扫描逐对端调用。 */
+  recheckWs(nodeId: string): boolean {
+    if (this.ports.stopped()) return false;
+    return this.wsRecheck?.maybeRecheck(nodeId) === true;
   }
 
   noteLiveDcHealth(): void {
@@ -554,6 +571,14 @@ export class DcUpgradeCoordinator {
 
   private wsSecureCandidate(live: DcUpgradeLivePeer): boolean {
     return live.transport === 'relay' && this.ports.hasWsSecureCandidate(live.peerNodeId);
+  }
+  private dialBusy(nodeId: string): boolean {
+    return (
+      this.wsUpgradeInflight.has(nodeId) ||
+      this.ports.upgrading().has(nodeId) ||
+      this.ports.pending().has(nodeId) ||
+      this.ports.hasDcInflight(nodeId)
+    );
   }
   private dcLegBlocked(nodeId: string): boolean {
     if (this.ports.canDialDirect && !this.ports.canDialDirect(nodeId, { peerInitiated: false })) {

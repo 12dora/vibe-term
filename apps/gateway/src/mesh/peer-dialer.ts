@@ -159,11 +159,12 @@ export class PeerDialer {
     });
   }
 
-  dialWsReroll(nodeId: string): Promise<LinkSession | null> {
+  /** `from='dc'`：live DC 时只拨 ws-secure 复测，绕过 dial() 的 rank 地板。 */
+  dialWsReroll(nodeId: string, from: PeerTransportKind = 'ws-secure'): Promise<LinkSession | null> {
     const live = this.state.live.get(nodeId);
     const blocked =
       this.state.stopped ||
-      live?.transport !== 'ws-secure' ||
+      live?.transport !== from ||
       winningDialInitiator(this.state.identity.nodeId, nodeId) !== this.state.identity.nodeId;
     if (blocked || !live) return Promise.resolve(null);
     const attempt = emptyDirectAttempt(this.state.scheduler.now());

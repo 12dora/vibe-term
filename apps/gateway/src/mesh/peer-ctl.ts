@@ -48,6 +48,8 @@ export type PeerCtlHost = {
   isTrusted: (nodeId: string) => boolean;
   maybeUpgrade: (nodeId: string, opts: PeerUpgradeOpts) => void;
   handleIncomingRtcWake: (fromNodeId: string, msg: RtcSignalMessage) => void;
+  /** 路由层 DC 晋升退避剩余毫秒（0 = 不在退避）。退避中入站 offer 直接回 cooling。 */
+  promoteCoolingMs?: (nodeId: string) => number;
 };
 
 function runCtlAsync(kind: string, peer: string, work: () => Promise<void>): void {
@@ -109,6 +111,19 @@ function pushRtcInbox(host: PeerCtlHost, fromNodeId: string, msg: RtcSignalMessa
   return true;
 }
 
+function offerDeclineCooldown(
+  host: PeerCtlHost,
+  fromNodeId: string,
+  block: DcOfferBlockReason | null,
+  promoteMs: number
+): { until: number | null | undefined; retryAfterMs: number } {
+  if (!block && promoteMs > 0) return { until: null, retryAfterMs: promoteMs };
+  const cooldown = host.dcUpgrade.dcBreaker.refusalCooldown?.(fromNodeId);
+  const retryAfterMs =
+    cooldown?.retryAfterMs && cooldown.retryAfterMs > 0 ? cooldown.retryAfterMs : 30_000;
+  return { until: cooldown?.until, retryAfterMs };
+}
+
 function declineBlockedInboundOffer(
   host: PeerCtlHost,
   fromNodeId: string,
@@ -119,21 +134,21 @@ function declineBlockedInboundOffer(
   if (decoded?.type !== 'offer') return 'n/a';
   const breaker = host.dcUpgrade.dcBreaker;
   const block = breaker.inboundBlock(fromNodeId);
-  if (!block && breaker.shouldAcceptAnswer(fromNodeId)) {
+  const promoteMs = host.promoteCoolingMs?.(fromNodeId) ?? 0;
+  if (!block && promoteMs <= 0 && breaker.shouldAcceptAnswer(fromNodeId)) {
     breaker.noteInboundAccepted?.(fromNodeId);
     breaker.noteAnswerAccepted?.(fromNodeId);
     return 'accepted';
   }
-  const reason = block ?? 'cooling';
-  const cooldown = breaker.refusalCooldown?.(fromNodeId);
+  const cooldown = offerDeclineCooldown(host, fromNodeId, block, promoteMs);
   const ctl = dcOfferDeclineCtl({
     rtcSession: msg.rtcSession || peerRtcSession(host.identity.nodeId, fromNodeId),
     to: fromNodeId,
-    reason,
-    until: cooldown?.until,
-    retryAfterMs:
-      cooldown?.retryAfterMs && cooldown.retryAfterMs > 0 ? cooldown.retryAfterMs : 30_000,
+    reason: block ?? 'cooling',
+    until: cooldown.until,
+    retryAfterMs: cooldown.retryAfterMs,
     epoch: decoded.epoch,
+    promote: !block && promoteMs > 0,
   });
   const signal: RtcSignalMessage = {
     rtcSession: ctl.rtcSession,

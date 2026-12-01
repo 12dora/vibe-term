@@ -21,6 +21,26 @@ export const DC_PROMOTE_ADDITIVE_MS = 200;
 export const DC_PROMOTE_BACKOFF_MS = 60_000;
 export const DC_PROMOTE_MEASURE_TIMEOUT_MS = 3_000;
 
+/** DC 替换已测 RTT 的 ws-secure：必须不慢于 ws + max(10 ms, 10%)；没测到样本则拒绝。 */
+export const DC_OVER_WS_ADDITIVE_MS = 10;
+export const DC_OVER_WS_RATIO = 0.1;
+/** DC 晋升被拒后的退避：起步 VIBETERM_DC_PROMOTE_BACKOFF_MS，翻倍封顶 30 min。 */
+export const DC_PROMOTE_BACKOFF_CAP_MS = 30 * 60 * 1000;
+
+export function dcOverWsMarginMs(wsMs: number): number {
+  return Math.max(DC_OVER_WS_ADDITIVE_MS, DC_OVER_WS_RATIO * wsMs);
+}
+
+export function dcNotSlowerThanWs(dcMs: number, wsMs: number): boolean {
+  return dcMs <= wsMs + dcOverWsMarginMs(wsMs);
+}
+
+export function nextDcPromoteBackoffMs(prevMs: number | null | undefined): number {
+  const start = dcPromoteBackoffMs();
+  if (prevMs == null || prevMs <= 0) return start;
+  return Math.max(start, Math.min(prevMs * 2, DC_PROMOTE_BACKOFF_CAP_MS));
+}
+
 export function dcPromoteRatio(): number {
   return envFloat('VIBETERM_DC_PROMOTE_RATIO', DC_PROMOTE_RATIO, 1);
 }

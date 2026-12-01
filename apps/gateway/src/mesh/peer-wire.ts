@@ -103,7 +103,8 @@ function wireRoutesAndUpgrade(ctx: WireCtx): void {
     scheduler,
     live: () => state.live,
     dialDc: (nodeId, opts) => parts.dialer.dial(nodeId, opts),
-    shouldTryDc: (nodeId) => parts.dialer.shouldTryDc(nodeId),
+    shouldTryDc: (nodeId) =>
+      parts.dialer.shouldTryDc(nodeId) && !parts.routes.dcPromoteCooling(nodeId),
     dcCapable: (nodeId) => parts.dialer.dcCapable(nodeId),
     emitLinkInfo: (live) => parts.registry.emitLinkInfo(live as LivePeer),
     log: rtcLog,
@@ -140,6 +141,17 @@ function wireRoutesAndUpgrade(ctx: WireCtx): void {
       const live = state.live.get(nodeId);
       return live != null && isLiveDcProven(live);
     },
+    wsRecheck: {
+      now: () => scheduler.now(),
+      selfId: () => state.identity.nodeId,
+      live: (nodeId) => state.live.get(nodeId),
+      mode: () => parts.routes.mode(),
+      isDegraded: (nodeId) => parts.routes.isDegraded(nodeId),
+      hasWsEndpoints: (nodeId) => parts.dialer.hasWsSecureCandidate(nodeId),
+      busy: (nodeId) =>
+        parts.routes.hasCandidate(nodeId) || parts.dialer.hasWsRerollInflight(nodeId),
+      dial: (nodeId) => parts.dialer.dialWsReroll(nodeId, 'dc'),
+    },
   });
   bindIceConfigRearm(() => parts.dcUpgrade.onIceConfigChanged());
 }
@@ -158,7 +170,8 @@ function wireRtcWake(ctx: WireCtx): void {
     stopped: () => state.stopped,
     isTrusted: (nodeId) => hooks.isTrusted(nodeId),
     live: () => state.live,
-    shouldTryDc: (nodeId) => parts.dialer.shouldTryDc(nodeId),
+    shouldTryDc: (nodeId) =>
+      parts.dialer.shouldTryDc(nodeId) && !parts.routes.dcPromoteCooling(nodeId),
     pending: () => state.pending,
     upgrading: () => state.upgrading,
     wantsUpgrade: (live) => hooks.wantsUpgrade(live as LivePeer),
@@ -168,6 +181,7 @@ function wireRtcWake(ctx: WireCtx): void {
     hasDcInflight: (nodeId) => parts.dialer.hasDcInflight(nodeId),
     sendPeerCtl: (live, payload) => sendPeerCtlQuiet(live as LivePeer, payload),
     uplinkSendCtl: (payload) => state.uplink.sendCtl(payload),
+    promoteCoolingMs: (nodeId) => parts.routes.dcPromoteCoolingMs(nodeId),
   });
 }
 
@@ -201,7 +215,8 @@ function wireStatusDrainReroll(ctx: WireCtx): void {
   parts.reroll = new DcRerollCoordinator(state, {
     breakerAllows: (nodeId) => parts.dcUpgrade.dcBreaker.shouldTry(nodeId).allow,
     hasDcInflight: (nodeId) => parts.dialer.hasDcInflight(nodeId),
-    hasWsRerollInflight: (nodeId) => parts.dialer.hasWsRerollInflight(nodeId),
+    hasWsRerollInflight: (nodeId) =>
+      parts.dialer.hasWsRerollInflight(nodeId) || parts.routes.hasCandidate(nodeId),
     dcCapable: (nodeId) => parts.dialer.dcCapable(nodeId),
     willAttemptUpgrade: (nodeId) => parts.dcUpgrade.willAttemptUpgrade(nodeId),
     dialReroll: (nodeId, rerollOpts) => parts.dialer.dialDcReroll(nodeId, rerollOpts),
@@ -248,7 +263,13 @@ function wireRegistry(ctx: WireCtx): void {
       ensureGate: (nodeId) => hooks.ensureGate(nodeId),
       ensureIncomingWakeGate: (nodeId) => hooks.ensureIncomingWakeGate(nodeId),
       onPeerReconnected: (nodeId) => parts.dcUpgrade.onPeerReconnected(nodeId),
-      notifyTransport: (nodeId) => parts.waiters.notifyTransport(nodeId),
+      notifyTransport: (nodeId) => {
+        parts.routes.onLiveChanged(nodeId);
+        if (state.live.get(nodeId)?.transport === 'relay') {
+          parts.dcUpgrade.dcBreaker.clearPromoteRefusal(nodeId);
+        }
+        parts.waiters.notifyTransport(nodeId);
+      },
       notifyLive: (nodeId, session) => parts.waiters.notifyLive(nodeId, session),
       onRttSample: (live, sampleMs) => {
         parts.routes.onRttSample(live, sampleMs);

@@ -19,6 +19,7 @@ import {
 } from './pending-measure-hold';
 import { CandidateHold, type CandidateOffer } from './route-degrade-hold';
 import { type PeerRouteRecord, emptyRouteRecord, formatRouteSwitch } from './route-degrade-record';
+import { resetPromoteBackoff } from './route-hold-candidate';
 import type { MeshRouteModeStore } from './route-mode-store';
 import {
   ROUTE_DEGRADE_CONSECUTIVE,
@@ -59,7 +60,7 @@ export type TrackInterceptInput = {
 
 export type TrackIntercept =
   | { action: 'continue' }
-  | { action: 'reject'; reason: string }
+  | { action: 'reject'; reason: string; retryAfterMs?: number }
   | { action: 'hold' };
 
 export type RouteDegradePorts = {
@@ -106,6 +107,7 @@ export class RouteDegradeCoordinator {
       resetPeer: (peerId) => this.resetPeer(peerId),
       armDegradedBackoff: (peerId) => this.armBackoff(peerId, true),
       watchMeasure: (session, peerId) => armPendingMeasureWatch(this, session, peerId),
+      recordPathRtt: (peerId, kind, rttMs) => ports.state.pathRtt.record(peerId, { kind, rttMs }),
       forceInstall: (...args) => this.ports.forceInstall(...args),
       finishRetire: (live, reason) => this.ports.finishRetire(live, reason),
     });
@@ -227,8 +229,28 @@ export class RouteDegradeCoordinator {
     }
   }
 
-  noteCandidateSample(peerId: string, sampleMs: number): void {
-    this.hold.noteSample(peerId, sampleMs);
+  noteCandidateSample(peerId: string, sampleMs: number, session?: LinkSession): void {
+    this.hold.noteSample(peerId, sampleMs, session);
+  }
+
+  /** DC 晋升被拒后的退避期内（相对当前 live transport），后台升级不再拨 DC。 */
+  dcPromoteCooling(peerId: string): boolean {
+    return this.dcPromoteCoolingMs(peerId) > 0;
+  }
+
+  /** 退避剩余毫秒：入站 wake / offer 据此回 cooling decline。非 auto 恒为 0。 */
+  dcPromoteCoolingMs(peerId: string): number {
+    return this.mode() === 'auto' ? this.hold.promoteCoolingMs(peerId) : 0;
+  }
+
+  /** live 换了（安装 / 退役回升）：装上 DC 或 transport 变了，晋升退避从起步值重来。 */
+  onLiveChanged(peerId: string): void {
+    const transport = this.ports.state.live.get(peerId)?.transport;
+    const rec = this.peers.get(peerId);
+    if (!transport || !rec) return;
+    const owner = rec.promoteBackoffTransport;
+    if (transport !== 'dc' && (owner == null || owner === transport)) return;
+    resetPromoteBackoff(rec);
   }
 
   private snapshot(peerId: string, streamClass: MeshStreamClass) {
@@ -377,7 +399,7 @@ export class RouteDegradeCoordinator {
     this.lastMode = mode;
     if (mode === prev) return;
     for (const peerId of this.hold.ids()) {
-      if (mode === 'direct') this.hold.promoteNow(peerId);
+      if (mode === 'direct') this.hold.promoteForDirectMode(peerId);
       else this.hold.drop(peerId, 'route-mode');
     }
     for (const peerId of [...this.peers.keys()]) this.resetPeer(peerId);

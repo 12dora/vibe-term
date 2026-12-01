@@ -39,7 +39,7 @@ import { type LivePeer, peerDropPlan } from './peer-reconnect-wake';
 import { PEER_RTC_WAKE_COOLDOWN_MS } from './peer-rtc-wake';
 import * as sideRelay from './peer-side-relay';
 import { quiet } from './peer-ws-race';
-import { rememberLinkTransport } from './pending-measure-hold';
+import { rememberLinkTransport, signalRoutePromoted } from './pending-measure-hold';
 import { getRelayDialBreaker } from './relay-dial-breaker';
 import { closeRouteSession } from './route-decline';
 import type { CandidateOffer } from './route-degrade-hold';
@@ -175,13 +175,14 @@ export class PeerLiveRegistry {
         quiesceCapable,
       }),
       prev,
-      (reason) =>
+      (reason, retryAfterMs) =>
         closeRouteSession({
           selfId: this.state.identity.nodeId,
           peerId: peerNodeId,
           session,
           also: prev?.session,
           reason,
+          retryAfterMs,
           epoch: rtcEpoch,
         })
     );
@@ -294,6 +295,7 @@ export class PeerLiveRegistry {
     }
     if (transport === 'dc' || transport === 'ws-secure') {
       this.deps.clearDirectFailure(peerNodeId);
+      signalRoutePromoted(session);
     }
     attachLiveBinding(
       {
