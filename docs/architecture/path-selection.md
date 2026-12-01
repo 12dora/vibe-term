@@ -28,7 +28,7 @@
 |---|---|---|---|
 | `direct` | 与既有顺序相同（dc > ws-secure > relay） | 开 | 按原 rank 安装 |
 | `relay` | 只拨中继（`dialRelayOnly`），无 DC / ws 腿 | 关 | **关闭、不安装**（`reason=route-relay`）；2.3.7 对端熔断自行退避 |
-| `auto` | 起步同 `direct` | 降级回退期内关；未降级的 DC 替换也先测量 | 已降级走 `degraded`；未降级、live 已有 RTT 的 DC 替换走 `promote`（1 个样本 / 3 s） |
+| `auto` | 起步同 `direct` | 降级回退期内关；未降级的 DC 替换也先测量 | 已降级走 `degraded`；未降级、live 已有 RTT 的 DC 替换走 `promote` / `promote-ws`（1 个样本 / 3 s）；live 为 DC 时入站 ws-secure 走 `recheck` |
 
 ### 测量输入
 
@@ -65,21 +65,48 @@
 
 ### 升回（auto 且已降级）
 
-make-before-break：upgrade 拨出的直连**先 hold**，中继继续载流。≥ **3** 个 ping **全部**满足 `directMs < relayMs − max(5 ms, 20% × relayMs)` 才 `forceInstall`；否则关直连并加倍回退。加法项取 5 ms 是为了让 ~15 ms 的快中继上局域网直连仍能升回（20 ms 门槛会变成负数）。切到 `direct` 模式：立刻安装未测完的候选，并 `maybeUpgrade`。
+make-before-break：upgrade 拨出的直连**先 hold**，中继继续载流。≥ **3** 个 ping **全部**满足 `directMs < relayMs − max(5 ms, 20% × relayMs)` 才 `forceInstall`；否则关直连并加倍回退。
+
+持有表按**（对端，transport）**各存至多一个候选：后台升级同时拨出的 ws-secure 与 DC 各自测量，新候选只替换同 transport 的旧候选（`replaced-candidate`），DC 不会挤掉先到的 ws-secure。候选测完时：
+
+- live 仍是中继：用上面的升回不等式对照中继 RTT。
+- live 已被另一条候选装成直连：同一条严格不等式改对照该直连的 RTT（每个样本都要满足）。通过则替换并排空旧直连（`replaced`，不硬退役）；否则以 `route-measure-reject` 关掉，打 `direct_candidate_reject`，**不**再挂降级回退（对端已不算降级）。
+- 两条都输给中继：降级回退只在最后一条结束时加倍一次。加法项取 5 ms 是为了让 ~15 ms 的快中继上局域网直连仍能升回（20 ms 门槛会变成负数）。切到 `direct` 模式：立刻安装未测完的候选，并 `maybeUpgrade`。
 
 ### 晋升：一条门
 
-谁把一条候选装成 live，只由 `RouteDegrade` 的持有表决定（`route-degrade-hold.ts`）。独立的 `DcPromoteGate` 已并进这张表。三种候选，阈值都在 `route-policy.ts`：
+谁把一条候选装成 live，只由 `RouteDegrade` 的持有表决定（`route-degrade-hold.ts`，候选结构与门判定在 `route-hold-candidate.ts`）。独立的 `DcPromoteGate` 已并进这张表。阈值都在 `route-policy.ts` / `ws-recheck-policy.ts`：
 
 | kind | 何时 | 测量 | 用户流 | 接受后的旧 live |
 |---|---|---|---|---|
-| `promote` | `auto`、未降级、新 DC 要换掉已有 RTT 的 relay / ws-secure | 1 个样本，超时 3 s。测不到仍安装。慢于 `max(2× 当前, 当前 + 200 ms)` 则拒绝，并冷却 60 s | 排队，不 RST `pending-measure` | `replaced`，排空 |
+| `promote` | `auto`、未降级、新 DC 要换掉已有 RTT 的 relay | 1 个样本，超时 3 s。测不到仍安装。慢于 `max(2× 当前, 当前 + 200 ms)` 则拒绝并进入晋升退避 | 排队，不 RST `pending-measure` | `replaced`，排空 |
+| `promote-ws` | `auto`、未降级、新 DC 要换掉已有 RTT 的 ws-secure | 1 个样本，超时 3 s。**测不到则拒绝**（保留 ws）。只在 `dcMs ≤ wsMs + max(10 ms, 10% × wsMs)` 时接受，否则拒绝并进入晋升退避 | 排队 | `replaced`，排空 |
+| `recheck` | `auto`、未降级，live 是已有 RTT 的 DC，入站 / 出站 ws-secure | 3 个样本，全部满足 `wsMs < dcMs − max(5 ms, 20%)` 才替换；被拒以 `route-recheck-reject` 关候选，不发 DC 冷却 | 排队 | `replaced`，排空 |
 | `degraded` | `auto` 且已降级，live 是中继 | 3 个样本，全部满足升回不等式 | 直连上 RST `pending-measure` | `finishRetire(..., 'retired')` |
 | `reroll` | 慢路径重掷的替换链 | 沿用重掷增益门 | 排队；信令订阅先挂在 session 上，装上再转给 live | `replaced`，排空 |
 
-`route_switch from=` 是持有开始时的传输，不是样本结束时 live 上还在的那条。ws-secure 替换中继不进 `promote`，也不套这档 60 s 冷却。live 还没有 RTT、或新链路已经是 DC 时，按原 rank 安装，不进测量。切到 `direct` 模式，或 live 掉了：持有中的候选立刻安装。
+`promote-ws` 与 `recheck` 两端都持有同一条候选，但**只由 leader**（`winningDialInitiator`，字典序较小的 nodeId）测量与判定。follower 不 ping、不判，只排队用户流，规则如下：
 
-拒绝或选路主动关 DC（`dc-promote-reject`、`dc-promote-backoff`、`route-measure-reject`、`route-relay`）之前，先在 peer ctl 上发 cooling decline，`retryAfterMs` 为 60 s。对端把这次关掉记成有意关闭，不计 `channel-closed`。
+| 事件 | follower 动作 |
+|---|---|
+| 候选上收到 `route-promoted`（含认领前已到、认领后重放的） | 装上 |
+| 候选上收到 leader 已装上的证据：首个 `link.hello`、`node.status` 或入站用户流（测量中的 leader 不会在候选上发这些；兼容装上不发信号的旧版 leader） | 装上，证据帧与排队的流随后照常派发 |
+| 候选上收到 `link.route-close` | 带 `dc-promote-*` 时先记同样长的晋升退避，然后本端立即关掉候选，之后不再装 |
+| session 被关 | 丢弃 |
+| 安全超时（`recheck` 25 s、`promote-ws` 10 s）到期 | 以 `follower-timeout` 关掉候选，**不装**，live 不动 |
+| 本端 live 掉了 | 照常 `promoteNow` 装上 |
+
+任何直连 session 只要装成 live（经候选判定或 `installLive` 直装），都在其上发一次 `route-promoted`；leader 绕过候选直装（live 无 RTT、`direct` 模式、重连）时 follower 也能立刻装上。
+
+持有期间 live 换了（降级到中继、DC 掉了由退役链路接上、被别的候选替换）：候选测完时对照**当前** live 结算——直连或已降级的中继走严格不等式，未降级的中继或已无 live 直接装上；被拒以 `route-measure-reject`（`recheck` 为 `route-recheck-reject`）关掉，不挂任何退避。已降级时任何直连候选装上都会清降级账（`resetPeer`）并发 `route-promoted`。
+
+晋升退避按对端记账：起步 `VIBETERM_DC_PROMOTE_BACKOFF_MS`（默认 60 s），每次被拒翻倍，封顶 30 min；DC 装上（任何路径）/ 任何候选装上，或 live 的 transport 变了，从起步值重来。退避期内：后台升级不拨 DC（`shouldTryDc` 为假）；入站 `rtc.wake` 与入站 WebRTC offer 直接回 cooling decline（`retryAfterMs` 为剩余退避），不起 ICE；仍建出来的入站 DC 以 `dc-promote-backoff` 拒绝，decline 同样带剩余退避。
+
+因晋升退避回的 decline（入站 wake / offer 的 cooling、`dc-promote-*` 关闭时的 decline 与 `link.route-close`）带 `scope=promote`。收到方照常记进 DC 熔断的对端拒绝冷却，但标为「仅晋升」：本端对该对端的 live 变成中继时撤掉这段冷却（仍未过期才撤），退回到之前已有的熔断冷却终点；DC 掉线回落到 ws-secure 不撤。`disabled`、普通 decline、`unstable-dc` 冷却不受影响；熔断复位、衰减、记为 unstable 时一并忘掉「仅晋升」标记。这样对端 live 是 ws-secure 时回的 30 min 冷却，不会在双方落回中继后挡住经中继拨 DC。`rtc.wake` 的发送门同样检查本端晋升退避。
+
+`route_switch from=` 是持有开始时的传输，不是样本结束时 live 上还在的那条。ws-secure 替换中继不进 `promote`，也不套晋升退避。live 还没有 RTT、或新链路已经是 DC 时，按原 rank 安装，不进测量。live 掉了，或切到 `direct` 模式（先关掉比 live 档位低的候选，如 live DC 时的 `recheck`）：持有中的候选里挑一条立刻安装（有样本的取最大样本最小者，都没样本取 DC），其余关掉。候选的 ping 样本（各 kind）也写进 `PeerPathRttMemory`。
+
+拒绝或选路主动关 DC（`dc-promote-reject`、`dc-promote-backoff`、`route-measure-reject`、`route-relay`）之前，先在 peer ctl 上发 cooling decline，`retryAfterMs` 为 60 s（`dc-promote-reject` 带本次晋升退避时长，`dc-promote-backoff` 带剩余退避）。对端把这次关掉记成有意关闭，不计 `channel-closed`。
 
 `installLive` 对已经是当前 live 的同一条 session 幂等。同一条 DC 被装两次时，会留下第二个 `LivePeer`，对之后每条入站 OPEN 回 `stale-link`，而 mux 仍把已死的流派给后面的监听——终端侧看到的是直连还在、流却全部被拒。收口是下面的单一绑定：非当前、非退役的绑定只关一次。
 
@@ -159,8 +186,8 @@ NAT 后的应答侧往往采得到 offerer 的公网 peer 口，offerer 却采�
 | 来源 `kind` | 怎么来 |
 |---|---|
 | `tcp-connect` | 入口对对端公开 peer 口做三路并发 TCP connect（与端口可达探测同一套，5 min 一次） |
-| `dc` | 活的 DataChannel ping 样本 |
-| `ws-secure` | 活的 ws-secure ping 样本 |
+| `dc` | 活的与持有测量中的 DataChannel ping 样本 |
+| `ws-secure` | 活的与持有测量中的 ws-secure ping 样本 |
 
 判定用的滑动窗是 **30 min**（`PEER_PATH_RTT_WINDOW_MS`，在 `createPeerManagerState` 里作为 `ttlMs` 传入）。40 分钟前的快样本不再把 `best` 钉死、反复误触发。类默认 TTL 仍是 24 h，只给未显式传窗的调用方。
 
@@ -209,6 +236,18 @@ DC 与 ws-secure **共用**同一套阈值与每对端每小时预算（`dc-rero
 配套：`[mesh][rtc] dial start … port_range=… epoch=…`（debug，看新端口对）、`signal dropped … cause=superseded|epoch-mismatch|established`（旧 attempt 被淘汰、已建成 live 忽略更高 epoch offer、旧链路仍在）、`reroll_stale`（ws-secure 重掷 track 前 live 已换人）、`[mesh][stream] failover_start … cause=stream_close close_reason=retired` / `failover_done`（搬流生效）。
 
 `GET /api/mesh/nodes` **不**暴露 reroll 计数；看日志即可。
+
+### live DC 复测 ws-secure
+
+重掷只在同一种 transport 上换五元组；DC 走公网、ws-secure 走专线时，DC 晚高峰变慢不会自己让位给 ws（dial 的 rank 地板不拨比 live 低档的 ws）。15 s 升级扫描（`PeerManager.notifyPeerEndpointsChanged`，与 `maybeUpgrade` 同一套暂停 / 选路门）对 live DC 另跑一次复测（`DcUpgradeCoordinator.recheckWs` → `peer-ws-recheck.ts`，策略在 `ws-recheck-policy.ts`）：
+
+- 条件：`auto`、未降级、未暂停；live DC 有 ≥ 3 个样本、链龄 ≥ 60 s、稳态 RTT ≥ 50 ms（不碰局域网 DC）；对端有 ws 端点；本端是 offerer；该对端没有 DC 拨号 / 升级 / 重掷 / 候选测量在途。
+- 只拨 ws-secure（`dialWsReroll(nodeId, 'dc')`，与 ws 重掷共用 `wsInflight`，不拨 DC / 中继），两端都把它持有为 `recheck` 候选，用户流仍走 live DC；只有 leader（即拨号的 offerer）判定，见上文晋升表。
+- 每对端退避：首次满足条件立刻复测，每次起拨后按 5 min → 10 min → … 封顶 30 min 排下一次；live DC 换了 session（被替换 / 掉线后重建）则重置。
+- 换上 ws 之后，DC 再想替换它走 `promote-ws`（不能慢于 ws），两条路不会来回翻。
+- 复测期间 DC 慢路径重掷让路（候选测量在途算重掷 busy），重掷预算与判定不变。
+- `VIBETERM_WS_RECHECK=off` 关闭：本端不起复测，也不持有入站 `recheck` 候选（按 rank 拒绝）。
+- 限制：只有 offerer 会拨复测，没有类似 `link.reroll-request` 的反向请求。offerer 拨不到应答侧的 ws 端点（应答侧在 NAT 后、只有 offerer 开了 peer 口）时，复测永远不会发生。
 
 ## 3. 上行路径周期采样与劣化重赛
 
@@ -263,6 +302,7 @@ DC 与 ws-secure **共用**同一套阈值与每对端每小时预算（`dc-rero
 - **关掉某一条**：
   - 开链竞速：`VIBETERM_WS_DIAL_RACE=1`
   - 直连重掷：`VIBETERM_DC_REROLL=off`（采样仍在）
+  - live DC 复测 ws-secure：`VIBETERM_WS_RECHECK=off`
   - 上行采样 + 重赛：`VIBETERM_UPLINK_PATH_SAMPLING=off`
-- 三个键都不进 `config.ts`，mesh 模块本地读 env。
+- 这几个键都不进 `config.ts`，mesh 模块本地读 env。
 - 选路模式：设置页「延迟优化」或 `vibeterm settings mesh route-mode set auto|direct|relay`；`relay` 强制走中继，`direct` 维持只重掷 DC、不因中继更快而降级。

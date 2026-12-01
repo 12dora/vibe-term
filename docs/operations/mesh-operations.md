@@ -95,6 +95,7 @@
 | `VIBETERM_RTC_PORT_RANGE` | 非中继 `40000-40099`；中继主机 `40050-40099`（`init` / upgrade 写入；未设时 ICE 走临时口） | `begin-end`，限制 WebRTC 的 UDP 端口范围。格式非法或越界启动失败。自定义段原样保留 |
 | `VIBETERM_WS_DIAL_RACE` | `2`（夹紧 1..4） | 公网 WebSocket 开链竞速条数：peer ws-secure / 中继上行同时开 N 条，取最先 `open` 的一条。`1` = 关闭。回环 / RFC1918 / 链路本地恒为 1。import 时读一次，改完需重启。见 [路径优选](../architecture/path-selection.md) |
 | `VIBETERM_DC_REROLL` | 开（任意非 `off`） | `off` 关闭直连慢路径重掷（DC 与 ws-secure），且本端不报 `reroll` 能力位。采样不受影响 |
+| `VIBETERM_WS_RECHECK` | 开（任意非 `off`） | `off` 关闭 live DC 对 ws-secure 的复测：本端不起复测，也不持有对端发来的复测候选。每次判定读取 |
 | `VIBETERM_DC_FAST_PATH` | 开（任意非 `0` / `off` / `false` / `no`） | `0` 关闭 node↔node DataChannel 快路径：本端不在 DC hello 里报 `peer-rt` 能力位，对端因此不建 `peer-rt`，链路退回单条有序可靠 `peer` 通道。每次拨号读取 |
 | `VIBETERM_UPLINK_PATH_SAMPLING` | 开（任意非 `off`） | `off` 关闭中继上行的周期 TCP 采样与 `path-rerace` 劣化重连 |
 | `VIBETERM_EVENT_LOOP_LAG_WARN_MS` | `250` | event loop 采样滞后超过该值时打告警（10 s 至多一条）。主线程卡在同步 N-API 时采样器看不见，见 [事件循环看门狗](./gateway-loop-watchdog.md) |
@@ -188,6 +189,16 @@ CA 指纹从中继本机 `GET /api/tls` 的 `caFingerprint` 读取（64 位小�
 | 智能 | `auto`（默认） | 测直连与中继 RTT，连续样本过滞环后切换。终端 / 指令 / 端口映射跟低延迟路径；每对端一条 live，文件传输与交互共用 |
 | 直连 | `direct` | 尽量直连（dc > ws-secure > relay）；直连不可用才走中继。不因中继更快而降级 |
 | 中继 | `relay` | 所有连接经中继；拒收并忽略入站直连（对端熔断自行退避） |
+
+智能模式下 DC 替换已测 RTT 的 ws-secure 时不能慢于 ws（`≤ ws + max(10 ms, 10%)`），被拒后每对端退避 60 s 起翻倍、封顶 30 min（起步值 `VIBETERM_DC_PROMOTE_BACKOFF_MS`）；live DC 稳态 RTT ≥ 50 ms 时，每 5～30 min 复测一次 ws-secure，明显更快才换回（只由字典序较小的一端判定）。相关日志：
+
+```
+[mesh][peer] dc_promote_reject peer=<id> dc_ms=<n> live_ms=<n> live=ws-secure|relay backoff_ms=<n>
+[mesh][peer] dc_promote_accept peer=<id> dc_ms=<n> live_ms=<n> live=ws-secure|relay
+[mesh][peer] direct_candidate_reject peer=<id> transport=dc|ws-secure ms=<n> live=<t> live_ms=<n>
+[mesh][peer] direct_recheck peer=<id> from=dc to=ws-secure dc_ms=<n> ws_ms=<n> result=install|reject
+[mesh][peer] direct_follower_install peer=<id> kind=recheck|promote-ws transport=<t> via=leader|proof|live-lost
+```
 
 CLI：`vibeterm settings mesh route-mode get|set <auto|direct|relay>`（`--json` 与兄弟命令一致）。HTTP `GET/PUT /api/settings/mesh-route`，非法值 `400 INVALID_MESH_ROUTE_MODE`。进程内立刻生效，不经 `SETTINGS_EVENT`。阈值与重掷协议见 [路径优选](../architecture/path-selection.md)。
 
