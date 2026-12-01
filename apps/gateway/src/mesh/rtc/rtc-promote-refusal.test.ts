@@ -84,4 +84,15 @@ describe('promote-cooling decline is scoped to the live transport', () => {
     expect(breaker.clearPromoteRefusal(PEER)).toBe(false);
     expect(breaker.shouldTry(PEER).allow).toBe(false);
   });
+
+  test('上行切换衰减保留晋升冷却：落回中继时仍可撤，且不恢复衰减前的熔断冷却', () => {
+    const now = 1_000_000;
+    const breaker = new RtcDialBreaker({ now: () => now, breakerMs: 30_000, failLimit: 1 });
+    breaker.noteFailure(PEER, 'timeout', 'a1');
+    breaker.noteRemoteRefusal(PEER, now + HALF_HOUR, now, { promote: true });
+    breaker.rearmDisabled(PEER, 'uplink-url-changed');
+    expect(breaker.shouldTry(PEER).allow).toBe(false);
+    expect(breaker.clearPromoteRefusal(PEER)).toBe(true);
+    expect(breaker.shouldTry(PEER).allow).toBe(true);
+  });
 });

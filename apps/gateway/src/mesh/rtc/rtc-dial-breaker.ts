@@ -295,7 +295,7 @@ export class RtcDialBreaker {
     this.lastUncountedKind.delete(peer);
     const result = this.inner.noteFailure(peer, breakerKind, attemptId, now);
     if (result.counted) {
-      this.remoteRefusal.delete(peer);
+      this.promoteRefusal.drop(this.remoteRefusal, peer);
       this.maybeDisable(peer, now);
     }
     return result;
@@ -411,8 +411,8 @@ export class RtcDialBreaker {
     const stored = keepRefusal ? this.remoteRefusal.get(peer) : undefined;
     const refusalUntil = stored != null && stored > this.now() ? stored : null;
     this.disabled.delete(peer);
-    this.promoteRefusal.forget(peer);
-    if (refusalUntil == null) this.remoteRefusal.delete(peer);
+    if (refusalUntil == null) this.promoteRefusal.drop(this.remoteRefusal, peer);
+    else this.promoteRefusal.zeroPrior(peer);
     const levelAfter = this.inner.decayEscalation(peer)?.levelAfter ?? levelBefore;
     if (refusalUntil != null) this.inner.noteCooldownUntil(peer, refusalUntil);
     this.answerRate.reset(peer);

@@ -19,6 +19,11 @@ export class PromoteRefusalMarks {
     this.priorUntil.set(peer, decision.cooling ? (decision.until ?? 0) : 0);
   }
 
+  /** 衰减保留了对端拒绝冷却：仍可撤，但不再恢复衰减前的熔断冷却。 */
+  zeroPrior(peer: string): void {
+    if (this.priorUntil.has(peer)) this.priorUntil.set(peer, 0);
+  }
+
   forget(peer?: string): void {
     if (peer) this.priorUntil.delete(peer);
     else this.priorUntil.clear();

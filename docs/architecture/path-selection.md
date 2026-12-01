@@ -102,7 +102,7 @@ make-before-break：upgrade 拨出的直连**先 hold**，中继继续载流。�
 
 晋升退避按对端记账：起步 `VIBETERM_DC_PROMOTE_BACKOFF_MS`（默认 60 s），每次被拒翻倍，封顶 30 min；DC 装上（任何路径）/ 任何候选装上，或 live 的 transport 变了，从起步值重来。退避期内：后台升级不拨 DC（`shouldTryDc` 为假）；入站 `rtc.wake` 与入站 WebRTC offer 直接回 cooling decline（`retryAfterMs` 为剩余退避），不起 ICE；仍建出来的入站 DC 以 `dc-promote-backoff` 拒绝，decline 同样带剩余退避。
 
-因晋升退避回的 decline（入站 wake / offer 的 cooling、`dc-promote-*` 关闭时的 decline 与 `link.route-close`）带 `scope=promote`。收到方照常记进 DC 熔断的对端拒绝冷却，但标为「仅晋升」：本端对该对端的 live 变成中继时撤掉这段冷却（仍未过期才撤），退回到之前已有的熔断冷却终点；DC 掉线回落到 ws-secure 不撤。`disabled`、普通 decline、`unstable-dc` 冷却不受影响；熔断复位、衰减、记为 unstable 时一并忘掉「仅晋升」标记。这样对端 live 是 ws-secure 时回的 30 min 冷却，不会在双方落回中继后挡住经中继拨 DC。`rtc.wake` 的发送门同样检查本端晋升退避。
+因晋升退避回的 decline（入站 wake / offer 的 cooling、`dc-promote-*` 关闭时的 decline 与 `link.route-close`）带 `scope=promote`。收到方照常记进 DC 熔断的对端拒绝冷却，但标为「仅晋升」：本端对该对端的 live 变成中继时撤掉这段冷却（仍未过期才撤），退回到之前已有的熔断冷却终点；DC 掉线回落到 ws-secure 不撤。`disabled`、普通 decline、`unstable-dc` 冷却不受影响；熔断复位、计数失败、记为 unstable 时一并忘掉「仅晋升」标记；上行切换衰减保留这段冷却时标记仍在，但撤掉后不再恢复衰减前的熔断冷却。这样对端 live 是 ws-secure 时回的 30 min 冷却，不会在双方落回中继后挡住经中继拨 DC。`rtc.wake` 的发送门同样检查本端晋升退避。
 
 `route_switch from=` 是持有开始时的传输，不是样本结束时 live 上还在的那条。ws-secure 替换中继不进 `promote`，也不套晋升退避。live 还没有 RTT、或新链路已经是 DC 时，按原 rank 安装，不进测量。live 掉了，或切到 `direct` 模式（先关掉比 live 档位低的候选，如 live DC 时的 `recheck`）：持有中的候选里挑一条立刻安装（有样本的取最大样本最小者，都没样本取 DC），其余关掉。候选的 ping 样本（各 kind）也写进 `PeerPathRttMemory`。
 
