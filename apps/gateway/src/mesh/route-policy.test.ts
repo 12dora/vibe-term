@@ -2,12 +2,17 @@ import { describe, expect, test } from 'bun:test';
 import { PeerPathRttMemory } from './peer-path-rtt';
 import type { RelayPresenceIndex } from './relay-presence-types';
 import {
+  DC_PROMOTE_BACKOFF_CAP_MS,
+  DC_PROMOTE_BACKOFF_MS,
   type RoutePolicySnapshot,
+  dcNotSlowerThanWs,
+  dcOverWsMarginMs,
   decidePath,
   directSlowThresholdMs,
   estimateRelayMs,
   isDirectSlowVsRelay,
   isDirectTransport,
+  nextDcPromoteBackoffMs,
   nextPromoteBackoffMs,
   pathKindOf,
   promoteMarginMs,
@@ -16,6 +21,13 @@ import {
   relayMsForPeer,
   shouldPromoteDirect,
 } from './route-policy';
+import {
+  WS_RECHECK_BACKOFF_CAP_MS,
+  WS_RECHECK_BACKOFF_START_MS,
+  type WsRecheckInput,
+  decideWsRecheck,
+  nextWsRecheckBackoffMs,
+} from './ws-recheck-policy';
 
 const BASE: RoutePolicySnapshot = {
   mode: 'auto',
@@ -265,5 +277,79 @@ describe('readDirectMs / estimateRelayMs', () => {
     expect(isDirectTransport('relay')).toBe(false);
     expect(pathKindOf('dc')).toBe('direct');
     expect(pathKindOf('relay')).toBe('relay');
+  });
+});
+
+describe('DC over ws-secure gate', () => {
+  test('margin = max(10 ms, 10%)', () => {
+    expect(dcOverWsMarginMs(50)).toBe(10);
+    expect(dcOverWsMarginMs(94)).toBe(10);
+    expect(dcOverWsMarginMs(300)).toBe(30);
+  });
+
+  test('DC 不慢于 ws + margin 才算通过', () => {
+    expect(dcNotSlowerThanWs(104, 94)).toBe(true);
+    expect(dcNotSlowerThanWs(105, 94)).toBe(false);
+    expect(dcNotSlowerThanWs(195, 94)).toBe(false);
+    expect(dcNotSlowerThanWs(330, 300)).toBe(true);
+  });
+
+  test('promote backoff 60 s 起步翻倍封顶 30 min', () => {
+    expect(nextDcPromoteBackoffMs(0)).toBe(DC_PROMOTE_BACKOFF_MS);
+    expect(nextDcPromoteBackoffMs(null)).toBe(DC_PROMOTE_BACKOFF_MS);
+    expect(nextDcPromoteBackoffMs(DC_PROMOTE_BACKOFF_MS)).toBe(2 * DC_PROMOTE_BACKOFF_MS);
+    expect(nextDcPromoteBackoffMs(20 * 60 * 1000)).toBe(DC_PROMOTE_BACKOFF_CAP_MS);
+    expect(nextDcPromoteBackoffMs(DC_PROMOTE_BACKOFF_CAP_MS)).toBe(DC_PROMOTE_BACKOFF_CAP_MS);
+  });
+});
+
+describe('ws-secure recheck policy', () => {
+  const READY: WsRecheckInput = {
+    mode: 'auto',
+    degraded: false,
+    paused: false,
+    transport: 'dc',
+    retiring: false,
+    rttMs: 230,
+    samples: 3,
+    linkAgeMs: 60_000,
+    hasWsEndpoints: true,
+    isInitiator: true,
+    busy: false,
+    now: 10_000,
+    nextAt: 0,
+  };
+
+  test('满足全部条件才复测', () => {
+    expect(decideWsRecheck(READY)).toEqual({ recheck: true });
+  });
+
+  test('各个门', () => {
+    const cases: Array<[Partial<WsRecheckInput>, string]> = [
+      [{ mode: 'direct' }, 'mode'],
+      [{ degraded: true }, 'degraded'],
+      [{ paused: true }, 'paused'],
+      [{ transport: 'ws-secure' }, 'transport'],
+      [{ retiring: true }, 'transport'],
+      [{ rttMs: null }, 'no-rtt'],
+      [{ samples: 2 }, 'samples'],
+      [{ linkAgeMs: 59_999 }, 'age'],
+      [{ rttMs: 20 }, 'fast-dc'],
+      [{ rttMs: 49 }, 'fast-dc'],
+      [{ hasWsEndpoints: false }, 'no-endpoints'],
+      [{ isInitiator: false }, 'answerer'],
+      [{ busy: true }, 'inflight'],
+      [{ nextAt: 10_001 }, 'backoff'],
+    ];
+    for (const [patch, reason] of cases) {
+      expect(decideWsRecheck({ ...READY, ...patch })).toEqual({ recheck: false, reason });
+    }
+    expect(decideWsRecheck({ ...READY, rttMs: 50 })).toEqual({ recheck: true });
+  });
+
+  test('退避 5 min 起步翻倍封顶 30 min', () => {
+    expect(nextWsRecheckBackoffMs(null)).toBe(WS_RECHECK_BACKOFF_START_MS);
+    expect(nextWsRecheckBackoffMs(WS_RECHECK_BACKOFF_START_MS)).toBe(10 * 60 * 1000);
+    expect(nextWsRecheckBackoffMs(20 * 60 * 1000)).toBe(WS_RECHECK_BACKOFF_CAP_MS);
   });
 });

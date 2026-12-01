@@ -373,6 +373,68 @@ describe('receiveRtcSignal', () => {
   });
 });
 
+test('DC 晋升退避中的入站 offer：回 cooling + 剩余退避，不进 inbox 不起 PC；退避清零后照常应答', () => {
+  const peer = 'bb'.repeat(16);
+  const sent: Array<{ sdp?: string }> = [];
+  let coolingMs = 45_000;
+  const host = fakeHost({
+    dialer: { hasDcInflight: () => false, dcCapable: () => true },
+    dcUpgrade: {
+      dcBreaker: { shouldAcceptAnswer: () => true, inboundBlock: () => null },
+    },
+    sendRtcSignal: (_p: string, message: unknown) => {
+      sent.push(message as { sdp?: string });
+    },
+    promoteCoolingMs: () => coolingMs,
+  });
+  const offer = (epoch: number) => ({
+    rtcSession: 'dc:a:b',
+    from: 'node' as const,
+    to: host.identity.nodeId,
+    sdp: encodeSdpSignal({ type: 'offer', sdp: 'v=0', epoch }),
+    candidate: null,
+  });
+  receiveRtcSignal(host, peer, offer(3));
+  expect(sent).toHaveLength(1);
+  expect(readDcOfferDeclineDetail(sent[0]?.sdp)).toEqual({
+    reason: 'cooling',
+    until: null,
+    retryAfterMs: 45_000,
+    epoch: 3,
+    promote: true,
+  });
+  expect(host.state.rtcInbox.has(peer)).toBe(false);
+  expect(host.upgrades).toEqual([]);
+
+  coolingMs = 0;
+  receiveRtcSignal(host, peer, offer(4));
+  expect(sent).toHaveLength(1);
+  expect(host.state.rtcInbox.get(peer)).toHaveLength(1);
+  expect(host.upgrades).toEqual([peer]);
+});
+
+test('dc-promote-* 的 link.route-close 记成可随 live 变化撤掉的冷却', () => {
+  const host = fakeHost();
+  const live = fakeLive();
+  handlePeerCtl(
+    host,
+    live,
+    encodeCtl({ t: 'link.route-close', reason: 'dc-promote-reject', retryAfterMs: 120_000 })
+  );
+  const noted: Array<{ until: number | null; promote?: boolean }> = [];
+  applyRouteCloseCooldown(
+    {
+      noteRemoteRefusal: (_peer, until, _now, opts) => {
+        noted.push({ until, promote: opts?.promote });
+      },
+    },
+    live,
+    live.peerNodeId,
+    'channel-closed'
+  );
+  expect(noted).toEqual([{ until: 120_001, promote: true }]);
+});
+
 test('recording an accept does not block answering that same offer', () => {
   const peer = 'bb'.repeat(16);
   const upgrades: string[] = [];

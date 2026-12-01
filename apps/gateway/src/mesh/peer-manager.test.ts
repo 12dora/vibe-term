@@ -28,6 +28,11 @@ import {
 } from './peer-manager';
 import { handshakeRelay, handshakeWsDirect } from './peer-protocol';
 import { dummyUplink, echoQuiesceCaps } from './peer-test-fixtures';
+import {
+  FOLLOWER_PROMOTE_WS_TIMEOUT_MS,
+  FOLLOWER_RECHECK_TIMEOUT_MS,
+} from './route-hold-candidate';
+import { DC_PROMOTE_MEASURE_TIMEOUT_MS } from './route-policy';
 import type { RtcPeerManager } from './rtc';
 import {
   encodeCandidateSignal,
@@ -216,6 +221,25 @@ async function setupDirectRtcPair(
   fixtures.push({ close, stop: () => managerSmall.stop() });
   fixtures.push({ close, stop: () => managerLarge.stop() });
   return { store, small, large, managerSmall, managerLarge, wakes, fake };
+}
+
+/** 立即调度，但 DC 晋升测量超时不立刻到点，让候选拿到真实 pong 样本。 */
+/** 测量超时与 follower 安全超时都不自己到期：follower 只能靠 route-promoted / 装上证据装。 */
+const HELD_SLEEP_MS = new Set([
+  DC_PROMOTE_MEASURE_TIMEOUT_MS,
+  FOLLOWER_PROMOTE_WS_TIMEOUT_MS,
+  FOLLOWER_RECHECK_TIMEOUT_MS,
+]);
+
+class MeasureWaitScheduler extends ImmediateScheduler {
+  override async sleep(ms: number, signal?: AbortSignal): Promise<void> {
+    if (!HELD_SLEEP_MS.has(ms)) return super.sleep(ms, signal);
+    await new Promise<never>((_, reject) => {
+      signal?.addEventListener('abort', () => reject(signal.reason ?? new Error('aborted')), {
+        once: true,
+      });
+    });
+  }
 }
 
 describe('PeerManager', () => {
@@ -2930,7 +2954,7 @@ describe('PeerManager', () => {
       transport: string | null;
       rttMs: number | null;
     }> = [];
-    const scheduler = new ImmediateScheduler();
+    const scheduler = new MeasureWaitScheduler();
     const managerA = new PeerManager({
       identity: self,
       userStore: store,
@@ -2961,10 +2985,10 @@ describe('PeerManager', () => {
 
     const [dcA, dcB] = createInMemoryLinkPair();
     echoQuiesceCaps(dcB);
+    managerB.adoptLink(self.nodeId, dcB, 'dc', self.nodeId, '10.0.0.8');
     managerA.adoptLink(peer.nodeId, dcA, 'dc', self.nodeId, '10.0.0.8');
     await waitUntil(() => managerA.transportOf(peer.nodeId) === 'dc');
     expect(managerA.transportOf(peer.nodeId)).toBe('dc');
-    expect(managerA.rttOf(peer.nodeId)).toBeNull();
 
     const watermark = infos.length;
     dcA.close('drop-dc');
