@@ -2597,7 +2597,7 @@ describe('控制模式下的输入流水线', () => {
     }
   });
 
-  test('pacer 在普通输入前逐条等待鼠标确认和输出', async () => {
+  test('pacer 逐条等待鼠标确认和输出，普通输入在鼠标确认后抢先写出', async () => {
     const h = await connectControlMode('vibeterm-window-pacer');
     const completions: Promise<void>[] = [];
     const clock = new TestClock();
@@ -2618,7 +2618,7 @@ describe('控制模式下的输入流水线', () => {
       pacer.sendInputBytes('%1', new TextEncoder().encode('Z'));
       expect(h.sendKeys()).toHaveLength(1);
       for (let i = 0; i < 8; i += 1) {
-        expect(h.sendKeys()).toHaveLength(i + 1);
+        expect(h.sendKeys().length).toBeGreaterThanOrEqual(i === 0 ? 1 : 2);
         h.answer(1);
         await Bun.sleep(0);
         clock.tick(10);
@@ -2630,7 +2630,7 @@ describe('控制模式下的输入流水线', () => {
         .sendKeys()
         .map((line) => line.trim().split(' ').slice(4).join(''))
         .join('');
-      expect(Buffer.from(bytes, 'hex').toString()).toBe(`${mouse.repeat(7)}Z`);
+      expect(Buffer.from(bytes, 'hex').toString()).toBe(`${mouse}Z${mouse.repeat(6)}`);
     } finally {
       pacer.dispose();
       h.connection.disconnect();

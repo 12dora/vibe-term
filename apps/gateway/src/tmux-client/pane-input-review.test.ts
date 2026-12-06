@@ -45,7 +45,7 @@ function harness() {
 }
 
 describe('input lane review regressions', () => {
-  test('ordinary input is a barrier behind every mouse acknowledgment and response', async () => {
+  test('ordinary input waits only for the in-flight mouse acknowledgment, never for queued wheels', async () => {
     const h = harness();
     const wheels = h.send(mouse().repeat(3));
     const key = h.send('key');
@@ -54,21 +54,17 @@ describe('input lane review regressions', () => {
     h.output();
     expect(h.writes).toHaveLength(1);
     h.ack(0);
+    expect(h.writes.map((write) => write.text)).toEqual([mouse(), 'key']);
     h.output();
     h.clock.tick(7);
-    expect(h.writes).toHaveLength(1);
+    expect(h.writes).toHaveLength(2);
     h.clock.tick(1);
-    expect(h.writes).toHaveLength(2);
-    h.clock.tick(100);
-    expect(h.writes).toHaveLength(2);
+    expect(h.writes).toHaveLength(3);
+    h.ack(2);
     h.ack(1);
     h.output();
     h.clock.tick(8);
-    expect(h.writes).toHaveLength(3);
-    h.clock.tick(100);
-    expect(h.writes).toHaveLength(3);
-    h.ack(2);
-    expect(h.writes.map((write) => write.text)).toEqual([mouse(), mouse(), mouse(), 'key']);
+    expect(h.writes.map((write) => write.text)).toEqual([mouse(), 'key', mouse(), mouse()]);
     h.ack(3);
     await Promise.all([wheels, key]);
     h.pacer.dispose();

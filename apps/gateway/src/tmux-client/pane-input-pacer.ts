@@ -32,7 +32,10 @@ interface InputEntry {
 }
 
 interface PaneLane extends PaneMouseLane {
+  /** 键盘/粘贴道：不受鼠标节拍限制，只在没有进行中的鼠标写入时抢在排队的鼠标条目之前写出 */
   pending: InputEntry[];
+  /** 鼠标道：逐条按回执（及可选输出门控）节拍写出，条目不截断、不重排 */
+  mousePending: InputEntry[];
   active: InputEntry | null;
   inFlight: Set<InputEntry>;
   lastMotion: InputEntry | null;
@@ -212,6 +215,7 @@ export class PaneInputPacer {
       entry.reject(error);
     }
     for (const entry of lane.pending) entry.reject(error);
+    for (const entry of lane.mousePending) entry.reject(error);
   }
 
   retainPanes(keep: (paneId: string) => boolean): void {
@@ -234,6 +238,7 @@ export class PaneInputPacer {
     if (!lane) {
       lane = {
         pending: [],
+        mousePending: [],
         active: null,
         inFlight: new Set(),
         lastMotion: null,
@@ -268,8 +273,8 @@ export class PaneInputPacer {
     mouse: MouseSequence | null
   ): InputSubmission {
     if (!mouse) {
-      const tail = lane.pending.at(-1) ?? [...lane.inFlight].at(-1);
-      if (tail && !tail.mouse && tail.submission.isValid()) return tail.submission;
+      const tail = lane.pending.at(-1) ?? [...lane.inFlight].filter((item) => !item.mouse).at(-1);
+      if (tail?.submission.isValid()) return tail.submission;
     }
     return new InputSubmission(() => this.isCurrent(paneId, lane));
   }
@@ -279,32 +284,37 @@ export class PaneInputPacer {
       entry.reject(new Error('tmux input transport changed'));
       return;
     }
-    if (entry.mouse?.kind === 'hover') this.dropPendingHover(lane);
-    const previous = lane.pending.at(-1);
-    const motion = entry.mouse?.motionKey;
+    if (!entry.mouse) {
+      lane.pending.push(entry);
+      this.pump(paneId, lane);
+      return;
+    }
+    if (entry.mouse.kind === 'hover') this.dropPendingHover(lane);
+    const previous = lane.mousePending.at(-1);
+    const motion = entry.mouse.motionKey;
     if (motion && previous === lane.lastMotion && previous?.mouse?.motionKey === motion) {
-      lane.pending.pop();
+      lane.mousePending.pop();
       previous.resolve();
     }
     const kind = motion ? 'motionKey' : 'droppable';
-    const count = lane.pending.filter((pending) => pending.mouse?.[kind]).length;
+    const count = lane.mousePending.filter((pending) => pending.mouse?.[kind]).length;
     const maxPending = clamp(Math.round(PENDING_BUDGET_MS / lane.cadenceMs), 2, 64);
     // 不开输出门控时滚轮从不丢（与 2.0.3 一致），移动事件仍按预算封顶
-    if ((motion || (this.outputGate && entry.mouse?.droppable)) && count >= maxPending) {
+    if ((motion || (this.outputGate && entry.mouse.droppable)) && count >= maxPending) {
       lane.lastMotion = null;
       this.noteDrop(paneId, lane);
       entry.resolve();
       return;
     }
     lane.lastMotion = motion ? entry : null;
-    lane.pending.push(entry);
+    lane.mousePending.push(entry);
     this.pump(paneId, lane);
   }
 
   /** 积压时无按键移动只保留最新一条：只描述指针位置，旧的没有意义 */
   private dropPendingHover(lane: PaneLane): void {
-    if (!lane.pending.some((pending) => pending.mouse?.kind === 'hover')) return;
-    lane.pending = lane.pending.filter((pending) => {
+    if (!lane.mousePending.some((pending) => pending.mouse?.kind === 'hover')) return;
+    lane.mousePending = lane.mousePending.filter((pending) => {
       if (pending.mouse?.kind !== 'hover') return true;
       if (pending === lane.lastMotion) lane.lastMotion = null;
       pending.resolve();
@@ -321,45 +331,50 @@ export class PaneInputPacer {
       lane.inFlight.delete(active);
       active.resolve();
     }
-    lane.pending = lane.pending.filter((entry) => {
-      if (!entry.mouse) return true;
-      entry.resolve();
-      return false;
-    });
+    for (const entry of lane.mousePending.splice(0)) entry.resolve();
     lane.writtenAt = null;
     lane.outputSeen = false;
     lane.frameComplete = false;
   }
 
   private pump(paneId: string, lane: PaneLane): void {
-    while (lane.pending.length > 0 && !lane.active && this.isCurrent(paneId, lane)) {
-      if (!this.startEntry(paneId, lane)) return;
+    while (!lane.active && this.isCurrent(paneId, lane)) {
+      const started =
+        lane.pending.length > 0
+          ? this.startKeyboard(paneId, lane)
+          : lane.mousePending.length > 0 && this.startMouse(paneId, lane);
+      if (!started) return;
     }
   }
 
-  private startEntry(paneId: string, lane: PaneLane): boolean {
+  private startKeyboard(paneId: string, lane: PaneLane): boolean {
+    const entry = lane.pending.shift();
+    if (!entry || entry.generation !== this.generation) return false;
+    lane.inFlight.add(entry);
+    this.writeEntry(paneId, lane, entry);
+    return true;
+  }
+
+  private startMouse(paneId: string, lane: PaneLane): boolean {
     const now = this.clock.now();
-    const readyAt =
-      !lane.pending[0].mouse || lane.writtenAt === null ? now : this.mouseReadyAt(lane);
+    const readyAt = lane.writtenAt === null ? now : this.mouseReadyAt(lane);
     if (now < readyAt) {
       this.schedule(paneId, lane, readyAt);
       return false;
     }
     this.clearTimer(lane);
-    const entry = lane.pending.shift();
+    const entry = lane.mousePending.shift();
     if (!entry || entry.generation !== this.generation) return false;
     lane.inFlight.add(entry);
-    if (entry.mouse) {
-      // 只有「上一条写入时本条已在排队」的间隔才是应用的消化节拍，空闲间隔不算
-      if (lane.lastMouseWriteAt !== null && entry.enqueuedAt <= lane.lastMouseWriteAt) {
-        const sample = clamp(now - lane.lastMouseWriteAt, 1, 250);
-        lane.cadenceMs += 0.25 * (sample - lane.cadenceMs);
-      }
-      lane.lastMouseWriteAt = now;
-      lane.active = entry;
-      lane.outputSeen = false;
-      lane.frameComplete = false;
+    // 只有「上一条写入时本条已在排队」的间隔才是应用的消化节拍，空闲间隔不算
+    if (lane.lastMouseWriteAt !== null && entry.enqueuedAt <= lane.lastMouseWriteAt) {
+      const sample = clamp(now - lane.lastMouseWriteAt, 1, 250);
+      lane.cadenceMs += 0.25 * (sample - lane.cadenceMs);
     }
+    lane.lastMouseWriteAt = now;
+    lane.active = entry;
+    lane.outputSeen = false;
+    lane.frameComplete = false;
     this.writeEntry(paneId, lane, entry);
     return true;
   }
@@ -445,7 +460,7 @@ export class PaneInputPacer {
     if (now - lane.lastDropLogAt < 5_000) return;
     lane.lastDropLogAt = now;
     this.warn(
-      `[tmux][input-lane] pane=${paneId} dropped=${lane.dropped} pending=${lane.pending.length} response_ms=${Math.round(lane.responseMs)} cadence_ms=${Math.round(lane.cadenceMs)}`
+      `[tmux][input-lane] pane=${paneId} dropped=${lane.dropped} pending=${lane.mousePending.length} response_ms=${Math.round(lane.responseMs)} cadence_ms=${Math.round(lane.cadenceMs)}`
     );
   }
 }

@@ -40,7 +40,7 @@ function snapshot(paneIds = ['%1']): StateSnapshotPayload {
   };
 }
 
-function setup(binary = true) {
+function setup(binary = true, holdAcks = false) {
   let options!: TmuxConnectionOptions;
   const writes: string[] = [];
   const connection: DeviceSessionRuntimeConnection = {
@@ -54,6 +54,7 @@ function setup(binary = true) {
       ? {
           sendInputBytes: (_paneId: string, data: Uint8Array) => {
             writes.push(new TextDecoder().decode(data));
+            if (holdAcks) return new Promise<void>(() => {});
           },
         }
       : {}),
@@ -106,31 +107,33 @@ function setup(binary = true) {
 
 describe('runtime mouse lane wiring', () => {
   test.each([true, false])(
-    'binary=%j writes one mouse at a time before ordinary input',
+    'binary=%j ordinary input overtakes queued mouse writes',
     async (binary) => {
       const { runtime, send, writes } = setup(binary);
       try {
         send(mouse.repeat(3));
         expect(writes).toEqual([mouse]);
         send('key');
-        expect(writes).toEqual([mouse]);
+        expect(writes).toEqual([mouse, 'key']);
         await Bun.sleep(140);
-        expect(writes).toEqual([mouse, mouse, mouse, 'key']);
+        expect(writes).toEqual([mouse, 'key', mouse, mouse]);
       } finally {
         runtime.disconnect();
       }
     }
   );
-  test('string and awaited string input also wait behind the mouse lane', async () => {
+  test('string and awaited string input also overtake queued mouse writes', async () => {
     const { runtime, send, writes } = setup();
     try {
       await runtime.connect();
       send(mouse.repeat(2));
       runtime.sendInput('%1', 'string');
-      expect(writes).toEqual([mouse]);
+      expect(writes).toEqual([mouse, 'string']);
       send(mouse.repeat(2));
       await runtime.sendInputAndWait('%1', 'awaited');
-      expect(writes).toEqual([mouse, mouse, 'string', mouse, mouse, 'awaited']);
+      expect(writes).toEqual([mouse, 'string', 'awaited']);
+      await Bun.sleep(250);
+      expect(writes).toEqual([mouse, 'string', 'awaited', mouse, mouse, mouse]);
     } finally {
       runtime.disconnect();
     }
@@ -152,7 +155,7 @@ describe('runtime mouse lane wiring', () => {
     }
   });
   test('awaited ordinary input rejects when its pending transport is invalidated', async () => {
-    const { runtime, options, send, writes } = setup();
+    const { runtime, options, send, writes } = setup(true, true);
     try {
       await runtime.connect();
       send(mouse.repeat(3));
@@ -215,16 +218,16 @@ describe('runtime mouse lane wiring', () => {
       options.onSnapshot(snapshot());
       options.onSourceReady?.(new Uint8Array(16).fill(1));
       send('key');
-      expect(writes).toEqual([mouse]);
+      expect(writes).toEqual([mouse, 'key']);
       await Bun.sleep(140);
-      expect(writes).toEqual([mouse, mouse, mouse, 'key']);
+      expect(writes).toEqual([mouse, 'key', mouse, mouse]);
     } finally {
       runtime.disconnect();
     }
   });
   test.each(['unmount', 'close'] as const)(
     'only the last active subscriber %s clears the lane',
-    (reason) => {
+    async (reason) => {
       const { runtime, send, writes } = setup();
       const first = runtime.attachPaneConsumer({ onData: noop });
       const second = runtime.attachPaneConsumer({ onData: noop });
@@ -236,12 +239,13 @@ describe('runtime mouse lane wiring', () => {
         send(mouse.repeat(3));
         first.close();
         send('first');
-        expect(writes).toEqual([mouse]);
+        expect(writes).toEqual([mouse, 'first']);
         send(mouse.repeat(2));
         if (reason === 'close') second.close();
         else second.applySubscriptions(2n, [], [request]);
         send('last');
-        expect(writes).toEqual([mouse, 'last']);
+        await Bun.sleep(140);
+        expect(writes).toEqual([mouse, 'first', 'last']);
       } finally {
         first.close();
         second.close();

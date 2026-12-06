@@ -141,7 +141,7 @@ describe('R3 input submission and ordering', () => {
   );
 
   test.each(['local', 'ssh'] as const)(
-    '%s keeps mouse barriers but submits the next mouse before the intervening key acknowledgment',
+    '%s writes queued keys right after the in-flight mouse acknowledgment, before the next mouse',
     async (kind) => {
       const h = harness(kind);
       try {
@@ -150,18 +150,17 @@ describe('R3 input submission and ordering', () => {
         h.clock.tick(10);
         h.ack();
         h.output();
-        expect(h.writes.map((write) => write.text)).toEqual([mouse, 'a', 'b']);
+        expect(h.writes.map((write) => write.text)).toEqual([mouse, 'a', 'b', 'c']);
         await flush();
         h.clock.tick(7);
-        expect(h.writes).toHaveLength(3);
-        h.clock.tick(1);
-        expect(h.writes.map((write) => write.at)).toEqual([0, 10, 10, 18]);
-        h.ack();
-        h.ack();
         expect(h.writes).toHaveLength(4);
+        h.clock.tick(1);
+        expect(h.writes.map((write) => write.at)).toEqual([0, 10, 10, 10, 18]);
         h.ack();
-        expect(h.writes.map((write) => write.text)).toEqual([mouse, 'a', 'b', mouse, 'c']);
         h.ack();
+        h.ack();
+        h.ack();
+        expect(h.writes.map((write) => write.text)).toEqual([mouse, 'a', 'b', 'c', mouse]);
         await Promise.all(completions);
         expect(h.errors).toEqual([]);
       } finally {

@@ -325,10 +325,10 @@ describe('per-pane input pacing', () => {
       output();
       clock.tick(3);
     }
-    expect(writes.slice(6).map((item) => item.text)).toEqual([
+    expect(writes[6]?.text).toBe('key');
+    expect(writes.slice(7).map((item) => item.text)).toEqual([
       ...Array.from({ length: kept }, (_, index) => mouse(65, index + 1)),
       ...protectedEvents,
-      'key',
     ]);
   });
   test('a fast cadence grows the budget past the initial 8 but never beyond 64', () => {
@@ -351,37 +351,6 @@ describe('per-pane input pacing', () => {
       frame();
     }
     expect(writes.length).toBe(9 + kept + 1);
-  });
-  test('regular input waits behind paced sequences and preserves arrival order', () => {
-    const { send, writes, clock, output } = setup();
-    const events = [mouse(64, 1), mouse(64, 2), mouse(65, 3)];
-    send(events.join(''));
-    send('paste\n');
-    send(mouse(64, 4));
-    expect(writes.map((item) => item.text)).toEqual([events[0]]);
-    clock.tick(8);
-    output();
-    clock.tick(3);
-    expect(writes.map((item) => item.text)).toEqual(events.slice(0, 2));
-    clock.tick(8);
-    output();
-    clock.tick(3);
-    expect(writes.at(-1)?.text).toBe('paste\n');
-    clock.tick(8);
-    output();
-    clock.tick(3);
-    expect(writes.at(-1)?.text).toBe(mouse(64, 4));
-    clock.tick(1000);
-    expect(writes.length).toBe(5);
-  });
-  test('mixed mouse and text is one regular input payload', () => {
-    const { send, writes, clock } = setup();
-    send(mouse().repeat(2));
-    const mixed = `${mouse()}abc${mouse(65)}`;
-    send(mixed);
-    expect(writes.map((item) => item.text)).toEqual([mouse()]);
-    clock.tick(60);
-    expect(writes.map((item) => item.text)).toEqual([mouse(), mouse(), mixed]);
   });
   test('dispose cancels fallback and spacing timers and prevents future writes', () => {
     for (const openWithOutput of [false, true]) {
