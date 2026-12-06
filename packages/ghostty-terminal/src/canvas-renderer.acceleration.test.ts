@@ -239,7 +239,10 @@ describe('主层选择与回退', () => {
       theme: {} as GhosttyTheme,
       fontFamily: 'mono',
       fontSize: 13,
-      acceleration: () => new Promise((done) => (resolve = done)),
+      acceleration: () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
     });
     renderer.dispose();
     resolve((options) => {
@@ -267,14 +270,22 @@ describe('主层选择与回退', () => {
       ({
         RENDERER: 0x1f01,
         getExtension: (name: string) =>
-          debug && name === 'WEBGL_debug_renderer_info' ? { UNMASKED_RENDERER_WEBGL: 0x9246 } : null,
+          debug && name === 'WEBGL_debug_renderer_info'
+            ? { UNMASKED_RENDERER_WEBGL: 0x9246 }
+            : null,
         getParameter: () => renderer,
       }) as unknown as WebGL2RenderingContext;
     expect(
-      isSoftwareRenderer(fakeGl('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)'))
+      isSoftwareRenderer(
+        fakeGl('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)')
+      )
     ).toBeTrue();
     expect(isSoftwareRenderer(fakeGl('llvmpipe (LLVM 15.0.7, 256 bits)'))).toBeTrue();
-    expect(isSoftwareRenderer(fakeGl('ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)'))).toBeFalse();
+    expect(
+      isSoftwareRenderer(
+        fakeGl('ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)')
+      )
+    ).toBeFalse();
     expect(isSoftwareRenderer(fakeGl('WebKit WebGL', false))).toBeFalse();
   });
 });

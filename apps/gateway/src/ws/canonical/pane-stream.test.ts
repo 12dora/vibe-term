@@ -393,14 +393,14 @@ describe('canonical pane stream leading-edge', () => {
 
   test('evicts expired cooldown keys and caps live history', () => {
     const harness = createLeadingHarness();
-    const stream = harness.stream as any;
+    const lastFlushAt = (harness.stream as any).pacing.lastFlushAt as Map<string, number>;
 
     harness.stream.handlePaneData('device-old', paneSegment('a', 0n));
     harness.timer.runAll();
     harness.setNow(DELAY + 1);
     harness.stream.handlePaneData('device-new', paneSegment('b', 0n));
     harness.timer.runAll();
-    expect(stream.paneDataLastFlushAt.has('device-old\0%1')).toBe(false);
+    expect(lastFlushAt.has('device-old\0%1')).toBe(false);
 
     for (let index = 0; index <= GATEWAY_TERM_OUTPUT_COOLDOWN_MAX_KEYS; index += 1) {
       harness.stream.handlePaneData('device-cap', {
@@ -409,9 +409,7 @@ describe('canonical pane stream leading-edge', () => {
       });
     }
     harness.timer.runAll();
-    expect(stream.paneDataLastFlushAt.size).toBeLessThanOrEqual(
-      GATEWAY_TERM_OUTPUT_COOLDOWN_MAX_KEYS
-    );
+    expect(lastFlushAt.size).toBeLessThanOrEqual(GATEWAY_TERM_OUTPUT_COOLDOWN_MAX_KEYS);
   });
 
   test('device detach clears only that device cooldown keys', () => {

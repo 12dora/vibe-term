@@ -16,9 +16,9 @@ import {
 import { normalizeVisibleLines } from './terminal-buffer';
 import { DEFAULT_ROWS } from './terminal-constants';
 import type { TerminalScrollbarState } from './terminal-dom';
+import { TerminalLinkOverlay } from './terminal-link-overlay';
 import { type LinkViewState, TerminalLinkResolver } from './terminal-link-resolver';
 import type { TerminalLinkHit } from './terminal-pointer';
-import { TerminalLinkOverlay } from './terminal-link-overlay';
 import { TerminalRenderLoop } from './terminal-render-loop';
 import type {
   GhosttyCellDimensions,
@@ -492,5 +492,4 @@ export class TerminalRenderCoordinator {
       this.lineCache.delete(oldest);
     }
   }
-
 }

@@ -93,17 +93,28 @@ function writeBatchLayout(
   }
 }
 
-export function ensureRenderStateScratch(
-  resources: GhosttyRenderStateResources
-): RenderStateScratch {
-  if (resources.scratch) {
-    return resources.scratch;
-  }
+interface ScratchLayout {
+  styleOffset: number;
+  fgOffset: number;
+  bgOffset: number;
+  rawCellWideOffset: number;
+  rawCellHasTextOffset: number;
+  rawCellHasHyperlinkOffset: number;
+  rowCellKeysOffset: number;
+  rowCellValuesOffset: number;
+  rawCellKeysOffset: number;
+  rawCellValuesOffset: number;
+  multiWrittenOffset: number;
+  colorsOffset: number;
+  graphemesOffset: number;
+  allocationSize: number;
+}
 
-  const bindings = resources.bindings;
-  const styleSize = bindings.typeSize('GhosttyStyle');
-  const colorSize = bindings.typeSize('GhosttyColorRgb');
-  const colorsSize = bindings.typeSize('GhosttyRenderStateColors');
+function computeScratchLayout(
+  styleSize: number,
+  colorSize: number,
+  colorsSize: number
+): ScratchLayout {
   const styleOffset = 16;
   const fgOffset = styleOffset + styleSize;
   const bgOffset = fgOffset + colorSize;
@@ -118,8 +129,51 @@ export function ensureRenderStateScratch(
   const colorsOffset = alignUp(multiWrittenOffset + 4, 8);
   const graphemesOffset = alignUp(colorsOffset + colorsSize, 8);
   const usedSize = graphemesOffset + GRAPHEME_SCRATCH_CODEPOINTS * 4;
-  const allocationSize = usedSize + 8;
-  const base = bindings.allocBytes(allocationSize);
+  return {
+    styleOffset,
+    fgOffset,
+    bgOffset,
+    rawCellWideOffset,
+    rawCellHasTextOffset,
+    rawCellHasHyperlinkOffset,
+    rowCellKeysOffset,
+    rowCellValuesOffset,
+    rawCellKeysOffset,
+    rawCellValuesOffset,
+    multiWrittenOffset,
+    colorsOffset,
+    graphemesOffset,
+    allocationSize: usedSize + 8,
+  };
+}
+
+function writeScratchBatches(view: DataView, scratch: RenderStateScratch): void {
+  writeBatchLayout(view, scratch.rowCellKeys, scratch.rowCellValues, ROW_CELL_KEYS, [
+    scratch.cellRaw,
+    scratch.cellGraphemeLen,
+    scratch.cellStyle,
+    scratch.cellFg,
+    scratch.cellBg,
+  ]);
+  writeBatchLayout(view, scratch.rawCellKeys, scratch.rawCellValues, RAW_CELL_KEYS, [
+    scratch.rawCellWide,
+    scratch.rawCellHasText,
+    scratch.rawCellHasHyperlink,
+  ]);
+}
+
+export function ensureRenderStateScratch(
+  resources: GhosttyRenderStateResources
+): RenderStateScratch {
+  if (resources.scratch) {
+    return resources.scratch;
+  }
+
+  const bindings = resources.bindings;
+  const styleSize = bindings.typeSize('GhosttyStyle');
+  const colorsSize = bindings.typeSize('GhosttyRenderStateColors');
+  const layout = computeScratchLayout(styleSize, bindings.typeSize('GhosttyColorRgb'), colorsSize);
+  const base = bindings.allocBytes(layout.allocationSize);
   const aligned = alignUp(base, 8);
 
   const styleFlagOffsets = STYLE_FLAG_FIELDS.map(
@@ -127,24 +181,24 @@ export function ensureRenderStateScratch(
   );
   const scratch: RenderStateScratch = {
     base,
-    size: allocationSize,
+    size: layout.allocationSize,
     u32: aligned + 8,
     u8: aligned + 12,
     cellRaw: aligned,
     cellGraphemeLen: aligned + 8,
-    cellStyle: aligned + styleOffset,
-    cellFg: aligned + fgOffset,
-    cellBg: aligned + bgOffset,
-    rawCellWide: aligned + rawCellWideOffset,
-    rawCellHasText: aligned + rawCellHasTextOffset,
-    rawCellHasHyperlink: aligned + rawCellHasHyperlinkOffset,
-    rowCellKeys: aligned + rowCellKeysOffset,
-    rowCellValues: aligned + rowCellValuesOffset,
-    rawCellKeys: aligned + rawCellKeysOffset,
-    rawCellValues: aligned + rawCellValuesOffset,
-    multiWritten: aligned + multiWrittenOffset,
-    colors: aligned + colorsOffset,
-    graphemes: aligned + graphemesOffset,
+    cellStyle: aligned + layout.styleOffset,
+    cellFg: aligned + layout.fgOffset,
+    cellBg: aligned + layout.bgOffset,
+    rawCellWide: aligned + layout.rawCellWideOffset,
+    rawCellHasText: aligned + layout.rawCellHasTextOffset,
+    rawCellHasHyperlink: aligned + layout.rawCellHasHyperlinkOffset,
+    rowCellKeys: aligned + layout.rowCellKeysOffset,
+    rowCellValues: aligned + layout.rowCellValuesOffset,
+    rawCellKeys: aligned + layout.rawCellKeysOffset,
+    rawCellValues: aligned + layout.rawCellValuesOffset,
+    multiWritten: aligned + layout.multiWrittenOffset,
+    colors: aligned + layout.colorsOffset,
+    graphemes: aligned + layout.graphemesOffset,
     colorsSize,
     styleSize,
     styleSizeOffset: bindings.field('GhosttyStyle', 'size').offset,
@@ -160,19 +214,7 @@ export function ensureRenderStateScratch(
       .offset,
   };
 
-  const view = bindings.view();
-  writeBatchLayout(view, scratch.rowCellKeys, scratch.rowCellValues, ROW_CELL_KEYS, [
-    scratch.cellRaw,
-    scratch.cellGraphemeLen,
-    scratch.cellStyle,
-    scratch.cellFg,
-    scratch.cellBg,
-  ]);
-  writeBatchLayout(view, scratch.rawCellKeys, scratch.rawCellValues, RAW_CELL_KEYS, [
-    scratch.rawCellWide,
-    scratch.rawCellHasText,
-    scratch.rawCellHasHyperlink,
-  ]);
+  writeScratchBatches(bindings.view(), scratch);
   resources.scratch = scratch;
   scratch.rawCellDecode = verifyRawCellDecode(bindings, {
     ...scratch,

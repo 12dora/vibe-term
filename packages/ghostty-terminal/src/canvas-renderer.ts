@@ -13,8 +13,8 @@ import {
   paintCellRects,
   sizeLayerSurfaces,
 } from './canvas-layer-surface';
-import { Canvas2DMainLayer, type MainLayerMetrics } from './canvas-main-layer';
 import { type LinkUnderlineSegment, drawLinkUnderlineSegments } from './canvas-link-underlines';
+import { Canvas2DMainLayer, type MainLayerMetrics } from './canvas-main-layer';
 import {
   expandNeighborRows,
   resolveEffectiveDirty,
@@ -49,6 +49,8 @@ type CanvasRendererOptions = {
   /** GPU 主层的加载器；null 只用 Canvas 2D。缺省按环境懒加载 WebGL2。 */
   acceleration?: AcceleratedLayerLoader | null;
 };
+
+type EffectiveDirty = ReturnType<typeof resolveEffectiveDirty>;
 
 type CanvasRendererFrame = {
   meta: GhosttyRenderSnapshotMeta;
@@ -205,17 +207,30 @@ export class CanvasRenderer {
     }
 
     if (this.accel) {
-      if (!this.accel.paint(frame.rows, frame.meta.colors)) {
-        this.accelSlot.abandon(false);
-        this.render({ ...frame, forceFull: true });
-        return;
-      }
-      const full = effectiveDirty === 'full';
-      this.lastDrawnRows = frame.rows.filter((row) => full || row.dirty).map((row) => row.y);
-      this.updateCursor(frame, wiped);
+      this.renderAccelerated(frame, effectiveDirty, wiped);
       return;
     }
 
+    this.drawCanvas2dRows(frame, effectiveDirty);
+    this.updateCursor(frame, wiped);
+  }
+
+  private renderAccelerated(
+    frame: CanvasRendererFrame,
+    effectiveDirty: EffectiveDirty,
+    wiped: boolean
+  ): void {
+    if (!this.accel?.paint(frame.rows, frame.meta.colors)) {
+      this.accelSlot.abandon(false);
+      this.render({ ...frame, forceFull: true });
+      return;
+    }
+    const full = effectiveDirty === 'full';
+    this.lastDrawnRows = frame.rows.filter((row) => full || row.dirty).map((row) => row.y);
+    this.updateCursor(frame, wiped);
+  }
+
+  private drawCanvas2dRows(frame: CanvasRendererFrame, effectiveDirty: EffectiveDirty): void {
     const scrollDelta = frame.scrollDelta ?? 0;
     const wantsBlit = wantsScrollBlit(effectiveDirty, scrollDelta, this.metrics.rows);
     const scrollBlitted = wantsBlit ? this.main.blitRows(scrollDelta, this.metrics) : false;
@@ -240,8 +255,6 @@ export class CanvasRenderer {
     for (const row of dirtyRows) {
       this.lastDrawnRows.push(row.y);
     }
-
-    this.updateCursor(frame, wiped);
   }
 
   // 把上一帧挂起的光标状态落笔。由渲染协调器在流已静默时调用：
@@ -302,7 +315,8 @@ export class CanvasRenderer {
     }
 
     // 网格变了：overlay 的 viewport 坐标整体失效，位图随下面的 canvas.width 赋值一起清空。
-    const gridChanged = current.cols !== 0 && (nextCols !== current.cols || nextRows !== current.rows);
+    const gridChanged =
+      current.cols !== 0 && (nextCols !== current.cols || nextRows !== current.rows);
     const deviceFontSize = this.fontSize * dpr;
     this.cursorLayer.setMetrics(deviceCellWidth, deviceCellHeight, dpr);
     this.cellStyle.resetFonts(deviceFontSize);
@@ -392,7 +406,10 @@ export class CanvasRenderer {
     this.predictionLayer.attach(surface);
     const { cols, rows, deviceCellWidth, deviceCellHeight, dpr } = this.metrics;
     if (cols > 0) {
-      sizeLayerSurfaces([surface], gridLayerSize(cols, rows, deviceCellWidth, deviceCellHeight, dpr));
+      sizeLayerSurfaces(
+        [surface],
+        gridLayerSize(cols, rows, deviceCellWidth, deviceCellHeight, dpr)
+      );
     }
   }
 

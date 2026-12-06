@@ -199,7 +199,18 @@ export class AtlasTexture {
       return;
     }
     if (pages !== this.layers || atlas.generation !== this.generation) {
-      gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, size, size, pages, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texImage3D(
+        gl.TEXTURE_2D_ARRAY,
+        0,
+        gl.RGBA8,
+        size,
+        size,
+        pages,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        null
+      );
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -246,7 +257,13 @@ export class AtlasTexture {
 
 export type GlPrograms = {
   drawSolids(batch: InstanceBatch, width: number, height: number): void;
-  drawGlyphs(batch: InstanceBatch, width: number, height: number, texture: AtlasTexture, page: number): void;
+  drawGlyphs(
+    batch: InstanceBatch,
+    width: number,
+    height: number,
+    texture: AtlasTexture,
+    page: number
+  ): void;
   dispose(): void;
 };
 

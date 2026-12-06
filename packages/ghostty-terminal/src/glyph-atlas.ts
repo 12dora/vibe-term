@@ -111,7 +111,13 @@ export class GlyphAtlas {
   }
 
   /** null = 图集已满（调用方应 reset 后整帧重建）。 */
-  glyph(text: string, font: string, variant: number, color: number, span: number): AtlasEntry | null {
+  glyph(
+    text: string,
+    font: string,
+    variant: number,
+    color: number,
+    span: number
+  ): AtlasEntry | null {
     const key = color * 64 + variant * 16 + span;
     let byText = this.entries.get(key);
     const cached = byText?.get(text);
@@ -164,7 +170,12 @@ export class GlyphAtlas {
       return null;
     }
     const page = this.pages[placed.layer];
-    copyPremultiplied(pixels, width, box, page.data, this.pageSize, placed.x, placed.y);
+    copyPremultiplied(
+      { data: pixels, width },
+      box,
+      { data: page.data, width: this.pageSize },
+      placed
+    );
     page.dirtyFrom = Math.min(page.dirtyFrom, placed.y);
     page.dirtyTo = Math.max(page.dirtyTo, placed.y + box.h);
     return {
@@ -224,17 +235,14 @@ export function inkBounds(pixels: ArrayLike<number>, width: number, height: numb
 
 // getImageData 给的是非预乘 RGBA；纹理按预乘存，混合式 ONE / ONE_MINUS_SRC_ALPHA 与 2D 合成一致。
 function copyPremultiplied(
-  source: ArrayLike<number>,
-  sourceWidth: number,
+  { data: source, width: sourceWidth }: { data: ArrayLike<number>; width: number },
   box: Box,
-  target: Uint8Array,
-  targetWidth: number,
-  targetX: number,
-  targetY: number
+  { data: target, width: targetWidth }: { data: Uint8Array; width: number },
+  at: { x: number; y: number }
 ): void {
   for (let y = 0; y < box.h; y += 1) {
     let from = ((box.y + y) * sourceWidth + box.x) * 4;
-    let to = ((targetY + y) * targetWidth + targetX) * 4;
+    let to = ((at.y + y) * targetWidth + at.x) * 4;
     for (let x = 0; x < box.w; x += 1) {
       const alpha = source[from + 3];
       target[to] = Math.round((source[from] * alpha) / 255);

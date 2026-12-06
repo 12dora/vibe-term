@@ -1,14 +1,11 @@
-import type {
-  AcceleratedLayerOptions,
-  AcceleratedMainLayer,
-} from './accelerated-layer';
+import type { AcceleratedLayerOptions, AcceleratedMainLayer } from './accelerated-layer';
 import type { LayerSurfaceSize } from './canvas-layer-surface';
 import type { MainLayerMetrics } from './canvas-main-layer';
 import { applyCanvasCssPixelSize } from './canvas-renderer-metrics';
 import { GlyphAtlas, type RasterSurface } from './glyph-atlas';
-import { AtlasTexture, InstanceBatch, createPrograms, type GlPrograms } from './webgl-resources';
-import { RowInstanceBuilder, type RowInstances } from './webgl-row-builder';
 import type { GhosttyRenderCell, GhosttyRenderRow, GhosttyRenderSnapshotMeta } from './types';
+import { AtlasTexture, type GlPrograms, InstanceBatch, createPrograms } from './webgl-resources';
+import { RowInstanceBuilder, type RowInstances } from './webgl-row-builder';
 
 type SnapshotColors = GhosttyRenderSnapshotMeta['colors'];
 
@@ -44,7 +41,11 @@ class WebGlMainLayer implements AcceleratedMainLayer {
   private readonly atlas: GlyphAtlas;
   private readonly texture: AtlasTexture;
   private readonly builder: RowInstanceBuilder;
-  private readonly batches: { background: InstanceBatch; glyphs: InstanceBatch; foreground: InstanceBatch };
+  private readonly batches: {
+    background: InstanceBatch;
+    glyphs: InstanceBatch;
+    foreground: InstanceBatch;
+  };
   private rowCache = new WeakMap<GhosttyRenderCell[], RowInstances>();
   private metrics: MainLayerMetrics | null = null;
   private metricsVersion = 0;
@@ -203,11 +204,15 @@ const SOFTWARE_RENDERER = /swiftshader|llvmpipe|softpipe|software|basic render/i
 // Chromium 下 failIfMajorPerformanceCaveat 不拦 ANGLE + SwiftShader，按驱动名再判一次。
 export function isSoftwareRenderer(gl: WebGL2RenderingContext): boolean {
   const info = gl.getExtension('WEBGL_debug_renderer_info');
-  const renderer = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  const renderer = info
+    ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL)
+    : gl.getParameter(gl.RENDERER);
   return typeof renderer === 'string' && SOFTWARE_RENDERER.test(renderer);
 }
 
-export function createWebGlMainLayer(options: AcceleratedLayerOptions): AcceleratedMainLayer | null {
+export function createWebGlMainLayer(
+  options: AcceleratedLayerOptions
+): AcceleratedMainLayer | null {
   const doc = options.screenElement.ownerDocument;
   const canvas = doc.createElement('canvas');
   const gl = canvas.getContext('webgl2', {

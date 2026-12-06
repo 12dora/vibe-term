@@ -350,7 +350,7 @@ describe('TerminalSurface history paging', () => {
     expect(harness.target.resets).toBe(1);
     harness.surface.applyHistoryPage(PAGE_OLDEST);
     expect(harness.target.resets).toBe(2);
-    expect(harness.stream().endsWith(`l1\r\nl2\r\nl3\r\nl4\r\nl5\r\nl6\r\ncurrent\r\n`)).toBe(true);
+    expect(harness.stream().endsWith('l1\r\nl2\r\nl3\r\nl4\r\nl5\r\nl6\r\ncurrent\r\n')).toBe(true);
   });
 
   test('行数取满预算即视为取完：落地一次并清空游标', async () => {

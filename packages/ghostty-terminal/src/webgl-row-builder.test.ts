@@ -3,7 +3,6 @@ import { CellStyleResolver } from './canvas-cell-style';
 import type { MainLayerMetrics } from './canvas-main-layer';
 import { GlyphAtlas } from './glyph-atlas';
 import { createFakeRaster } from './test-support/fake-raster';
-import { INSTANCE_FLOATS, RowInstanceBuilder } from './webgl-row-builder';
 import type {
   GhosttyColorRgb,
   GhosttyRenderCell,
@@ -11,6 +10,7 @@ import type {
   GhosttyRenderRow,
   GhosttyRenderSnapshotMeta,
 } from './types';
+import { INSTANCE_FLOATS, RowInstanceBuilder } from './webgl-row-builder';
 
 const STYLE: GhosttyRenderCellStyle = {
   bold: false,
@@ -142,7 +142,14 @@ describe('RowInstanceBuilder', () => {
   test('同样式连续 ASCII 标点按一个多格条目光栅（保留连写字体的连字）', () => {
     const { builder, raster } = setup();
     builder.build(
-      rowOf([cell(0, '-'), cell(1, '>'), cell(2, ' '), cell(3, '='), cell(4, '=', { fgColor: RED }), cell(5, 'a')]),
+      rowOf([
+        cell(0, '-'),
+        cell(1, '>'),
+        cell(2, ' '),
+        cell(3, '='),
+        cell(4, '=', { fgColor: RED }),
+        cell(5, 'a'),
+      ]),
       COLORS,
       METRICS,
       1
@@ -163,7 +170,9 @@ describe('RowInstanceBuilder', () => {
       1
     );
     expect(raster.draws.map((draw) => draw.text)).toEqual(['界', 'é']);
-    expect(instances(built?.glyphs ?? new Float32Array()).map((instance) => instance[0])).toEqual([1, 21]);
+    expect(instances(built?.glyphs ?? new Float32Array()).map((instance) => instance[0])).toEqual([
+      1, 21,
+    ]);
   });
 
   test('块元素与装饰线走纯色实例，几何与 2D 路径一致', () => {

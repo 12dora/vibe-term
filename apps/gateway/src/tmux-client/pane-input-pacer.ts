@@ -289,9 +289,18 @@ export class PaneInputPacer {
       this.pump(paneId, lane);
       return;
     }
-    if (entry.mouse.kind === 'hover') this.dropPendingHover(lane);
+    this.enqueueMouse(paneId, lane, entry, entry.mouse);
+  }
+
+  private enqueueMouse(
+    paneId: string,
+    lane: PaneLane,
+    entry: InputEntry,
+    mouse: MouseSequence
+  ): void {
+    if (mouse.kind === 'hover') this.dropPendingHover(lane);
     const previous = lane.mousePending.at(-1);
-    const motion = entry.mouse.motionKey;
+    const motion = mouse.motionKey;
     if (motion && previous === lane.lastMotion && previous?.mouse?.motionKey === motion) {
       lane.mousePending.pop();
       previous.resolve();
@@ -300,7 +309,7 @@ export class PaneInputPacer {
     const count = lane.mousePending.filter((pending) => pending.mouse?.[kind]).length;
     const maxPending = clamp(Math.round(PENDING_BUDGET_MS / lane.cadenceMs), 2, 64);
     // 不开输出门控时滚轮从不丢（与 2.0.3 一致），移动事件仍按预算封顶
-    if ((motion || (this.outputGate && entry.mouse.droppable)) && count >= maxPending) {
+    if ((motion || (this.outputGate && mouse.droppable)) && count >= maxPending) {
       lane.lastMotion = null;
       this.noteDrop(paneId, lane);
       entry.resolve();

@@ -5,7 +5,12 @@ import { createFakeRaster } from './test-support/fake-raster';
 
 const CELL_W = 10;
 const CELL_H = 20;
-const METRICS = { deviceCellWidth: CELL_W, deviceCellHeight: CELL_H, textBaselineY: 16, fontKey: 'mono|13' };
+const METRICS = {
+  deviceCellWidth: CELL_W,
+  deviceCellHeight: CELL_H,
+  textBaselineY: 16,
+  fontKey: 'mono|13',
+};
 const FONT = '13px mono';
 
 function createAtlas(pageSize = 256, maxPages = 2) {
@@ -17,11 +22,7 @@ function createAtlas(pageSize = 256, maxPages = 2) {
 
 function overlaps(a: AtlasEntry, b: AtlasEntry): boolean {
   return (
-    a.layer === b.layer &&
-    a.u < b.u + b.w &&
-    b.u < a.u + a.w &&
-    a.v < b.v + b.h &&
-    b.v < a.v + a.h
+    a.layer === b.layer && a.u < b.u + b.w && b.u < a.u + a.w && a.v < b.v + b.h && b.v < a.v + a.h
   );
 }
 

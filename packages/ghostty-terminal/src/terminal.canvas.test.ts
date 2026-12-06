@@ -1214,7 +1214,9 @@ describe('GhosttyTerminalController canvas baseline', () => {
     dom = installCanvasDom();
     const { bindings, terminal, screen } = await setupMouseTerminal([1006]);
     bindings.writeVt = (_terminal: number, data: string) => {
-      for (const [, mode, action] of data.matchAll(/\x1b\[\?(\d+)([hl])/g)) {
+      for (const [, mode, action] of data.matchAll(
+        new RegExp(`${String.fromCharCode(27)}\\[\\?(\\d+)([hl])`, 'g')
+      )) {
         if (action === 'h') bindings.modeState?.add(Number(mode));
         else bindings.modeState?.delete(Number(mode));
       }

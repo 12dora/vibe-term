@@ -76,8 +76,7 @@ function throwRawCellBatchError(result: number, written: number): never {
 }
 
 function readGraphemeText(
-  bindings: GhosttyBindings,
-  rowCellsHandle: number,
+  resources: GhosttyRenderStateResources,
   scratch: RenderStateScratch,
   heldView: DataView,
   graphemeLen: number,
@@ -87,6 +86,7 @@ function readGraphemeText(
     return '';
   }
 
+  const { bindings, rowCellsHandle } = resources;
   const inline = graphemeLen <= GRAPHEME_SCRATCH_CODEPOINTS;
   const allocationSize = inline ? 0 : graphemeLen * 4;
   const bufPtr = inline ? scratch.graphemes : bindings.allocBytes(allocationSize);
@@ -252,7 +252,7 @@ function readRawCellViaWasm(
   const { bindings, rowCellsHandle } = resources;
   let view = heldView;
   const rawCell = view.getBigUint64(scratch.cellRaw, true);
-  probe.text = readGraphemeText(bindings, rowCellsHandle, scratch, view, codepointCount);
+  probe.text = readGraphemeText(resources, scratch, view, codepointCount);
   if (codepointCount > GRAPHEME_SCRATCH_CODEPOINTS) {
     view = bindings.view();
   }
@@ -332,7 +332,7 @@ function readRowCells(
       probe.text =
         codepointCount === 1
           ? singleCodepointText(rawCellCodepoint(lo), reusable)
-          : readGraphemeText(bindings, rowCellsHandle, scratch, view, codepointCount, reusable);
+          : readGraphemeText(resources, scratch, view, codepointCount, reusable);
       if (codepointCount > GRAPHEME_SCRATCH_CODEPOINTS) {
         view = bindings.view();
       }

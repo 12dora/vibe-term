@@ -10,7 +10,7 @@ import {
   hasVisibleGlyph,
   isSpacerCell,
 } from './canvas-cell-style';
-import { canBatchGlyph, cellDeviceWidth, type MainLayerMetrics } from './canvas-main-layer';
+import { type MainLayerMetrics, canBatchGlyph, cellDeviceWidth } from './canvas-main-layer';
 import { type GlyphAtlas, MAX_GLYPH_SPAN } from './glyph-atlas';
 import type { GhosttyRenderCell, GhosttyRenderRow, GhosttyRenderSnapshotMeta } from './types';
 
@@ -33,7 +33,8 @@ class InstanceList {
   data = new Float32Array(INSTANCE_FLOATS * 256);
   count = 0;
 
-  push(a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number): void {
+  /** 占一个实例槽并写入前 4 个 float（矩形），返回其在 data 中的偏移；调用方写后 4 个。 */
+  claimRect(x: number, y: number, w: number, h: number): number {
     if ((this.count + 1) * INSTANCE_FLOATS > this.data.length) {
       const next = new Float32Array(this.data.length * 2);
       next.set(this.data);
@@ -41,15 +42,12 @@ class InstanceList {
     }
     const offset = this.count * INSTANCE_FLOATS;
     const data = this.data;
-    data[offset] = a;
-    data[offset + 1] = b;
-    data[offset + 2] = c;
-    data[offset + 3] = d;
-    data[offset + 4] = e;
-    data[offset + 5] = f;
-    data[offset + 6] = g;
-    data[offset + 7] = h;
+    data[offset] = x;
+    data[offset + 1] = y;
+    data[offset + 2] = w;
+    data[offset + 3] = h;
     this.count += 1;
+    return offset;
   }
 
   take(): Float32Array {
@@ -70,16 +68,12 @@ class SolidCollector {
   fillRect(x: number, y: number, width: number, height: number): void {
     const alpha = this.globalAlpha;
     const color = this.color;
-    this.list.push(
-      x,
-      y,
-      width,
-      height,
-      (((color >> 16) & 0xff) / 255) * alpha,
-      (((color >> 8) & 0xff) / 255) * alpha,
-      ((color & 0xff) / 255) * alpha,
-      alpha
-    );
+    const offset = this.list.claimRect(x, y, width, height);
+    const data = this.list.data;
+    data[offset + 4] = (((color >> 16) & 0xff) / 255) * alpha;
+    data[offset + 5] = (((color >> 8) & 0xff) / 255) * alpha;
+    data[offset + 6] = ((color & 0xff) / 255) * alpha;
+    data[offset + 7] = alpha;
   }
 }
 
@@ -149,12 +143,7 @@ export class RowInstanceBuilder {
     const flush = (): void => {
       if (runColor >= 0) {
         this.backgroundSolids.color = runColor;
-        this.backgroundSolids.fillRect(
-          runStart,
-          0,
-          runEnd - runStart,
-          deviceCellHeight
-        );
+        this.backgroundSolids.fillRect(runStart, 0, runEnd - runStart, deviceCellHeight);
       }
       runColor = -1;
     };
@@ -203,25 +192,14 @@ export class RowInstanceBuilder {
         this.foregroundSolids.color = color;
         drawBlockElement(this.foregroundSolids, blockCodepoint, x, 0, width, deviceCellHeight);
       } else {
+        const baseSpan = cell.widthKind === 'wide' ? 2 : 1;
+        const end = this.ligatureRunEnd(cells, index, colors, color, baseSpan);
         let text = cell.text;
-        let span = cell.widthKind === 'wide' ? 2 : 1;
-        if (isLigatureCandidate(cell)) {
-          const variant = fontVariantIndex(cell.style);
-          while (span < MAX_GLYPH_SPAN && index + 1 < cells.length) {
-            const next = cells[index + 1];
-            if (
-              next.x !== cell.x + span ||
-              !isLigatureCandidate(next) ||
-              fontVariantIndex(next.style) !== variant ||
-              foregroundColorKey(next, colors) !== color
-            ) {
-              break;
-            }
-            text += next.text;
-            span += 1;
-            index += 1;
-          }
+        for (let at = index + 1; at <= end; at += 1) {
+          text += cells[at].text;
         }
+        const span = baseSpan + (end - index);
+        index = end;
         if (!this.pushGlyph(text, cell, color, span, x)) {
           return false;
         }
@@ -232,6 +210,37 @@ export class RowInstanceBuilder {
       }
     }
     return true;
+  }
+
+  // 自 index 起向右延伸同样式的连字候选格，返回终点（含）；非候选格返回 index 本身。
+  private ligatureRunEnd(
+    cells: readonly GhosttyRenderCell[],
+    index: number,
+    colors: SnapshotColors,
+    color: number,
+    baseSpan: number
+  ): number {
+    const cell = cells[index];
+    if (!isLigatureCandidate(cell)) {
+      return index;
+    }
+    const variant = fontVariantIndex(cell.style);
+    let span = baseSpan;
+    let end = index;
+    while (span < MAX_GLYPH_SPAN && end + 1 < cells.length) {
+      const next = cells[end + 1];
+      if (
+        next.x !== cell.x + span ||
+        !isLigatureCandidate(next) ||
+        fontVariantIndex(next.style) !== variant ||
+        foregroundColorKey(next, colors) !== color
+      ) {
+        break;
+      }
+      span += 1;
+      end += 1;
+    }
+    return end;
   }
 
   private pushGlyph(
@@ -252,7 +261,12 @@ export class RowInstanceBuilder {
       return false;
     }
     if (entry.w > 0) {
-      this.glyphs.push(x + entry.dx, entry.dy, entry.w, entry.h, entry.u, entry.v, entry.layer, 0);
+      const offset = this.glyphs.claimRect(x + entry.dx, entry.dy, entry.w, entry.h);
+      const data = this.glyphs.data;
+      data[offset + 4] = entry.u;
+      data[offset + 5] = entry.v;
+      data[offset + 6] = entry.layer;
+      data[offset + 7] = 0;
     }
     return true;
   }

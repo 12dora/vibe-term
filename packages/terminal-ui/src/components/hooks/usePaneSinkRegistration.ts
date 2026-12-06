@@ -26,6 +26,23 @@ export interface UsePaneSinkRegistrationOptions {
   renderSuspended?: boolean;
 }
 
+// canonical 能力是连接协商出来的，翻转时不会自己触发重渲染：终端现在可能先于 WS READY
+// 挂载（本地拓扑给得出 pane id 即挂），订阅这条信号才能在协商完成的那一刻发出首屏请求。
+function useAtomicScreenCapability(runtime: ReturnType<typeof useRuntime>): boolean {
+  const subscribeFeedMode = useCallback(
+    (onChange: () => void) =>
+      runtime.transport.onEvent((event) => {
+        if (event.type === 'state-feed-mode') onChange();
+      }),
+    [runtime]
+  );
+  return useSyncExternalStore(
+    subscribeFeedMode,
+    () => runtime.transport.capabilities.atomicScreen,
+    () => runtime.transport.capabilities.atomicScreen
+  );
+}
+
 /**
  * pane 数据面：把 gateway 的 live/snapshot/history/rebase 接进当前渲染面，
  * 并负责 pane 挂载、首屏请求与首屏后的 history 后台一次取满。
@@ -90,20 +107,7 @@ export function usePaneSinkRegistration({
     return mountPane(deviceId, paneId);
   }, [deviceId, mountPane, paneId, subscribe]);
 
-  // canonical 能力是连接协商出来的，翻转时不会自己触发重渲染：终端现在可能先于 WS READY
-  // 挂载（本地拓扑给得出 pane id 即挂），订阅这条信号才能在协商完成的那一刻发出首屏请求。
-  const subscribeFeedMode = useCallback(
-    (onChange: () => void) =>
-      runtime.transport.onEvent((event) => {
-        if (event.type === 'state-feed-mode') onChange();
-      }),
-    [runtime]
-  );
-  const atomicScreen = useSyncExternalStore(
-    subscribeFeedMode,
-    () => runtime.transport.capabilities.atomicScreen,
-    () => runtime.transport.capabilities.atomicScreen
-  );
+  const atomicScreen = useAtomicScreenCapability(runtime);
 
   useEffect(() => {
     if (!instance || !atomicScreen || screenRequestedForRef.current === instance) {

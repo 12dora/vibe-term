@@ -70,7 +70,11 @@ export class Canvas2DMainLayer {
   }
 
   // 背景遍：清本行带、铺默认底色、逐 cell 铺非默认底色。不画任何字形。
-  drawRowBackground(row: GhosttyRenderRow, colors: SnapshotColors, metrics: MainLayerMetrics): void {
+  drawRowBackground(
+    row: GhosttyRenderRow,
+    colors: SnapshotColors,
+    metrics: MainLayerMetrics
+  ): void {
     const { deviceCellWidth, deviceCellHeight } = metrics;
     const y = row.y * deviceCellHeight;
     const width = metrics.cols * deviceCellWidth;
@@ -88,48 +92,56 @@ export class Canvas2DMainLayer {
 
       const bg = cellBackgroundColor(cell, colors);
       if (
-        bg.r !== colors.background.r ||
-        bg.g !== colors.background.g ||
-        bg.b !== colors.background.b
+        bg.r === colors.background.r &&
+        bg.g === colors.background.g &&
+        bg.b === colors.background.b
       ) {
-        const css = this.cellStyle.toCss(bg);
-        if (canBatchBackground(cell)) {
-          let end = index + 1;
-          while (end < row.cells.length) {
-            const next = row.cells[end];
-            if (
-              !canBatchBackground(next) ||
-              next.x !== cell.x + (end - index) ||
-              this.cellStyle.toCss(cellBackgroundColor(next, colors)) !== css
-            ) {
-              break;
-            }
-            end += 1;
-          }
-          this.setFillStyle(css);
-          this.context.fillRect(
-            cell.x * deviceCellWidth,
-            y,
-            (end - index) * deviceCellWidth,
-            deviceCellHeight
-          );
-          index = end - 1;
-        } else {
-          this.setFillStyle(css);
-          this.context.fillRect(
-            cell.x * deviceCellWidth,
-            y,
-            cellDeviceWidth(cell, deviceCellWidth),
-            deviceCellHeight
-          );
-        }
+        continue;
       }
+      const css = this.cellStyle.toCss(bg);
+      const batched = canBatchBackground(cell);
+      const end = batched ? this.backgroundRunEnd(row, index, css, colors) : index + 1;
+      this.setFillStyle(css);
+      this.context.fillRect(
+        cell.x * deviceCellWidth,
+        y,
+        batched ? (end - index) * deviceCellWidth : cellDeviceWidth(cell, deviceCellWidth),
+        deviceCellHeight
+      );
+      index = end - 1;
     }
+  }
+
+  // 自 start 起向右延伸与该格同色且 x 连续的可合并背景格，返回终点（不含）。
+  private backgroundRunEnd(
+    row: GhosttyRenderRow,
+    start: number,
+    css: string,
+    colors: SnapshotColors
+  ): number {
+    const first = row.cells[start];
+    let end = start + 1;
+    while (end < row.cells.length) {
+      const next = row.cells[end];
+      if (
+        !canBatchBackground(next) ||
+        next.x !== first.x + (end - start) ||
+        this.cellStyle.toCss(cellBackgroundColor(next, colors)) !== css
+      ) {
+        break;
+      }
+      end += 1;
+    }
+    return end;
   }
 
   // 前景遍：逐 cell 画字形/块元素/装饰线。在所有行背景铺完后调用，故字形可越界相邻 cell
   // 而不被邻 cell 的不透明背景擦掉（允许「奇怪」Unicode 的升/降部溢出）。
-  drawRowForeground(row: GhosttyRenderRow, colors: SnapshotColors, metrics: MainLayerMetrics): void {
+  drawRowForeground(
+    row: GhosttyRenderRow,
+    colors: SnapshotColors,
+    metrics: MainLayerMetrics
+  ): void {
     const { deviceCellWidth } = metrics;
     const y = row.y * metrics.deviceCellHeight;
     const lineThickness = Math.max(1, Math.round(metrics.dpr));

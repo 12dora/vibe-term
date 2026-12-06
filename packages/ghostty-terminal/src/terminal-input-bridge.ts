@@ -10,14 +10,16 @@ import {
   GHOSTTY_MODE_ANY_MOUSE,
   GHOSTTY_MODE_BUTTON_MOUSE,
   GHOSTTY_MODE_NORMAL_MOUSE,
-  GHOSTTY_MODE_SGR_MOUSE,
   GHOSTTY_MODE_SGR_PIXELS_MOUSE,
   GHOSTTY_MODE_SYNCHRONIZED_OUTPUT,
-  GHOSTTY_MODE_URXVT_MOUSE,
-  GHOSTTY_MODE_UTF8_MOUSE,
   GHOSTTY_MODE_X10_MOUSE,
   MOUSE_TRACKING_MODES,
 } from './terminal-constants';
+import {
+  MODE_SNAPSHOT_FIELDS,
+  pointerLikeEventToGhosttyMods,
+  syntheticKeyboardEvent,
+} from './terminal-input-modes';
 import {
   GHOSTTY_MOUSE_BUTTON_FIVE,
   GHOSTTY_MOUSE_BUTTON_FOUR,
@@ -60,35 +62,7 @@ export type InputBridgeHost = {
   flushPendingOutput(): void;
 };
 
-// 模式快照的字段 ↔ DEC 私有模式号映射；export/restore 共用，顺序即 restore 的下发顺序。
-const MODE_SNAPSHOT_FIELDS: ReadonlyArray<readonly [keyof GhosttyTerminalModeSnapshot, number]> = [
-  ['mouseX10', GHOSTTY_MODE_X10_MOUSE],
-  ['mouseNormal', GHOSTTY_MODE_NORMAL_MOUSE],
-  ['mouseButton', GHOSTTY_MODE_BUTTON_MOUSE],
-  ['mouseAny', GHOSTTY_MODE_ANY_MOUSE],
-  ['mouseUtf8', GHOSTTY_MODE_UTF8_MOUSE],
-  ['mouseSgr', GHOSTTY_MODE_SGR_MOUSE],
-  ['mouseSgrPixels', GHOSTTY_MODE_SGR_PIXELS_MOUSE],
-  ['mouseUrxvt', GHOSTTY_MODE_URXVT_MOUSE],
-  ['altScroll', GHOSTTY_MODE_ALT_SCROLL],
-  ['altScreen1047', GHOSTTY_MODE_ALT_SCREEN],
-  ['altScreen1049', GHOSTTY_MODE_ALT_SCREEN_SAVE],
-];
-
-export function pointerLikeEventToGhosttyMods(event: {
-  shiftKey?: boolean;
-  ctrlKey?: boolean;
-  altKey?: boolean;
-  metaKey?: boolean;
-}): number {
-  return keyboardEventToGhosttyMods({
-    shiftKey: Boolean(event.shiftKey),
-    ctrlKey: Boolean(event.ctrlKey),
-    altKey: Boolean(event.altKey),
-    metaKey: Boolean(event.metaKey),
-    getModifierState: () => false,
-  } as unknown as KeyboardEvent);
-}
+export { pointerLikeEventToGhosttyMods };
 
 // 输入侧到 WASM 的桥：终端模式查询/下发、按键与鼠标事件编码、滚轮手势的像素→行列换算。
 // 只产出待发送的字节并交给宿主 emitData，不碰 DOM、不碰渲染。
@@ -296,18 +270,7 @@ export class TerminalInputBridge {
   // 把无 keydown 的输入意图（如 Android beforeinput 的删除）合成成等价按键编码，
   // 与真实 keydown 路径产出一致，避免平台间行为分叉。
   encodeSyntheticKey(code: string): string | null {
-    const syntheticEvent = {
-      code,
-      key: code,
-      shiftKey: false,
-      ctrlKey: false,
-      altKey: false,
-      metaKey: false,
-      repeat: false,
-      isComposing: false,
-      getModifierState: () => false,
-    } as unknown as KeyboardEvent;
-    return this.encodeKeyboardEvent(syntheticEvent, 'press');
+    return this.encodeKeyboardEvent(syntheticKeyboardEvent(code), 'press');
   }
 
   encodePaste(data: string): string | null {

@@ -1,11 +1,7 @@
 import { wsBorsh } from '@vibeterm/shared';
 
 import type { DeviceSessionRuntimeListener } from '../tmux-client/device-session-runtime';
-import {
-  type PaneHistoryCursor,
-  PaneHistoryCursorError,
-  type PaneHistoryPage,
-} from '../tmux-client/pane-history-reader';
+import type { PaneHistoryCursor } from '../tmux-client/pane-history-reader';
 import { DEFAULT_MAX_ACTIVE_PANES, DEFAULT_MAX_HOT_PANES } from '../tmux-client/pane-retention';
 import {
   CANONICAL_PENDING_SWEEP_MS,
@@ -16,9 +12,13 @@ import {
   defaultCreateEpoch,
 } from './canonical/bytes';
 import { CanonicalFrameSizer } from './canonical/frame-sizer';
+import { serveCanonicalHistory } from './canonical/history-request';
 import { CanonicalPaneStream } from './canonical/pane-stream';
 import { applyCanonicalResize, normalizeResizeCommand } from './canonical/resize';
-import { type CanonicalScreenIntentCommand, resolveIntentPaneId } from './canonical/screen-intent';
+import {
+  type CanonicalScreenIntentCommand,
+  resolveIntentTargetPaneId,
+} from './canonical/screen-intent';
 import { CanonicalScreenJobs } from './canonical/screen-jobs';
 import { CanonicalShareGuard } from './canonical/share-guard';
 import { CanonicalSubscriptionCoordinator } from './canonical/subscription-coordinator';
@@ -507,11 +507,7 @@ export class CanonicalFeedSession {
     await this.bootstrapInitialDevices();
     const device = await this.ensureDevice(command.deviceId);
     const serverEpoch = device?.runtime.getServerEpoch() ?? null;
-    const paneId = device
-      ? ((command.paneId && device.runtime.getPaneIdentity(command.paneId)
-          ? command.paneId
-          : null) ?? resolveIntentPaneId(device.runtime, command.windowId))
-      : null;
+    const paneId = device ? resolveIntentTargetPaneId(device.runtime, command) : null;
     if (!device || !serverEpoch || !paneId) {
       await this.handleRequestScreenIntent(command);
       return;
@@ -531,11 +527,7 @@ export class CanonicalFeedSession {
     const serverEpoch = device?.runtime.getServerEpoch();
     // 客户端给的是本地拓扑里的占位 pane，attach 之前就可能已经没了：
     // 认不出来就回落到（指定 window 或设备活动 window 的）活动 pane，别让首屏空手而归
-    const paneId = device
-      ? ((command.paneId && device.runtime.getPaneIdentity(command.paneId)
-          ? command.paneId
-          : null) ?? resolveIntentPaneId(device.runtime, command.windowId))
-      : null;
+    const paneId = device ? resolveIntentTargetPaneId(device.runtime, command) : null;
     if (!device || !serverEpoch || !paneId) {
       this.sender.sendError(
         command.requestId,
@@ -576,46 +568,11 @@ export class CanonicalFeedSession {
   }): Promise<void> {
     const target = await this.resolveTarget(command.pane, command.requestId);
     if (!target) return;
-    const byteLimit = Math.min(command.byteLimit, CANONICAL_MAX_HISTORY_PAGE_BYTES);
-    if (byteLimit === 0) {
-      this.sender.sendError(
-        command.requestId,
-        wsBorsh.ERROR_INVALID_FRAME,
-        'history byte limit is zero',
-        false
-      );
-      return;
-    }
-    let page: PaneHistoryPage | null;
-    try {
-      page = await target.device.runtime.readPaneHistory(
-        target.pane.paneId,
-        command.beforeCursor,
-        byteLimit
-      );
-    } catch (error) {
-      if (error instanceof PaneHistoryCursorError) {
-        this.sender.sendError(command.requestId, wsBorsh.ERROR_TMUX_NOT_READY, error.message, true);
-        return;
-      }
-      throw error;
-    }
-    if (!page || !this.shareGuard.allowsPane(target.device.deviceId, target.pane.paneId)) {
-      this.sender.sendError(
-        command.requestId,
-        wsBorsh.ERROR_TMUX_TARGET_NOT_FOUND,
-        'pane not found',
-        false
-      );
-      return;
-    }
-    if (
-      !this.sender.sendHistoryTransaction(target.target, command.requestId, page, (key) =>
-        this.stream.flushPaneDataBatch(key)
-      )
-    ) {
-      this.stream.sendOrQueueStreamGap(wsBorsh.SOURCE_GAP_REASON_CACHE_EVICTED);
-    }
+    await serveCanonicalHistory(
+      { sender: this.sender, stream: this.stream, shareGuard: this.shareGuard },
+      target,
+      command
+    );
   }
 
   private async resolveTarget(

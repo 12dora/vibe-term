@@ -48,3 +48,12 @@ export function resolveIntentPaneId(
   const pane = panes.find(isActive) ?? panes[0] ?? null;
   return pane ? pane.key.nativeId : null;
 }
+
+/** 客户端给的 paneId 在 attach 之前可能已不存在：认不出来就回落到意图解析的活动 pane。 */
+export function resolveIntentTargetPaneId(
+  runtime: CanonicalFeedRuntime,
+  command: Pick<CanonicalScreenIntentCommand, 'paneId' | 'windowId'>
+): string | null {
+  const known = command.paneId && runtime.getPaneIdentity(command.paneId) ? command.paneId : null;
+  return known ?? resolveIntentPaneId(runtime, command.windowId);
+}

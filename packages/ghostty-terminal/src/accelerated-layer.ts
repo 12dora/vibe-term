@@ -1,6 +1,6 @@
-import type { MainLayerMetrics } from './canvas-main-layer';
 import type { CellStyleResolver } from './canvas-cell-style';
 import type { LayerSurfaceSize } from './canvas-layer-surface';
+import type { MainLayerMetrics } from './canvas-main-layer';
 import type { GhosttyRenderRow, GhosttyRenderSnapshotMeta } from './types';
 
 /**
@@ -26,7 +26,9 @@ export type AcceleratedLayerOptions = {
   requestRepaint(): void;
 };
 
-export type AcceleratedLayerFactory = (options: AcceleratedLayerOptions) => AcceleratedMainLayer | null;
+export type AcceleratedLayerFactory = (
+  options: AcceleratedLayerOptions
+) => AcceleratedMainLayer | null;
 export type AcceleratedLayerLoader = () => Promise<AcceleratedLayerFactory | null>;
 
 // 同一页面里反复丢上下文（驱动问题、超出浏览器的活动上下文上限）后不再尝试 GPU 路径。

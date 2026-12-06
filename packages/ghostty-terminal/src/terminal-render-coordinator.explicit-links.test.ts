@@ -59,7 +59,10 @@ async function createHarness(data: string, cols = 40, rows = 4) {
     linkView(): LinkViewState;
     renderedRows: GhosttyRenderRow[];
     links: TerminalLinkResolver;
-    linkOverlay: { task: { timer: ReturnType<typeof setTimeout> | null }; update(offset: number): void };
+    linkOverlay: {
+      task: { timer: ReturnType<typeof setTimeout> | null };
+      update(offset: number): void;
+    };
   };
   const grid = (probe.links as unknown as { explicit: { grid: GhosttyHyperlinkReader } }).explicit
     .grid;

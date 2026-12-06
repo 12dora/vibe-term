@@ -1,8 +1,8 @@
 import { DEFAULT_FONT_ID, type ThemePreset, isThemePreset } from '@vibeterm/theme';
 import { type StoreApi, create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { RuntimeCore } from './runtime';
 import { type PredictiveEchoMode, normalizePredictiveEchoMode } from './predictive-echo';
+import type { RuntimeCore } from './runtime';
 import { pruneStaleSidebarFilesVisibility } from './sidebar-device-visibility';
 import { migrateStorageKey } from './storage-migration';
 import {
