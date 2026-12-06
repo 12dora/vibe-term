@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { BorshWebSocketClient, defaultWsUrl } from './client';
 import { createGatewayConnection } from './connection';
-import { DEFAULT_PANE_OUTPUT_FLUSH_MS } from './pane-output-coalescer';
 import type { PaneSink } from './pane-sink-registry';
 import { setWsPopRecovery } from './socket-pop';
 import { createSharedGatewayTransport } from './transport';
@@ -14,8 +13,7 @@ function collectingSink(outputs: Uint8Array[]): PaneSink {
   };
 }
 
-const flushOutputs = () =>
-  new Promise((resolve) => setTimeout(resolve, DEFAULT_PANE_OUTPUT_FLUSH_MS * 4));
+const flushOutputs = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('createGatewayConnection', () => {
   test('每个连接持有独立的 pane-sink 注册表', async () => {

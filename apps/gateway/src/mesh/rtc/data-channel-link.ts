@@ -40,6 +40,8 @@ export type DataChannelLinkOptions = RtcLivenessClock & {
   /** 两端都通告了 peer-rt：从本 Link 的第一条可靠消息起计数，并接受 attachFastChannel。 */
   fastPath?: boolean;
   fastCopyDelayMs?: number;
+  /** 原生回调栈展开后的下一个宏任务；默认 setImmediate。 */
+  setImmediateFn?: (fn: () => void) => void;
 };
 
 type QueueItem = {
@@ -81,6 +83,7 @@ export class DataChannelLink implements ByteTransport {
   private proofGeneration: number | undefined;
   private readonly setTimeoutFn: (fn: () => void, ms: number) => unknown;
   private readonly clearTimeoutFn: (handle: unknown) => void;
+  private readonly setImmediateFn: (fn: () => void) => void;
   private pendingPing = false;
   private pendingPong = false;
   private flushActive = false;
@@ -99,6 +102,7 @@ export class DataChannelLink implements ByteTransport {
     this.setTimeoutFn = opts?.setTimeoutFn ?? defaultSetTimeout;
     this.clearTimeoutFn =
       opts?.clearTimeoutFn ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
+    this.setImmediateFn = opts?.setImmediateFn ?? ((fn) => void setImmediate(fn));
     this.fast = opts?.fastPath
       ? new DcFastPath({
           peer: this.peer,
@@ -125,7 +129,7 @@ export class DataChannelLink implements ByteTransport {
     this.opened = channel.isOpen();
     channel.setBufferedAmountLowThreshold(DC_LOW_WATER_BYTES);
     channel.onBufferedAmountLow(() => {
-      exitRtcLogContext(() => this.armFlushRetry(DC_FLUSH_RETRY_MS));
+      exitRtcLogContext(() => this.deferFlush());
     });
     channel.onOpen(() => {
       exitRtcLogContext(() => {
@@ -263,20 +267,22 @@ export class DataChannelLink implements ByteTransport {
     try {
       exitRtcLogContext(fn);
     } finally {
-      this.setTimeoutFn(() => {
-        this.callbackDepth = Math.max(0, this.callbackDepth - 1);
-        if (this.closed) return;
-        this.flush();
-      }, DC_FLUSH_RETRY_MS);
+      this.deferFlush(true);
     }
+  }
+
+  /** 原生回调栈内不能 send：回调返回后的下一个宏任务才放行并 flush。 */
+  private deferFlush(releaseCallback = false): void {
+    this.setImmediateFn(() => {
+      if (releaseCallback) this.callbackDepth = Math.max(0, this.callbackDepth - 1);
+      if (this.closed) return;
+      this.flush();
+    });
   }
 
   private flush(): void {
     if (!this.opened || this.closed) return;
-    if (this.callbackDepth > 0) {
-      this.armFlushRetry(DC_FLUSH_RETRY_MS);
-      return;
-    }
+    if (this.callbackDepth > 0) return;
     if (this.flushActive) {
       this.flushAgain = true;
       return;

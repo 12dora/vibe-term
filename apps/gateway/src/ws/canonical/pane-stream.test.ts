@@ -4,6 +4,7 @@ import { wsBorsh } from '@vibeterm/shared';
 import {
   GATEWAY_TERM_OUTPUT_BATCH_DELAY_MS,
   GATEWAY_TERM_OUTPUT_COOLDOWN_MAX_KEYS,
+  GATEWAY_TERM_OUTPUT_INTERACTIVE_WINDOW_MS,
 } from '../terminal-output-batching';
 import { CanonicalFrameSizer } from './frame-sizer';
 import { CanonicalPaneStream } from './pane-stream';
@@ -122,6 +123,36 @@ describe('canonical pane stream', () => {
     now += 5;
     send('plain output');
     expect(events).toHaveLength(2);
+  });
+
+  test('input within the interactive window skips the trailing cooldown', () => {
+    const timer = new ManualTimer();
+    let now = 0;
+    const { stream } = createStream(() => true, wsBorsh.CANONICAL_STATE_MAX_FRAME_BYTES, {
+      now: () => now,
+      timer,
+    });
+    const push = (text: string, seq: bigint) =>
+      stream.handlePaneData('device-a', paneSegment(text, seq));
+    const delays = () => [...timer.tasks.values()].map((task) => task.delayMs);
+    push('a', 0n);
+    timer.runAll();
+    now = 5;
+    push('b', 1n);
+    expect(delays()).toEqual([GATEWAY_TERM_OUTPUT_BATCH_DELAY_MS - 5]);
+    stream.noteInput('device-a', '%1');
+    expect(delays()).toEqual([0]);
+    timer.runAll();
+    now = 10;
+    push('c', 2n);
+    expect(delays()).toEqual([0]);
+    timer.runAll();
+    now = 10 + GATEWAY_TERM_OUTPUT_INTERACTIVE_WINDOW_MS;
+    push('d', 3n);
+    timer.runAll();
+    now += 5;
+    push('e', 4n);
+    expect(delays()).toEqual([GATEWAY_TERM_OUTPUT_BATCH_DELAY_MS - 5]);
   });
 
   test('coalesces contiguous seq and flushes before a pane gap', async () => {

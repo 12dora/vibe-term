@@ -449,6 +449,7 @@ export class CanonicalFeedSession {
       const removed = this.inputIdOrder.shift();
       if (removed) this.inputIds.delete(removed);
     }
+    this.stream.noteInput(target.device.deviceId, target.pane.paneId);
     target.device.runtime.sendInputBytes(target.pane.paneId, command.data);
   }
 

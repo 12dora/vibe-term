@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { DEFAULT_PANE_OUTPUT_FLUSH_MS } from './pane-output-coalescer';
 import {
   type PaneSink,
   PaneSinkRegistry,
@@ -45,9 +44,8 @@ function screen(deviceId: string, paneId: string, paneEpoch: Uint8Array, data: s
   };
 }
 
-// 默认合并窗口是定时器（见 pane-output-coalescer），微任务边界不再触发下发
-const flushOutputs = () =>
-  new Promise((resolve) => setTimeout(resolve, DEFAULT_PANE_OUTPUT_FLUSH_MS * 4));
+// 同宏任务内的输出在微任务边界合并下发，让出一个宏任务即可观察
+const flushOutputs = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 afterEach(() => {
   resetPaneSinkRegistryForTest();

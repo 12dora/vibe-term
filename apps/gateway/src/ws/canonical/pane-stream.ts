@@ -9,6 +9,7 @@ import {
   GATEWAY_TERM_OUTPUT_BATCH_DELAY_MS,
   GATEWAY_TERM_OUTPUT_BATCH_MAX_BYTES,
   GATEWAY_TERM_OUTPUT_COOLDOWN_MAX_KEYS,
+  GATEWAY_TERM_OUTPUT_INTERACTIVE_WINDOW_MS,
 } from '../terminal-output-batching';
 import { bytesEqual, copyBytes, paneKey } from './bytes';
 import type { CanonicalTransactionSender } from './transaction-sender';
@@ -66,6 +67,7 @@ export class CanonicalPaneStream {
   private readonly paneSendGaps = new Map<string, PaneReplayGap>();
   private readonly paneDataBatches = new Map<string, PendingPaneDataBatch>();
   private readonly paneDataLastFlushAt = new Map<string, number>();
+  private readonly paneInputAt = new Map<string, number>();
   private readonly paneDataHolds = new Set<string>();
   private readonly paneDataHoldOverflows = new Set<string>();
   private streamGapPendingReason: number | null = null;
@@ -173,6 +175,29 @@ export class CanonicalPaneStream {
     return true;
   }
 
+  /** 记录 pane 刚收到输入：其后 100 ms 内的输出不再等 16 ms 冷却，已排队的批次立即改为 0 延迟。 */
+  noteInput(deviceId: string, paneId: string): void {
+    const key = paneKey(deviceId, paneId);
+    const now = this.now();
+    while (this.paneInputAt.size > 0) {
+      const oldest = this.paneInputAt.entries().next().value as [string, number] | undefined;
+      if (!oldest) break;
+      if (
+        this.paneInputAt.size < GATEWAY_TERM_OUTPUT_COOLDOWN_MAX_KEYS &&
+        now - oldest[1] < GATEWAY_TERM_OUTPUT_INTERACTIVE_WINDOW_MS
+      ) {
+        break;
+      }
+      this.paneInputAt.delete(oldest[0]);
+    }
+    this.paneInputAt.delete(key);
+    this.paneInputAt.set(key, now);
+    const pending = this.paneDataBatches.get(key);
+    if (pending?.timer == null) return;
+    this.cancelTimer(pending.timer);
+    pending.timer = this.armPaneDataTimer(key);
+  }
+
   holdPaneDataBatch(key: string): void {
     this.paneDataHolds.add(key);
     this.paneDataHoldOverflows.delete(key);
@@ -223,6 +248,9 @@ export class CanonicalPaneStream {
     for (const key of this.paneDataLastFlushAt.keys()) {
       if (key.startsWith(`${deviceId}\0`)) this.paneDataLastFlushAt.delete(key);
     }
+    for (const key of this.paneInputAt.keys()) {
+      if (key.startsWith(`${deviceId}\0`)) this.paneInputAt.delete(key);
+    }
   }
 
   /** 丢弃某个 pane 的待发批次与待发 gap（订阅被撤销时用，不能再把数据发出去）。 */
@@ -231,6 +259,7 @@ export class CanonicalPaneStream {
     if (pending?.timer != null) this.cancelTimer(pending.timer);
     this.paneDataBatches.delete(key);
     this.paneDataLastFlushAt.delete(key);
+    this.paneInputAt.delete(key);
     this.paneDataHolds.delete(key);
     this.paneDataHoldOverflows.delete(key);
     this.paneSendGaps.delete(key);
@@ -242,6 +271,7 @@ export class CanonicalPaneStream {
     }
     this.paneDataBatches.clear();
     this.paneDataLastFlushAt.clear();
+    this.paneInputAt.clear();
     this.paneDataHolds.clear();
     this.paneDataHoldOverflows.clear();
   }
@@ -468,7 +498,13 @@ export class CanonicalPaneStream {
     return this.options.now?.() ?? Date.now();
   }
 
+  private isInteractive(key: string): boolean {
+    const at = this.paneInputAt.get(key);
+    return at !== undefined && this.now() - at < GATEWAY_TERM_OUTPUT_INTERACTIVE_WINDOW_MS;
+  }
+
   private nextDelayMs(key: string): number {
+    if (this.isInteractive(key)) return 0;
     const last = this.paneDataLastFlushAt.get(key);
     if (last === undefined) return 0;
     const elapsed = this.now() - last;
