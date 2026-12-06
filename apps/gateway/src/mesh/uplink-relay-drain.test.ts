@@ -6,6 +6,7 @@ import {
   UplinkRelayDrain,
   bindRelayDrainOwner,
   noteRelayCarriedStream,
+  relayCarriedStreamCountFor,
   resetRelayCarriedStreamsForTest,
 } from './uplink-relay-drain';
 
@@ -156,5 +157,30 @@ describe('UplinkRelayDrain inbound viaRelay', () => {
     await drain.waitForClient(client, 'switch-back');
     expect(now).toBeGreaterThanOrEqual(30_000);
     stuck.finish();
+  });
+});
+
+describe('relayCarriedStreamCountFor', () => {
+  beforeEach(() => {
+    resetRelayCarriedStreamsForTest();
+  });
+
+  test('只数骑在上行里的内层用户流：空闲的 standby 中继 session 不让重赛判 busy', async () => {
+    const client = fakeClient('https://relay.example');
+    expect(relayCarriedStreamCountFor(client)).toBe(0);
+    const user = heldStream();
+    noteRelayCarriedStream(client.uplinkUrl, user.stream);
+    expect(relayCarriedStreamCountFor(client)).toBe(1);
+    user.finish();
+    await user.stream.closed;
+    await Promise.resolve();
+    expect(relayCarriedStreamCountFor(client)).toBe(0);
+  });
+
+  test('绑定了 owner 的上行按实例计，不重复计 URL 桶', () => {
+    const client = fakeClient('https://relay.example');
+    bindRelayDrainOwner(client, client.uplinkUrl);
+    noteRelayCarriedStream(client, heldStream().stream);
+    expect(relayCarriedStreamCountFor(client)).toBe(1);
   });
 });

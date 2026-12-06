@@ -89,6 +89,13 @@ export interface MeshNodeDcFastPath {
   desync: number;
 }
 
+/** 一条打开的对端路径：`rttMs` 为近 60 s ping 中位数，样本不足为 null；`live` 表示新出站流走它。 */
+export type MeshNodePath = {
+  transport: Exclude<MeshNodeTransport, null>;
+  rttMs: number | null;
+  live: boolean;
+};
+
 export type MeshPortReach = {
   purpose: PortPurpose;
   proto: 'tcp' | 'udp';
@@ -113,7 +120,7 @@ export interface MeshNode {
   reach: MeshNodeReach;
   /** 实际 peer link 承载。 */
   transport?: MeshNodeTransport;
-  /** entry ↔ node 最近一次 ping/pong 往返毫秒数；未测得为 null。 */
+  /** entry ↔ node 当前 live 路径的评分：近 60 s ping/pong 往返的中位数（毫秒）；未测得为 null。 */
   rttMs?: number | null;
   /** `transport==='relay'` 时实际经过的中继公网 URL；直连或未知为缺省 / null。 */
   viaRelay?: string | null;
@@ -133,6 +140,8 @@ export interface MeshNode {
   dcBreaker?: MeshNodeDcBreaker | null;
   /** DataChannel 快路径计数；非 dc 链路、未协商或旧后端为缺省 / null。 */
   dcFastPath?: MeshNodeDcFastPath | null;
+  /** entry 到该节点全部打开的路径（live 在前）；self、未连接或旧后端为缺省 / 空数组。 */
+  paths?: MeshNodePath[];
   version: string | null;
   direct_capable: boolean;
   inventory?: unknown;

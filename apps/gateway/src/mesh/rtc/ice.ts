@@ -538,7 +538,10 @@ export function maskIceCandidate(candidate: string): string {
     .replace(IPV6_RE, (ip) => maskIceAddress(ip));
 }
 
+/** 返回 false 表示这条信令没被本监听者消费（epoch 对不上、已建成的 PC 忽略新 offer）。 */
+export type RtcSignalListener = (msg: RtcSignalMessage) => unknown;
+
 export type RtcSignaling = {
   send: (msg: RtcSignalMessage) => void;
-  onMessage: (cb: (msg: RtcSignalMessage) => void) => () => void;
+  onMessage: (cb: RtcSignalListener) => () => void;
 };

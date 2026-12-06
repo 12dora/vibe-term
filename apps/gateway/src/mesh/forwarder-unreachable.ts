@@ -21,13 +21,13 @@ const LINK_LOST_REASONS = new Set<string>([
   'replaced',
   'relay-replaced',
   'stopped',
-  // 对端在接受流时就拒绝这条传输，请求还没被处理。
+  // 对端在接受流时就拒绝这条传输，请求还没被处理（pending-measure / parked 来自 2.21.1 对端）。
   'pending-measure',
   'stale-link',
   'parked',
 ]);
 
-/** 开流即拒、对端还没读 body。POST 重放一次是安全的；半截上传不是。 */
+/** 开流即拒、对端还没读 body。POST 重放一次是安全的；半截上传不是。pending-measure / parked 仅旧对端会发。 */
 const PRE_DISPATCH_REFUSAL = new Set<string>(['pending-measure', 'stale-link', 'parked']);
 
 /** token → reason 的直查表；同义写法都收在这里，判定函数只留兜底分支。 */
@@ -87,10 +87,6 @@ export function safeUnreachableReason(err: unknown): NodeUnreachableReason {
 
 export function isPreDispatchTransportRefusal(err: unknown): boolean {
   return PRE_DISPATCH_REFUSAL.has(unreachableToken(err));
-}
-
-export function isPendingMeasureRefusal(err: unknown): boolean {
-  return unreachableToken(err) === 'pending-measure';
 }
 
 function unreachableToken(err: unknown): string {

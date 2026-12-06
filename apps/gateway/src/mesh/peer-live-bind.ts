@@ -1,51 +1,61 @@
 import type { LinkSession, LinkStream } from '@vibeterm/shared/link';
+import { PathRtt } from './path-estimator';
 import { type PeerInboundStreamHost, handlePeerInboundStream } from './peer-live-inbound';
 import type { PeerManagerState } from './peer-manager-state';
 import { parseEchoedSentAt } from './peer-manager-state';
+import { ownsPath } from './peer-paths';
 import { parseOpenPayload } from './peer-protocol';
-import type { LivePeer } from './peer-reconnect-wake';
-import { claimSession, markSessionDead, readInstallMeta } from './session-binding';
+import type { LivePeer, PathRole } from './peer-reconnect-wake';
+import {
+  type InstallMeta,
+  claimSession,
+  markSessionDead,
+  noteSessionRefusal,
+  readInstallMeta,
+  rememberLinkTransport,
+  takeInstallRtcUnsub,
+} from './session-binding';
 import { classifyOpenPayload } from './stream-targets';
 import type { PeerTransportKind } from './types';
 
-export type LiveBindHost = {
+/** 旧版本对端（2.21.1）在测量 / 暂存时开流即拒的 RST 文案。 */
+const LEGACY_REFUSAL_REASONS = new Set(['pending-measure', 'parked']);
+
+export type PathBindHost = {
   state: PeerManagerState;
   maxConcurrentStreams: number;
   inbound: PeerInboundStreamHost;
-  handlePeerCtl: (live: LivePeer, bytes: Uint8Array) => void;
-  onStreamOpened: (live: LivePeer, stream: LinkStream) => void;
-  onPong: (live: LivePeer, echoedSentAt?: number) => void;
-  onClosed: (live: LivePeer, reason: string) => void;
+  handlePeerCtl: (path: LivePeer, bytes: Uint8Array) => void;
+  onStreamOpened: (path: LivePeer, stream: LinkStream) => void;
+  onPong: (path: LivePeer, echoedSentAt?: number) => void;
+  onClosed: (path: LivePeer, reason: string) => void;
+  onRefused: (path: LivePeer) => void;
 };
 
-export function buildInstalledPeer(input: {
+export function buildPath(input: {
   session: LinkSession;
   peerNodeId: string;
   transport: PeerTransportKind;
   initiatedBy: string;
   gen: number;
-  quiesceCapable: boolean;
-  remoteAddress: string | null;
-  dcAttemptId: string | null;
-  rtcEpoch?: number;
+  role: PathRole;
   now: number;
   sendKey?: Uint8Array;
   recvKey?: Uint8Array;
   nextDcAttemptId: () => string;
 }): LivePeer {
   const meta = readInstallMeta(input.session);
-  const epoch = input.rtcEpoch ?? meta.rtcEpoch;
-  const attempt = input.dcAttemptId ?? meta.dcAttemptId ?? null;
   return {
     session: input.session,
     peerNodeId: input.peerNodeId,
     transport: input.transport,
     initiatedBy: input.initiatedBy,
     generation: input.gen,
+    role: input.role,
+    rtt: new PathRtt(),
+    refusedUntil: 0,
     streams: 0,
-    nonMigratable: 0,
     lastStreamAt: input.now,
-    idleTimer: null,
     pingTimer: null,
     missedPongs: 0,
     lastInboundFrameAt: input.session.lastFrameAt ?? input.now,
@@ -58,58 +68,79 @@ export function buildInstalledPeer(input: {
     retireTimer: null,
     finishRetired: false,
     lastAdvertisedStatusJson: '',
-    unsubRtc: null,
+    unsubRtc: takeInstallRtcUnsub(input.session),
     sendKey: input.sendKey,
     recvKey: input.recvKey,
-    quiesceCapable: input.quiesceCapable || meta.quiesceCapable === true,
-    helloReplied: false,
-    probeSent: false,
-    remoteAddress: input.remoteAddress ?? meta.remoteAddress ?? null,
+    quiesceCapable: meta.quiesceCapable === true,
+    helloSent: false,
+    remoteAddress: meta.remoteAddress ?? null,
     rttMs: null,
     pingSentAt: null,
-    rttSpikeIgnored: false,
     lastRttEmitAt: 0,
     lastEmittedRttMs: null,
     linkSinceAt: input.now,
-    dcAttemptId: input.transport === 'dc' ? (attempt ?? input.nextDcAttemptId()) : null,
-    rttSamples: 0,
-    rttMinMs: undefined,
-    ...(input.transport === 'dc' && epoch !== undefined ? { rtcEpoch: epoch } : {}),
+    liveSinceAt: input.role === 'live' ? input.now : 0,
+    dcAttemptId: null,
+    ...transportMeta(input.transport, meta, input.nextDcAttemptId),
   };
 }
 
-export function attachLiveBinding(host: LiveBindHost, live: LivePeer): void {
-  const { session } = live;
+function transportMeta(
+  transport: PeerTransportKind,
+  meta: InstallMeta,
+  nextDcAttemptId: () => string
+): Partial<LivePeer> {
+  if (transport === 'relay') return meta.viaRelay ? { viaRelay: meta.viaRelay } : {};
+  if (transport !== 'dc') return {};
+  return {
+    dcAttemptId: meta.dcAttemptId ?? nextDcAttemptId(),
+    ...(meta.dcLink ? { dcLink: meta.dcLink } : {}),
+    ...(meta.rtcEpoch !== undefined ? { rtcEpoch: meta.rtcEpoch } : {}),
+  };
+}
+
+/** 每条路径只挂一次：包装一次 openStream、认领一次 session、订阅一次 closed。 */
+export function attachPathBinding(host: PathBindHost, path: LivePeer): void {
+  const { session } = path;
+  rememberLinkTransport(session, path.transport);
   const orig = session.openStream.bind(session);
   session.openStream = async (payload: Uint8Array) => {
-    if (live.finishRetired) throw new Error('peer link replaced');
-    if (live.streams >= host.maxConcurrentStreams) throw new Error('too-many-streams');
+    if (path.finishRetired) throw new Error('peer link replaced');
+    if (path.streams >= host.maxConcurrentStreams) throw new Error('too-many-streams');
     const stream = await orig(payload);
-    host.onStreamOpened(live, stream);
+    host.onStreamOpened(path, stream);
+    watchRefusal(host, path, stream);
     return stream;
   };
   claimSession(session, {
-    role: live.retiring ? 'retiring' : 'live',
-    peerId: live.peerNodeId,
-    owner: live,
-    onStream: (stream) => acceptLiveStream(host, live, stream),
-    onCtl: (bytes) => onLiveCtl(host, live, bytes),
+    role: path.role,
+    peerId: path.peerNodeId,
+    owner: path,
+    onStream: (stream) => acceptPathStream(host, path, stream),
+    onCtl: (bytes) => onPathCtl(host, path, bytes),
   });
   void session.closed.then((info) => {
-    host.onClosed(live, info?.reason ?? 'closed');
+    host.onClosed(path, info?.reason ?? 'closed');
   });
 }
 
-function ownsLive(host: LiveBindHost, live: LivePeer): boolean {
-  if (host.state.live.get(live.peerNodeId) === live) return true;
-  return live.retiring && host.state.retiring.get(live.peerNodeId)?.has(live) === true;
+function watchRefusal(host: PathBindHost, path: LivePeer, stream: LinkStream): void {
+  void stream.closed.then((info) => {
+    if (info.reason !== 'rst') return;
+    const message = (info.message ?? '').trim();
+    if (message === 'stale-link') {
+      noteSessionRefusal(path.session, 'stale-link', path.peerNodeId);
+      return;
+    }
+    if (LEGACY_REFUSAL_REASONS.has(message)) host.onRefused(path);
+  });
 }
 
-function acceptLiveStream(host: LiveBindHost, live: LivePeer, stream: LinkStream): void {
+function acceptPathStream(host: PathBindHost, path: LivePeer, stream: LinkStream): void {
   if (stream.dead) return;
-  if (!ownsLive(host, live)) {
+  if (!ownsPath(host.state, path)) {
     stream.reset('stale-link');
-    markSessionDead(live.session, live.peerNodeId);
+    markSessionDead(path.session, path.peerNodeId);
     return;
   }
   const kind = classifyOpenPayload(stream.openPayload);
@@ -117,23 +148,23 @@ function acceptLiveStream(host: LiveBindHost, live: LivePeer, stream: LinkStream
     stream.reset('unknown-stream-type');
     return;
   }
-  if (live.streams >= host.maxConcurrentStreams) {
+  if (path.streams >= host.maxConcurrentStreams) {
     stream.reset('too-many-streams');
     return;
   }
-  host.onStreamOpened(live, stream);
-  handlePeerInboundStream(host.inbound, live.peerNodeId, stream);
+  host.onStreamOpened(path, stream);
+  handlePeerInboundStream(host.inbound, path.peerNodeId, stream);
 }
 
-function onLiveCtl(host: LiveBindHost, live: LivePeer, bytes: Uint8Array): void {
-  if (!ownsLive(host, live)) return;
-  if (takePong(host, live, bytes)) return;
-  host.handlePeerCtl(live, bytes);
+function onPathCtl(host: PathBindHost, path: LivePeer, bytes: Uint8Array): void {
+  if (!ownsPath(host.state, path)) return;
+  if (takePong(host, path, bytes)) return;
+  host.handlePeerCtl(path, bytes);
 }
 
-function takePong(host: LiveBindHost, live: LivePeer, bytes: Uint8Array): boolean {
+function takePong(host: PathBindHost, path: LivePeer, bytes: Uint8Array): boolean {
   const msg = parseOpenPayload(bytes);
   if (!msg || msg.t !== 'pong') return false;
-  host.onPong(live, parseEchoedSentAt(msg.sentAt));
+  host.onPong(path, parseEchoedSentAt(msg.sentAt));
   return true;
 }

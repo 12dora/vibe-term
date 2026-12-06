@@ -456,7 +456,7 @@
   },
   "apps/gateway/src/ws/canonical-feed-session.ts": {
     "reason": "round22 文件门禁 900→600 时的存量，只降不升；拆分时机见 EX4/EX5 报告",
-    "fileLines": 652
+    "fileLines": 610
   },
   "apps/gateway/src/ws/index.ts": {
     "reason": "round22 文件门禁 900→600 时的存量，只降不升；拆分时机见 EX4/EX5 报告",
@@ -566,10 +566,6 @@
     "reason": "round46 收紧门禁时冻结的存量",
     "fileLines": 591
   },
-  "apps/gateway/src/mesh/route-degrade.ts": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "fileLines": 527
-  },
   "apps/gateway/src/mesh/relay-key-log-sync.ts": {
     "reason": "round46 收紧门禁时冻结的存量",
     "fileLines": 535
@@ -632,7 +628,7 @@
   },
   "apps/gateway/src/ws/canonical/pane-stream.ts": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "fileLines": 533
+    "fileLines": 504
   },
   "apps/gateway/src/ws/websocket-send-guard.ts": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -1015,10 +1011,6 @@
     "reason": "round46 收紧门禁时冻结的存量",
     "cc": 14
   },
-  "apps/gateway/src/mesh/peer-link-drain.ts:parkInbound": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "params": 6
-  },
   "apps/gateway/src/mesh/peer-link-drain.ts:maybeFinishRetire": {
     "reason": "round46 收紧门禁时冻结的存量",
     "cc": 13
@@ -1040,27 +1032,9 @@
     "reason": "round46 收紧门禁时冻结的存量",
     "cc": 13
   },
-  "apps/gateway/src/mesh/peer-live-registry.ts:track": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "cc": 13,
-    "params": 9
-  },
-  "apps/gateway/src/mesh/peer-live-registry.ts:forceInstall": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "params": 7
-  },
-  "apps/gateway/src/mesh/peer-live-registry.ts:installLive": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "cc": 15,
-    "params": 9
-  },
   "apps/gateway/src/mesh/peer-live-registry.ts:dropPeer": {
     "reason": "round46 收紧门禁时冻结的存量",
     "cc": 14
-  },
-  "apps/gateway/src/mesh/peer-dc-upgrade.ts:maybeUpgrade": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "cc": 15
   },
   "apps/gateway/src/mesh/relay-status-row.ts:buildRelayStatusRow": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -1118,14 +1092,6 @@
   "apps/gateway/src/mesh/peer-rtc-wake.ts:acceptSignedRtcWake": {
     "reason": "round46 收紧门禁时冻结的存量",
     "cc": 13
-  },
-  "apps/gateway/src/mesh/peer-wire.ts:forceInstall": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "params": 7
-  },
-  "apps/gateway/src/mesh/peer-wire.ts:parkInbound": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "params": 6
   },
   "apps/gateway/src/mesh/forwarder-failover.ts:completeFailover": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -1252,10 +1218,6 @@
     "params": 6
   },
   "apps/gateway/src/mesh/peer-dc-reroll.ts:peerRequestRejectReason": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "cc": 14
-  },
-  "apps/gateway/src/mesh/peer-dc-reroll.ts:settleResult": {
     "reason": "round46 收紧门禁时冻结的存量",
     "cc": 14
   },
@@ -2168,10 +2130,6 @@
   "packages/ghostty-terminal/src/canvas-renderer.ts:resize": {
     "reason": "round46 收紧门禁时冻结的存量",
     "lines": 87
-  },
-  "packages/ghostty-terminal/src/canvas-renderer.ts:drawRowBackground": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "nesting": 5
   },
   "packages/ghostty-terminal/src/canvas-block-elements.ts:drawBlockElement": {
     "reason": "round46 收紧门禁时冻结的存量",

@@ -59,7 +59,7 @@ import {
 } from './uplink-constants';
 import { UplinkStreamGate, createUplinkPathHeartbeat } from './uplink-path-sampler';
 import type { UplinkCtlMessage, UplinkEnrollRedeemed, UplinkNodeList } from './uplink-protocol';
-import { bindRelayStreamClient } from './uplink-relay-drain';
+import { bindRelayStreamClient, relayCarriedStreamCountFor } from './uplink-relay-drain';
 
 export type RelayUplinkClientOptions = {
   uplinkUrl: string;
@@ -147,7 +147,8 @@ export class RelayUplinkClient implements RelayUplinkCtlHost {
       onSample: (rttMs) => this.opts.onRtt?.(rttMs),
       url: () => this.uplinkUrl,
       linkAgeMs: () => (this.onlineAt > 0 ? this.scheduler.now() - this.onlineAt : 0),
-      inFlight: () => this.relayGate.count(this.keyLog.pendingOps()),
+      inFlight: () =>
+        relayCarriedStreamCountFor(this) + this.relayGate.pendingOpen + this.keyLog.pendingOps(),
       generation: () => this.connectGeneration,
     });
     this.enroll = new RelayEnrollChannel((msg) => this.rawSend(msg));

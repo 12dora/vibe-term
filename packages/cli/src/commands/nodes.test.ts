@@ -249,6 +249,27 @@ describe('vibeterm nodes', () => {
     expect(text).not.toMatch(/^(role|online|loggedIn|lastSeenAt)\s/m);
   });
 
+  test('show prints the open paths with live marked', async () => {
+    const { ctx: cli, stdout } = await ctx(
+      {
+        'GET /api/mesh/nodes': () => ({
+          nodes: [
+            meshNode({
+              paths: [
+                { transport: 'ws-secure', rttMs: 94, live: true },
+                { transport: 'relay', rttMs: 101, live: false },
+                { transport: 'dc', rttMs: null, live: false },
+              ],
+            }),
+          ],
+        }),
+      },
+      false
+    );
+    await nodes.run(cli, ['show', 'office']);
+    expect(stdout.text()).toMatch(/^paths\s+ws-secure\/94\* {2}relay\/101 {2}dc\/-$/m);
+  });
+
   test('pause and resume POST to the entry', async () => {
     const seen: string[] = [];
     const { ctx: cli, stdout } = await ctx({

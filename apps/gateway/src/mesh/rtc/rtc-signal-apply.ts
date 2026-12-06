@@ -64,12 +64,17 @@ export function createRtcSignalApplier(
   expect: 'offer' | 'answer',
   state: SignalingAttemptState,
   trace: IceCandidateTrace
-): (message: RtcSignalMessage) => void {
+): (message: RtcSignalMessage) => boolean {
   return (message) => {
-    if (message.sdp && applyRemoteSdp(pc, peer, expect, state, message.sdp) === 'superseded') {
-      return;
+    let consumed = true;
+    if (message.sdp) {
+      const result = applyRemoteSdp(pc, peer, expect, state, message.sdp);
+      if (result === 'superseded' || result === 'ignored') return false;
     }
-    if (message.candidate) applyRemoteCandidate(pc, peer, state, trace, message.candidate);
+    if (message.candidate) {
+      consumed = applyRemoteCandidate(pc, peer, state, trace, message.candidate);
+    }
+    return consumed;
   };
 }
 
@@ -79,10 +84,11 @@ export function applyRemoteSdp(
   expect: 'offer' | 'answer',
   state: SignalingAttemptState,
   raw: string
-): 'applied' | 'dropped' | 'superseded' {
+): 'applied' | 'dropped' | 'ignored' | 'superseded' {
   const decoded = decodeSdpSignal(raw);
   if (!decoded) return 'dropped';
-  if (rejectRemoteSdp(peer, expect, state, raw, decoded)) return 'dropped';
+  const rejected = rejectRemoteSdp(peer, expect, state, raw, decoded);
+  if (rejected) return rejected;
   const epoch = classifyEpoch(
     decoded.epoch,
     state.epoch,
@@ -103,7 +109,7 @@ export function applyRemoteSdp(
         },
         state
       );
-      return 'dropped';
+      return 'ignored';
     }
     logSignal(
       'signal dropped',
@@ -122,7 +128,7 @@ export function applyRemoteSdp(
   }
   if (epoch === 'mismatch') {
     logEpochMismatch(peer, 'sdp', state.epoch, decoded.epoch, state);
-    return 'dropped';
+    return 'ignored';
   }
   if (expect === 'answer' && state.answerApplied) {
     logSignal('signal dropped', { peer, kind: 'sdp', cause: 'duplicate-answer' }, state);
@@ -171,7 +177,7 @@ function rejectRemoteSdp(
   state: SignalingAttemptState,
   raw: string,
   decoded: { type: string }
-): boolean {
+): 'dropped' | 'ignored' | null {
   if (isDcOfferDecline(raw)) {
     const detail = readDcOfferDeclineDetail(raw) ?? {
       reason: 'disabled' as const,
@@ -179,25 +185,26 @@ function rejectRemoteSdp(
       retryAfterMs: null,
       epoch: null,
     };
-    if (!declineEpochMatches(detail, state)) {
+    // 已建成的 DC 不再有握手可被拒：迟到 / 无 epoch 的 decline 不能把它退订。
+    if (state.ignoreNewerOffers || !declineEpochMatches(detail, state)) {
       logSignal(
         'signal dropped',
         {
           peer,
           kind: 'sdp',
-          cause: 'epoch-mismatch',
+          cause: state.ignoreNewerOffers ? 'established' : 'epoch-mismatch',
           expected_epoch: state.epoch,
           received_epoch: detail.epoch,
         },
         state
       );
-      return true;
+      return 'ignored';
     }
     logSignal('signal dropped', { peer, kind: 'sdp', cause: 'declined' }, state);
     state.onDeclined?.(detail);
-    return true;
+    return 'dropped';
   }
-  if (decoded.type === expect) return false;
+  if (decoded.type === expect) return null;
   logSignal(
     'signal dropped',
     {
@@ -209,7 +216,7 @@ function rejectRemoteSdp(
     },
     state
   );
-  return true;
+  return 'dropped';
 }
 
 /** ICE 候选里的 connection-address；198.18/15 fake-IP 在收发两侧都丢掉。 */
@@ -231,12 +238,12 @@ export function applyRemoteCandidate(
   state: SignalingAttemptState,
   trace: IceCandidateTrace,
   raw: string
-): void {
+): boolean {
   const decoded = decodeCandidateSignal(raw);
-  if (!decoded || isEmptyCandidate(decoded.candidate)) return;
+  if (!decoded || isEmptyCandidate(decoded.candidate)) return true;
   if (isFakeIpv4IceCandidate(decoded.candidate)) {
     logSignal('signal dropped', { peer, kind: 'candidate', cause: 'fake-ip' }, state);
-    return;
+    return true;
   }
   // offer 未到之前应答侧还不知道 epoch：先入队，等 offer 定下 epoch 再筛，别当成陈旧信令丢掉。
   const beforeOffer = state.epoch === undefined && !state.remoteDescriptionApplied;
@@ -245,7 +252,7 @@ export function applyRemoteCandidate(
     'mismatch'
   ) {
     logEpochMismatch(peer, 'candidate', state.epoch, decoded.epoch, state);
-    return;
+    return false;
   }
   if (!state.remoteDescriptionApplied) {
     const queued = queuePendingCandidate(peer, state, {
@@ -254,10 +261,11 @@ export function applyRemoteCandidate(
       ...(decoded.epoch === undefined ? {} : { epoch: decoded.epoch }),
     });
     if (queued) rtcLogCandidate('recv', peer, decoded.candidate, trace);
-    return;
+    return true;
   }
   rtcLogCandidate('recv', peer, decoded.candidate, trace);
   addRemoteCandidate(pc, peer, decoded.candidate, decoded.mid, state);
+  return true;
 }
 
 /** 排队上限 + 去重：对端可以在 offer 到达前灌任意多条候选，不能让 attempt 无界增长。 */

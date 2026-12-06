@@ -147,6 +147,50 @@ describe('openRelayStreamForPeer', () => {
     expect(opened.stream).toBe(primaryStream);
   });
 
+  test('with exclude, never falls back to the excluded relay or the uplink', async () => {
+    const urls: string[] = [];
+    let fallbacks = 0;
+    const opener: RelayStreamOpener = {
+      async openRelayVia(url) {
+        urls.push(url);
+        throw new Error('offline');
+      },
+    };
+    const pending = openRelayStreamForPeer({
+      nodeId: 'cc'.repeat(16),
+      presence: fakePresence({
+        choice: { url: 'https://ty.example', role: 'secondary', scoreMs: 40 },
+        primary: 'https://sh.example',
+        relaysFor: ['https://ty.example', 'https://sh.example'],
+      }),
+      opener,
+      openFallback: async () => {
+        fallbacks += 1;
+        throw new Error('fallback');
+      },
+      exclude: ['https://sh.example'],
+    });
+    await expect(pending).rejects.toThrow('offline');
+    expect(urls).toEqual(['https://ty.example']);
+    expect(fallbacks).toBe(0);
+  });
+
+  test('with exclude and no other relay, throws instead of using the uplink', async () => {
+    let fallbacks = 0;
+    const pending = openRelayStreamForPeer({
+      nodeId: 'cc'.repeat(16),
+      presence: fakePresence({ choice: null, primary: 'https://sh.example' }),
+      opener: { openRelayVia: async () => Promise.reject(new Error('unused')) },
+      openFallback: async () => {
+        fallbacks += 1;
+        throw new Error('fallback');
+      },
+      exclude: ['https://sh.example'],
+    });
+    await expect(pending).rejects.toBeInstanceOf(NodeUnreachableError);
+    expect(fallbacks).toBe(0);
+  });
+
   test('closed secondary during open tries the next relay and is not open-failed', async () => {
     const [local] = createInMemoryLinkPair();
     const primaryStream = await local.openStream(new Uint8Array([4]));
@@ -267,8 +311,7 @@ describe('completeRelayDial abort', () => {
           throw new Error('should-not-open');
         },
         rememberKeys: () => undefined,
-        track: (session) => session,
-        liveOf: () => undefined,
+        register: (session) => session,
         signal: abort.signal,
         breaker: new RelayDialBreaker({ now: () => 0, jitter: 0 }),
       })
@@ -297,8 +340,7 @@ describe('completeRelayDial abort', () => {
           finishOpen = resolve;
         }),
       rememberKeys: () => undefined,
-      track: (session) => session,
-      liveOf: () => undefined,
+      register: (session) => session,
       signal: abort.signal,
       breaker: new RelayDialBreaker({ now: () => 0, jitter: 0 }),
     });
@@ -323,8 +365,7 @@ describe('completeRelayDial breaker', () => {
       userStore: {} as never,
       openFallback: open,
       rememberKeys: () => undefined,
-      track: (session) => session,
-      liveOf: () => undefined,
+      register: (session) => session,
       breaker,
     });
   }

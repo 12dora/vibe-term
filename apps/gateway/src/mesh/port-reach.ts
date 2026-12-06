@@ -14,9 +14,7 @@ import {
   isFakeIpv4,
   isFakeIpv4PeerEndpoint,
 } from './address-class';
-import { logLine } from './mesh-log';
 import type { MeshNodeDirectFailure, MeshNodeDto, MeshPortReach } from './node-list-projection';
-import type { PeerPathRttMemory } from './peer-path-rtt';
 import {
   type SelfPortRoles,
   derivedSelfPortRows,
@@ -30,7 +28,6 @@ import {
 } from './port-reach-probe';
 import { membersProbeSnapshot, resetTurnReachForTest, setTurnReachNow } from './port-reach-turn';
 import { matchingTurnProbeRow, stunProbeRows } from './rtc/probe-views';
-import { ensureTcpSamplingTrust } from './tcp-sampling-trust';
 
 export type { MembersProbeSnapshot } from './port-reach-turn';
 export { TURN_REPORT_TTL_MS, ingestTurnOk, membersProbeSnapshot } from './port-reach-turn';
@@ -92,7 +89,6 @@ type PortReachState = {
   onSelfEpochBump: (() => void) | null;
   now: () => number;
   probeFn: ProbeFn;
-  trust: (host: string, now: number, probe: ProbeFn) => Promise<boolean>;
 };
 
 const state: PortReachState = createState();
@@ -115,19 +111,16 @@ function createState(): PortReachState {
     onSelfEpochBump: null,
     now: Date.now,
     probeFn: probeTcpConnect,
-    trust: (host, now, probe) => ensureTcpSamplingTrust(host, now, probe, (line) => logLine(line)),
   };
 }
 
 export function resetPortReachForTest(opts?: {
   now?: () => number;
   probeFn?: ProbeFn;
-  trust?: (host: string, now: number, probe: ProbeFn) => Promise<boolean>;
 }): void {
   const next = createState();
   if (opts?.now) next.now = opts.now;
   if (opts?.probeFn) next.probeFn = opts.probeFn;
-  if (opts?.trust) next.trust = opts.trust;
   resetTurnReachForTest(next.now);
   state.probes = next.probes;
   state.dc = next.dc;
@@ -145,7 +138,6 @@ export function resetPortReachForTest(opts?: {
   state.onSelfEpochBump = next.onSelfEpochBump;
   state.now = next.now;
   state.probeFn = next.probeFn;
-  state.trust = next.trust;
 }
 
 export function setStunOkForTest(ok: boolean | null): void {
@@ -156,8 +148,13 @@ export function notePeerServerBind(listening: boolean | null): void {
   state.peerServerListening = listening;
 }
 
-export function notePeerTransport(nodeId: string, transport: string | null): void {
-  if (transport === 'dc') {
+/** 任一打开的 DC 路径（live 或 standby）都算 rtc-ice 通。 */
+export function notePeerTransport(
+  nodeId: string,
+  transport: string | null,
+  hasOpenDc = transport === 'dc'
+): void {
+  if (hasOpenDc) {
     state.dcEver = true;
     state.dc.set(nodeId, { lastUpAt: state.now(), up: true });
     return;
@@ -257,7 +254,7 @@ function applyProbeVerdict(
 export async function probePeerEndpoints(
   nodeId: string,
   endpoints: readonly string[],
-  opts?: { force?: boolean; pathRttMemory?: PeerPathRttMemory }
+  opts?: { force?: boolean }
 ): Promise<PeerProbeSlot> {
   const at = state.now();
   const prev = state.probes.get(nodeId) ?? {
@@ -284,15 +281,6 @@ export async function probePeerEndpoints(
       state.probeFn(target.host, target.port, PORT_PROBE_DEADLINE_MS)
     )
   );
-  const trusted =
-    opts?.pathRttMemory && results.some((result) => result.verdict === 'ok')
-      ? await state.trust(target.host, at, state.probeFn)
-      : false;
-  for (const result of results) {
-    if (!trusted || result.verdict !== 'ok' || result.connectMs === null) continue;
-    if (result.remoteAddress && isFakeIpv4(result.remoteAddress)) continue;
-    opts?.pathRttMemory?.record(nodeId, { kind: 'tcp-connect', rttMs: result.connectMs });
-  }
   const verdict = aggregateProbeVerdicts(results.map((result) => result.verdict));
   const next = applyProbeVerdict(prev, verdict, at);
   state.probes.set(nodeId, next);
@@ -538,7 +526,6 @@ export function bootPortReach(input: {
   listenPort: number | null;
   selfNodeId: string;
   userStore: UserStore;
-  pathRttMemory?: PeerPathRttMemory;
   now?: () => number;
   previous?: (() => void) | null;
   onSelfEpochBump?: () => void;
@@ -552,8 +539,6 @@ export function bootPortReach(input: {
 export function attachPortReachToMesh(input: {
   selfNodeId: string;
   userStore: UserStore;
-  /** 每次 TCP connect 成功都作为一条 `tcp-connect` 路径样本写进来；DC 重掷判定的 best 之一。 */
-  pathRttMemory?: PeerPathRttMemory;
   now?: () => number;
 }): () => void {
   if (input.now) {
@@ -563,9 +548,7 @@ export function attachPortReachToMesh(input: {
   const tick = () => {
     for (const peer of input.userStore.listPeers()) {
       if (peer.nodeId === input.selfNodeId) continue;
-      void probePeerEndpoints(peer.nodeId, endpointsFromPeer(peer.endpointsJson), {
-        pathRttMemory: input.pathRttMemory,
-      });
+      void probePeerEndpoints(peer.nodeId, endpointsFromPeer(peer.endpointsJson));
     }
   };
   const timer = setInterval(tick, PORT_PROBE_TICK_MS);

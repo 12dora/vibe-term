@@ -2,6 +2,7 @@ import type { LinkSession, LinkStream, StreamCloseInfo } from '@vibeterm/shared/
 import type { OpenedWsStream, WsStreamPop } from './mesh-deps';
 import { decodeTerminalStreamClose } from './stream-close-code';
 import { openWsStream } from './stream-targets';
+import { noteWsStreamLink } from './ws-stream-link';
 
 type CloseInfo = { code?: number; reason?: string };
 
@@ -110,5 +111,5 @@ export async function openAdaptedWsStream(
   share?: string,
   pop?: WsStreamPop
 ): Promise<OpenedWsStream> {
-  return adaptWsStream(await openWsStream(link, auth, cid, share, pop));
+  return noteWsStreamLink(adaptWsStream(await openWsStream(link, auth, cid, share, pop)), link);
 }

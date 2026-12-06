@@ -66,6 +66,8 @@ export type PeerManagerOptions = {
     reach: PeerReach;
     transport: PeerTransportKind | null;
     rttMs: number | null;
+    /** 任一打开的 DC 路径（live 或 standby）；port-reach 据此判 rtc-ice 存活。 */
+    hasOpenDc?: boolean;
     dcBreaker?: RtcDialBreakerSnapshot;
   }) => void;
 };
@@ -103,17 +105,12 @@ export type PeerLinkDetail = {
   viaRelay?: string | null;
   /** 对端当前在线的中继 URL；未注入多中继索引时为 undefined。 */
   relayPresence?: string[];
+  /** 对端全部打开的路径（live + standby），rttMs 为路径评分，未测量为 null。 */
+  paths?: PeerPathView[];
 };
 
-export type ParkedInbound = {
-  session: LinkSession;
+export type PeerPathView = {
   transport: PeerTransportKind;
-  initiatedBy: string;
-  generation: number;
-  at: number;
-  timer: { clear: () => void } | null;
-  remoteAddress: string | null;
-  dcAttemptId?: string | null;
-  rtcEpoch?: number;
-  quiesceCapable?: boolean;
+  rttMs: number | null;
+  live: boolean;
 };

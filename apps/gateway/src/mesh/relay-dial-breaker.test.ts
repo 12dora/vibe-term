@@ -23,9 +23,7 @@ describe('classifyRelayDialFailure', () => {
       'skip'
     );
     expect(classifyRelayDialFailure(new NodeUnreachableError(PEER, 'aborted'))).toBe('skip');
-    expect(classifyRelayDialFailure(new NodeUnreachableError(PEER, 'simultaneous-dial'))).toBe(
-      'skip'
-    );
+    expect(classifyRelayDialFailure(new NodeUnreachableError(PEER, 'stale'))).toBe('skip');
     expect(classifyRelayDialFailure(new Error('offline'))).toBe('offline');
     expect(classifyRelayDialFailure(new Error('unknown-target'))).toBe('unknown-target');
     expect(classifyRelayDialFailure(new Error('stream rst quota-streams'))).toBe('rst');

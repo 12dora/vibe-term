@@ -139,7 +139,6 @@ describe('PeerDialer peer-initiated DC while breaker cooling', () => {
     const blocked = gateDcDial({
       peer: 'aa',
       capable: true,
-      aboveDc: true,
       peerInitiated: false,
       decision: cooling,
     });
@@ -153,7 +152,6 @@ describe('PeerDialer peer-initiated DC while breaker cooling', () => {
       const allowed = gateDcDial({
         peer: 'aa',
         capable: true,
-        aboveDc: true,
         peerInitiated: true,
         decision: cooling,
       });
@@ -228,12 +226,14 @@ describe('PeerDialer peer-initiated DC while breaker cooling', () => {
         refreshLocalInterfaces: null,
         deps: {
           dcBreaker: breaker,
-          track: (session) => session,
+          registerPath: (input) => input.session,
           requireTrusted: () => undefined,
           getLink: async () => {
             throw new Error('unused');
           },
-          maybeUpgrade: () => undefined,
+          ensureDc: () => undefined,
+          hasOpenDc: () => false,
+          hasOpenTransport: () => false,
           nextDcAttemptId: () => 'dc:1',
           signalingFor: () => ({ send: () => undefined, onMessage: () => () => undefined }),
           dispatchRtcWake: () => undefined,
@@ -247,7 +247,8 @@ describe('PeerDialer peer-initiated DC while breaker cooling', () => {
 
     await expect(dialer.dial(peer.nodeId)).rejects.toBeTruthy();
     expect(dcCalls).toBe(0);
-    await expect(dialer.dial(peer.nodeId, { peerInitiated: true })).rejects.toBeTruthy();
+    dialer.answerDc(peer.nodeId);
+    await Bun.sleep(5);
     expect(dcCalls).toBe(1);
   });
 
@@ -325,12 +326,14 @@ describe('PeerDialer peer-initiated DC while breaker cooling', () => {
       refreshLocalInterfaces: null,
       deps: {
         dcBreaker: breaker,
-        track: (session) => session,
+        registerPath: (input) => input.session,
         requireTrusted: () => undefined,
         getLink: async () => {
           throw new Error('unused');
         },
-        maybeUpgrade: () => undefined,
+        ensureDc: () => undefined,
+        hasOpenDc: () => false,
+        hasOpenTransport: () => false,
         nextDcAttemptId: () => 'dc:1',
         signalingFor: () => ({ send: () => undefined, onMessage: () => () => undefined }),
         dispatchRtcWake: () => undefined,
@@ -343,10 +346,11 @@ describe('PeerDialer peer-initiated DC while breaker cooling', () => {
 
     const spontaneous = await dialer.dial(peer.nodeId);
     expect(spontaneous).toBeTruthy();
-    expect(dcCalls).toBe(0);
-    const answered = await dialer.dial(peer.nodeId, { peerInitiated: true });
-    expect(answered).toBeTruthy();
-    expect(dcCalls).toBe(1);
+    await Bun.sleep(5);
+    const before = dcCalls;
+    dialer.answerDc(peer.nodeId);
+    await Bun.sleep(5);
+    expect(dcCalls).toBe(before + 1);
     for (const remote of remotes) remote.close('test');
   });
 
@@ -427,15 +431,17 @@ describe('PeerDialer peer-initiated DC while breaker cooling', () => {
           beginAttempt: () => undefined,
           noteFailure: () => ({ counted: false, opened: false, open: true }),
         } as unknown as RtcDialBreaker,
-        track: (session, _id, transport) => {
-          tracked.push(transport);
-          return session;
+        registerPath: (input) => {
+          tracked.push(input.transport);
+          return input.session;
         },
         requireTrusted: () => undefined,
         getLink: async () => {
           throw new Error('unused');
         },
-        maybeUpgrade: () => undefined,
+        ensureDc: () => undefined,
+        hasOpenDc: () => false,
+        hasOpenTransport: () => false,
         nextDcAttemptId: () => 'dc:1',
         signalingFor: () => ({ send: () => undefined, onMessage: () => () => undefined }),
         dispatchRtcWake: () => undefined,
@@ -449,7 +455,7 @@ describe('PeerDialer peer-initiated DC while breaker cooling', () => {
       handshakeRelay({ stream, role: 'acceptor', identity: peer, userStore: store })
     );
     const started = Date.now();
-    const [session] = await Promise.all([dialer.dial(peer.nodeId, { foreground: true }), acceptP]);
+    const [session] = await Promise.all([dialer.dial(peer.nodeId), acceptP]);
     expect(Date.now() - started).toBeLessThan(1_000);
     expect(session).toBeTruthy();
     expect(tracked).toEqual(['relay']);

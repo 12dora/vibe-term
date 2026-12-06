@@ -2,7 +2,7 @@ import type { LinkSession } from '@vibeterm/shared/link';
 import { forwardLinkDeadlineFor } from './forwarder-deadline';
 import { linkSessionClosed } from './forwarder-link-state';
 import type { PeerLinkProvider, PeerTransportKind } from './mesh-deps';
-import { transportOfLink } from './pending-measure-hold';
+import { transportOfLink } from './session-binding';
 import { NodeUnreachableError } from './types';
 
 export type FailoverLinkPick = LinkSession | null | 'terminal' | 'aborted';

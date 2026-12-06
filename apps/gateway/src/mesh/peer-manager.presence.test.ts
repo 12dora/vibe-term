@@ -16,7 +16,6 @@ type UpgradeHandle = {
     noteFailure: (peer: string, kind: string, attemptId: string) => unknown;
     snapshot: (peer: string) => { until: number | null };
   };
-  onPeerReconnected: (nodeId: string) => void;
 };
 
 function upgradeOf(manager: PeerManager): UpgradeHandle {
@@ -115,9 +114,15 @@ describe('PeerManager presence and capabilities', () => {
       expect(before).toMatchObject({ disabled: true, level: 5 });
       applyList(h.deps, [listed(h.peer.nodeId, true)]);
       applyList(h.deps, [listed(h.peer.nodeId, true)]);
-      upgradeOf(h.manager).onPeerReconnected(h.peer.nodeId);
+      const flap = () => {
+        const [link, remote] = createInMemoryLinkPair();
+        h.manager.adoptLink(h.peer.nodeId, link, 'relay', h.self.nodeId);
+        remote.close();
+      };
+      flap();
       h.scheduler.nowMs += 60 * 60 * 1000;
-      upgradeOf(h.manager).onPeerReconnected(h.peer.nodeId);
+      flap();
+      await waitUntil(() => h.manager.transportOf(h.peer.nodeId) == null);
       expect(h.manager.linkDetailOf(h.peer.nodeId).dcBreaker).toMatchObject({
         disabled: true,
         level: before.level,

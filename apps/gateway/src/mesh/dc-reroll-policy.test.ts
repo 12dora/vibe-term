@@ -83,14 +83,6 @@ describe('decideDcReroll', () => {
     expect(
       reasonOf({ transport: 'ws-secure', isOfferer: false, canRequest: true, peerCapable: false })
     ).toBe('reroll');
-    expect(
-      reasonOf({
-        transport: 'ws-secure',
-        isOfferer: false,
-        canRequest: true,
-        dcUpgradePending: true,
-      })
-    ).toBe('dc-upgrade');
     expect(reasonOf({ isOfferer: false, canRequest: true, lastRerollAt: NOW - 1 })).toBe(
       'cooldown'
     );
@@ -102,11 +94,6 @@ describe('decideDcReroll', () => {
     expect(reasonOf({ transport: 'ws-secure', isOfferer: false })).toBe('answerer');
     expect(reasonOf({ transport: 'ws-secure', peerCapable: false })).toBe('reroll');
     expect(reasonOf({ transport: 'ws-secure', breakerAllows: false })).toBe('reroll');
-  });
-
-  test('ws-secure 在 DC 升级待处理时不重赛', () => {
-    expect(reasonOf({ transport: 'ws-secure', dcUpgradePending: true })).toBe('dc-upgrade');
-    expect(reasonOf({ transport: 'dc', dcUpgradePending: true })).toBe('reroll');
   });
 
   test('阈值：max(1.5×best, best+40) 之内不动', () => {

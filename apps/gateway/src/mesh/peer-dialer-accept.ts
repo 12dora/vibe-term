@@ -1,29 +1,18 @@
 import type { LinkSession, LinkStream, ServerSocketAdapter } from '@vibeterm/shared/link';
 import { formatSafeErrorLog } from '../auth/cookies';
 import { stamp } from './mesh-log';
+import type { RegisterPath } from './peer-live-types';
 import { type PeerManagerState, peerStale } from './peer-manager-state';
 import { handshakeRelay, handshakeWsDirect } from './peer-protocol';
 import { quiet } from './peer-ws-race';
-import type { PeerTransportKind } from './types';
-
-export type AcceptTrack = (
-  session: LinkSession,
-  peerNodeId: string,
-  transport: PeerTransportKind,
-  initiatedBy: string,
-  gen: number,
-  quiesceCapable?: boolean,
-  remoteAddress?: string | null,
-  dcAttemptId?: string | null
-) => LinkSession | null;
 
 export type AcceptDeps = {
   state: PeerManagerState;
-  track: AcceptTrack;
+  registerPath: RegisterPath;
   rememberKeys: (session: LinkSession, sendKey?: Uint8Array, recvKey?: Uint8Array) => void;
 };
 
-/** 入站 ws-secure：握手成功即通知 `handshakeDone`（释放未认证名额），并按 ws-secure 登记，对端为发起方。 */
+/** 入站 ws-secure：握手成功即通知 `handshakeDone`（释放未认证名额），登记为路径，对端为发起方。 */
 export async function acceptDirectSession(
   deps: AcceptDeps,
   socket: ServerSocketAdapter,
@@ -45,21 +34,20 @@ export async function acceptDirectSession(
       return;
     }
     deps.rememberKeys(result.session, result.sendKey, result.recvKey);
-    deps.track(
-      result.session,
-      result.peerNodeId,
-      'ws-secure',
-      result.peerNodeId,
+    deps.registerPath({
+      session: result.session,
+      peerNodeId: result.peerNodeId,
+      transport: 'ws-secure',
+      initiatedBy: result.peerNodeId,
       gen,
-      false,
-      remoteAddress
-    );
+      meta: { remoteAddress },
+    });
   } catch {
     quiet(() => socket.close(1000, 'handshake-failed'));
   }
 }
 
-/** 入站 relay 流：握手成功后登记 relay 链路，并记住实际经过的中继。 */
+/** 入站 relay 流：握手成功后登记为 relay 路径，经过的中继随路径保存。 */
 export async function acceptRelaySession(
   deps: AcceptDeps,
   stream: LinkStream,
@@ -80,11 +68,14 @@ export async function acceptRelaySession(
       return;
     }
     deps.rememberKeys(result.session, result.sendKey, result.recvKey);
-    deps.track(result.session, result.peerNodeId, 'relay', from || result.peerNodeId, gen);
-    if (viaRelay) {
-      const live = state.live.get(result.peerNodeId);
-      if (live?.transport === 'relay') live.viaRelay = viaRelay;
-    }
+    deps.registerPath({
+      session: result.session,
+      peerNodeId: result.peerNodeId,
+      transport: 'relay',
+      initiatedBy: from || result.peerNodeId,
+      gen,
+      meta: viaRelay ? { viaRelay } : {},
+    });
   } catch (err) {
     console.warn(stamp(`[mesh][relay] accept failed node=${from} ${formatSafeErrorLog(err)}`));
     quiet(() => stream.reset('handshake-failed'));

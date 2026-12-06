@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { encodeBase64url, generateEd25519KeyPair, randomBytes } from '@vibeterm/shared/auth';
-import { type LinkStream, createInMemoryLinkPair } from '@vibeterm/shared/link';
+import { type LinkSession, type LinkStream, createInMemoryLinkPair } from '@vibeterm/shared/link';
 import { createMigratedAuthDb } from '../auth/test-db';
 import { UserStore } from '../auth/user-store';
 import { defaultScheduler, encodeJsonBytes } from './ctl';
+import { PATH_DIAL_BACKOFF_CAP_MS, PATH_DIAL_BACKOFF_MS } from './path-policy';
 import { notePeerDcStableHold, resetDcStableHoldForTests } from './peer-dc-proof';
 import { FOREGROUND_DIRECT_DEADLINE_MS } from './peer-dial-race';
 import {
@@ -20,19 +21,13 @@ import {
   PEER_RTC_WAKE_NONCE_CACHE,
   PEER_RTC_WAKE_VERIFY_BURST,
   PEER_RTC_WAKE_VERIFY_WINDOW_MS,
-  PEER_UPGRADE_BACKOFF_CAP_MS,
-  PEER_UPGRADE_COOLDOWN_MS,
   PEER_WS_DIAL_STAGGER_MS,
   PeerManager,
   winningDialInitiator,
 } from './peer-manager';
+import type { PeerManagerState } from './peer-manager-state';
 import { handshakeRelay, handshakeWsDirect } from './peer-protocol';
 import { dummyUplink, echoQuiesceCaps } from './peer-test-fixtures';
-import {
-  FOLLOWER_PROMOTE_WS_TIMEOUT_MS,
-  FOLLOWER_RECHECK_TIMEOUT_MS,
-} from './route-hold-candidate';
-import { DC_PROMOTE_MEASURE_TIMEOUT_MS } from './route-policy';
 import type { RtcPeerManager } from './rtc';
 import {
   encodeCandidateSignal,
@@ -223,23 +218,45 @@ async function setupDirectRtcPair(
   return { store, small, large, managerSmall, managerLarge, wakes, fake };
 }
 
-/** 立即调度，但 DC 晋升测量超时不立刻到点，让候选拿到真实 pong 样本。 */
-/** 测量超时与 follower 安全超时都不自己到期：follower 只能靠 route-promoted / 装上证据装。 */
-const HELD_SLEEP_MS = new Set([
-  DC_PROMOTE_MEASURE_TIMEOUT_MS,
-  FOLLOWER_PROMOTE_WS_TIMEOUT_MS,
-  FOLLOWER_RECHECK_TIMEOUT_MS,
-]);
+/** 在 live 上开一条用户流：ensurePaths 只为近期有用户流的对端补路径。 */
+function markPeerActive(link: LinkSession): Promise<LinkStream> {
+  return link.openStream(encodeJsonBytes({ type: 'keep' }));
+}
 
-class MeasureWaitScheduler extends ImmediateScheduler {
-  override async sleep(ms: number, signal?: AbortSignal): Promise<void> {
-    if (!HELD_SLEEP_MS.has(ms)) return super.sleep(ms, signal);
-    await new Promise<never>((_, reject) => {
-      signal?.addEventListener('abort', () => reject(signal.reason ?? new Error('aborted')), {
-        once: true,
-      });
-    });
-  }
+/**
+ * 给当前 live 记够 3 个 RTT 样本，让它有评分：之后到达的路径进 standby，
+ * 只有测得明显更快且驻留够久才换 live（D3 第 3 步；未测量的 live 按 A16 初选会被立即换掉）。
+ */
+function measureLive(manager: PeerManager, nodeId: string, ms: number): void {
+  const state = (manager as unknown as { state: PeerManagerState }).state;
+  const live = state.live.get(nodeId);
+  if (!live) throw new Error('no live path');
+  const now = state.scheduler.now();
+  for (let i = 0; i < 3; i += 1) live.rtt.record(ms, now);
+  live.rttMs = live.rtt.score(now);
+}
+
+/** 对端全部打开路径的传输（live + standby）。 */
+function pathTransports(manager: PeerManager, nodeId: string): string[] {
+  return (manager.linkDetailOf(nodeId).paths ?? []).map((row) => row.transport);
+}
+
+/** 测试里直接取某传输的打开路径 session（live 或 standby）。 */
+function openSessionOf(
+  manager: PeerManager,
+  nodeId: string,
+  transport: 'dc' | 'ws-secure' | 'relay'
+): LinkSession | null {
+  const state = (
+    manager as unknown as {
+      state: {
+        live: Map<string, { transport: string; session: LinkSession }>;
+        standby: Map<string, Set<{ transport: string; session: LinkSession }>>;
+      };
+    }
+  ).state;
+  const rows = [state.live.get(nodeId), ...(state.standby.get(nodeId) ?? [])];
+  return rows.find((row) => row?.transport === transport)?.session ?? null;
 }
 
 describe('PeerManager', () => {
@@ -658,6 +675,10 @@ describe('PeerManager', () => {
     const large = 'ff'.repeat(16);
     expect(winningDialInitiator(small, large)).toBe(small);
     expect(winningDialInitiator(large, small)).toBe(small);
+    const upper = 'B1'.repeat(16);
+    const lower = 'a0'.repeat(16);
+    expect(winningDialInitiator(upper, lower)).toBe(lower);
+    expect(winningDialInitiator(lower, upper)).toBe(lower);
   });
 
   test('linkFactory supplies an in-memory session before endpoints or relay', async () => {
@@ -863,160 +884,6 @@ describe('PeerManager', () => {
     expect(manager.listReach().has(ghostId)).toBe(false);
   });
 
-  test('upgrades a live relay to dc and keeps in-flight streams on the old link', async () => {
-    const { db, close } = createMigratedAuthDb();
-    fixtures.push({ close });
-    const store = new UserStore(db);
-    seedUser(store);
-    const self = seedNodeIdentity(store, 'user-1');
-    const peer = seedNodeIdentity(store, 'user-1');
-    store.upsertPeer({
-      nodeId: peer.nodeId,
-      name: 'peer',
-      endpointsJson: '[]',
-      inventoryJson: '{}',
-      directCapable: true,
-      lastSeenAt: Date.now(),
-      listVersion: 1,
-    });
-    const { createFakeNativeModule } = await import('./rtc/test-fakes');
-    const { RtcPeerManager } = await import('./rtc');
-    const fake = createFakeNativeModule();
-    const ice = () => ({ stun: [] as string[], turn: null });
-    const rtcA = new RtcPeerManager({
-      loadNative: async () => fake.module,
-      iceConfigProvider: ice,
-      identity: self,
-      userStore: store,
-      handshakeTimeoutMs: 2_000,
-    });
-    const rtcB = new RtcPeerManager({
-      loadNative: async () => fake.module,
-      iceConfigProvider: ice,
-      identity: peer,
-      userStore: store,
-      handshakeTimeoutMs: 2_000,
-    });
-    fixtures.push({ close: () => rtcA.close() });
-    fixtures.push({ close: () => rtcB.close() });
-    await rtcA.ready();
-    await rtcB.ready();
-    const holderA: { manager: PeerManager | null } = { manager: null };
-    const holderB: { manager: PeerManager | null } = { manager: null };
-    const forward = (
-      target: { manager: PeerManager | null },
-      fromId: string,
-      msg: {
-        t: string;
-        rtcSession?: string;
-        from?: string;
-        to?: string;
-        sdp?: string;
-        candidate?: string;
-      }
-    ) => {
-      if (msg.t !== 'rtc.signal' || !target.manager) return;
-      target.manager.receiveRtcSignal(fromId, {
-        rtcSession: msg.rtcSession ?? '',
-        from: msg.from === 'browser' ? 'browser' : 'node',
-        to: msg.to ?? '',
-        sdp: msg.sdp ?? null,
-        candidate: msg.candidate ?? null,
-      });
-    };
-    const uplinkA = dummyUplink(self, store);
-    uplinkA.state = 'online';
-    uplinkA.sendCtl = (msg) => forward(holderB, self.nodeId, msg as never);
-    const uplinkB = dummyUplink(peer, store);
-    uplinkB.state = 'online';
-    uplinkB.sendCtl = (msg) => forward(holderA, peer.nodeId, msg as never);
-    const managerA = new PeerManager({
-      identity: self,
-      userStore: store,
-      uplink: uplinkA,
-      peerPort: 0,
-      startServer: false,
-      rtc: rtcA,
-    });
-    const managerB = new PeerManager({
-      identity: peer,
-      userStore: store,
-      uplink: uplinkB,
-      peerPort: 0,
-      startServer: false,
-      rtc: rtcB,
-    });
-    holderA.manager = managerA;
-    holderB.manager = managerB;
-    fixtures.push({ close, stop: () => managerA.stop() });
-    fixtures.push({ close, stop: () => managerB.stop() });
-
-    const [relayA, relayB] = createInMemoryLinkPair();
-    expect(managerA.adoptLink(peer.nodeId, relayA, 'relay', self.nodeId)).toBe(relayA);
-    expect(managerB.adoptLink(self.nodeId, relayB, 'relay', self.nodeId)).toBe(relayB);
-    expect(managerA.transportOf(peer.nodeId)).toBe('relay');
-
-    const first = await managerA.getLink(peer.nodeId);
-    expect(first).toBe(relayA);
-    void managerB.getLink(self.nodeId);
-    await waitUntil(() => managerA.transportOf(peer.nodeId) === 'dc', 5_000);
-    const upgraded = await managerA.getLink(peer.nodeId);
-    expect(upgraded).not.toBe(relayA);
-    expect(managerA.transportOf(peer.nodeId)).toBe('dc');
-  });
-
-  test('relay upgrades try DC then ws-secure; failed DC does not stick to the old link', async () => {
-    const { db, close } = createMigratedAuthDb();
-    fixtures.push({ close });
-    const store = new UserStore(db);
-    seedUser(store);
-    const self = seedNodeIdentity(store, 'user-1');
-    const peer = seedNodeIdentity(store, 'user-1');
-    const { createFakeNativeModule } = await import('./rtc/test-fakes');
-    const { RtcPeerManager } = await import('./rtc');
-    const fake = createFakeNativeModule();
-    const rtc = new RtcPeerManager({
-      loadNative: async () => fake.module,
-      iceConfigProvider: () => ({ stun: [], turn: null }),
-      identity: self,
-      userStore: store,
-    });
-    fixtures.push({ close: () => rtc.close() });
-    await rtc.ready();
-    rtc.connectToPeer = async () => {
-      throw new Error('dc-failed');
-    };
-    const [wsA, wsB] = createInMemoryLinkPair();
-    const managerA = new PeerManager({
-      identity: self,
-      userStore: store,
-      uplink: dummyUplink(self, store),
-      peerPort: 0,
-      startServer: false,
-      rtc,
-      linkFactory: async () => wsA,
-    });
-    const managerB = new PeerManager({
-      identity: peer,
-      userStore: store,
-      uplink: dummyUplink(peer, store),
-      peerPort: 0,
-      startServer: false,
-      linkFactory: async () => wsB,
-    });
-    fixtures.push({ close, stop: () => managerA.stop() });
-    fixtures.push({ close, stop: () => managerB.stop() });
-    const [relayA, relayB] = createInMemoryLinkPair();
-    expect(managerA.adoptLink(peer.nodeId, relayA, 'relay', self.nodeId)).toBe(relayA);
-    expect(managerB.adoptLink(self.nodeId, relayB, 'relay', self.nodeId)).toBe(relayB);
-    const first = await managerA.getLink(peer.nodeId);
-    expect(first).toBe(relayA);
-    await waitUntil(() => managerA.transportOf(peer.nodeId) === 'ws-secure', 5_000);
-    const upgraded = await managerA.getLink(peer.nodeId);
-    expect(upgraded).not.toBe(relayA);
-    expect(managerA.transportOf(peer.nodeId)).toBe('ws-secure');
-  });
-
   test('upgrade keeps an in-flight stream on the old link; revoke closes active and retiring', async () => {
     const { db, close } = createMigratedAuthDb();
     fixtures.push({ close });
@@ -1055,9 +922,13 @@ describe('PeerManager', () => {
     await oldStream.write(new TextEncoder().encode('still-alive'));
     const first = await managerA.getLink(peer.nodeId);
     expect(first).toBe(relayA);
-    await waitUntil(() => managerA.transportOf(peer.nodeId) === 'ws-secure', 5_000);
-    const upgraded = await managerA.getLink(peer.nodeId);
-    expect(upgraded).not.toBe(relayA);
+    managerA.notifyPeerEndpointsChanged(peer.nodeId);
+    await waitUntil(() => pathTransports(managerA, peer.nodeId).includes('ws-secure'), 5_000);
+    // relay 还没测出评分：ws-secure 按初选规则接管 live（A16）；relay 退成 standby，在途流不受影响。
+    expect(await managerA.getLink(peer.nodeId)).toBe(wsA);
+    expect(managerA.transportOf(peer.nodeId)).toBe('ws-secure');
+    expect(pathTransports(managerA, peer.nodeId)).toContain('relay');
+    const upgraded = wsA;
     const reader = incoming.readable.getReader();
     const chunk = await reader.read();
     expect(new TextDecoder().decode(chunk.value?.bytes)).toBe('still-alive');
@@ -1110,9 +981,10 @@ describe('PeerManager', () => {
     echoQuiesceCaps(relayB);
     expect(managerA.adoptLink(peer.nodeId, relayA, 'relay', self.nodeId)).toBe(relayA);
     await waitUntil(() => managerA.quiesceCapableOf(peer.nodeId));
+    await markPeerActive(relayA);
     await waitUntil(() => {
-      scheduler.nowMs += PEER_UPGRADE_BACKOFF_CAP_MS;
-      void managerA.getLink(peer.nodeId);
+      scheduler.nowMs += PATH_DIAL_BACKOFF_CAP_MS;
+      managerA.notifyPeerEndpointsChanged(peer.nodeId);
       return attempts >= 3;
     }, 5_000);
     expect(attempts).toBeGreaterThanOrEqual(3);
@@ -1187,67 +1059,6 @@ describe('PeerManager', () => {
     await first.closed.catch(() => undefined);
   });
 
-  test('upgrades a live relay to ws-secure when peer endpoints appear without getLink', async () => {
-    const { db, close } = createMigratedAuthDb();
-    fixtures.push({ close });
-    const store = new UserStore(db);
-    seedUser(store);
-    const self = seedNodeIdentity(store, 'user-1');
-    const peer = seedNodeIdentity(store, 'user-1');
-    const managerB = new PeerManager({
-      identity: peer,
-      userStore: store,
-      uplink: dummyUplink(peer, store),
-      peerPort: 0,
-      hostname: '127.0.0.1',
-      startServer: true,
-      idleMs: 60_000,
-    });
-    fixtures.push({ close, stop: () => managerB.stop() });
-    await managerB.start();
-    const port = managerB.listenPort;
-    expect(port).toBeGreaterThan(0);
-
-    store.upsertPeer({
-      nodeId: peer.nodeId,
-      name: 'peer',
-      endpointsJson: '[]',
-      inventoryJson: '{}',
-      directCapable: false,
-      lastSeenAt: Date.now(),
-      listVersion: 1,
-    });
-    const managerA = new PeerManager({
-      identity: self,
-      userStore: store,
-      uplink: dummyUplink(self, store),
-      peerPort: 0,
-      startServer: false,
-      idleMs: 60_000,
-    });
-    fixtures.push({ close, stop: () => managerA.stop() });
-    const [relayA, relayB] = createInMemoryLinkPair();
-    expect(managerA.adoptLink(peer.nodeId, relayA, 'relay', self.nodeId)).toBe(relayA);
-    expect(managerB.adoptLink(self.nodeId, relayB, 'relay', self.nodeId)).toBe(relayB);
-    expect(managerA.transportOf(peer.nodeId)).toBe('relay');
-    await waitUntil(() => managerA.quiesceCapableOf(peer.nodeId));
-
-    store.upsertPeer({
-      nodeId: peer.nodeId,
-      name: 'peer',
-      endpointsJson: JSON.stringify([`ws://127.0.0.1:${port}/peer`]),
-      inventoryJson: '{}',
-      directCapable: false,
-      lastSeenAt: Date.now(),
-      listVersion: 2,
-    });
-    managerA.notifyPeerEndpointsChanged(peer.nodeId);
-    await waitUntil(() => managerA.transportOf(peer.nodeId) === 'ws-secure', 5_000);
-    const upgraded = managerA.getLive(peer.nodeId);
-    expect(upgraded).not.toBe(relayA);
-    expect(managerA.listReach().get(peer.nodeId)).toBe('lan');
-  });
-
   test('ws-secure upgrade does not wait for an in-flight DC attempt', async () => {
     const { db, close } = createMigratedAuthDb();
     fixtures.push({ close });
@@ -1296,6 +1107,7 @@ describe('PeerManager', () => {
     echoQuiesceCaps(relayB);
     expect(managerA.adoptLink(peer.nodeId, relayA, 'relay', self.nodeId)).toBe(relayA);
     await waitUntil(() => managerA.quiesceCapableOf(peer.nodeId));
+    await markPeerActive(relayA);
     managerA.notifyPeerEndpointsChanged(peer.nodeId);
     await waitUntil(() => dcAttempts >= 1, 2_000);
     expect(managerA.transportOf(peer.nodeId)).toBe('relay');
@@ -1312,9 +1124,11 @@ describe('PeerManager', () => {
     });
     const started = performance.now();
     managerA.notifyPeerEndpointsChanged(peer.nodeId);
-    await waitUntil(() => managerA.transportOf(peer.nodeId) === 'ws-secure', 1_000);
+    await waitUntil(() => pathTransports(managerA, peer.nodeId).includes('ws-secure'), 1_000);
     expect(performance.now() - started).toBeLessThan(500);
     expect(dcAttempts).toBe(1);
+    // relay 未测出评分：ws-secure 一打开就按初选规则接管 live（A16）。
+    expect(managerA.transportOf(peer.nodeId)).toBe('ws-secure');
   });
 
   test('foreground 4s race then relay does not open a second PC while DC is in flight; ws-secure still upgrades', async () => {
@@ -1397,6 +1211,7 @@ describe('PeerManager', () => {
     void managerA.getLink(peer.nodeId);
     await Bun.sleep(50);
     expect(dcAttempts).toBe(1);
+    await markPeerActive(link);
 
     store.upsertPeer({
       nodeId: peer.nodeId,
@@ -1408,7 +1223,7 @@ describe('PeerManager', () => {
       listVersion: 2,
     });
     managerA.notifyPeerEndpointsChanged(peer.nodeId);
-    await waitUntil(() => managerA.transportOf(peer.nodeId) === 'ws-secure', 2_000);
+    await waitUntil(() => pathTransports(managerA, peer.nodeId).includes('ws-secure'), 2_000);
     expect(dcAttempts).toBe(1);
   });
 
@@ -1447,12 +1262,13 @@ describe('PeerManager', () => {
     echoQuiesceCaps(relayB);
     expect(managerA.adoptLink(peer.nodeId, relayA, 'relay', self.nodeId)).toBe(relayA);
     await waitUntil(() => managerA.quiesceCapableOf(peer.nodeId));
+    await markPeerActive(relayA);
     managerA.notifyPeerEndpointsChanged(peer.nodeId);
     await waitUntil(() => dials === 1, 2_000);
     managerA.notifyPeerEndpointsChanged(peer.nodeId);
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(dials).toBe(1);
-    scheduler.nowMs += PEER_UPGRADE_COOLDOWN_MS;
+    scheduler.nowMs += PATH_DIAL_BACKOFF_MS;
     managerA.notifyPeerEndpointsChanged(peer.nodeId);
     await waitUntil(() => dials === 2, 2_000);
     expect(managerA.transportOf(peer.nodeId)).toBe('relay');
@@ -1747,7 +1563,6 @@ describe('PeerManager', () => {
     });
     await waitUntil(() => dcCalls > 0);
     expect(dcCalls).toBeGreaterThanOrEqual(1);
-    await waitUntil(() => manager.transportOf(peer.nodeId) === 'ws-secure');
   });
 
   test('a forged wake does not commit cooldown so a legitimate wake can still dial', async () => {
@@ -2046,9 +1861,10 @@ describe('PeerManager', () => {
       lastSeenAt: Date.now(),
       listVersion: 2,
     });
+    await markPeerActive(relayLarge);
     managerLarge.notifyPeerEndpointsChanged(small.nodeId);
-    await waitUntil(() => managerLarge.transportOf(small.nodeId) === 'dc', 5_000);
-    await waitUntil(() => managerSmall.transportOf(large.nodeId) === 'dc', 5_000);
+    await waitUntil(() => pathTransports(managerLarge, small.nodeId).includes('dc'), 5_000);
+    await waitUntil(() => pathTransports(managerSmall, large.nodeId).includes('dc'), 5_000);
   });
 
   test('dc liveness timeout falls back within timeout+interval and respects wake cooldown', async () => {
@@ -2173,14 +1989,23 @@ describe('PeerManager', () => {
       scheduler,
       now: () => nowMs,
     });
-    await managerLarge.getLink(small.nodeId);
-    await waitUntil(() => managerLarge.transportOf(small.nodeId) === 'dc', 5_000);
-    await waitUntil(() => managerSmall.transportOf(large.nodeId) === 'dc', 5_000);
-
-    managerLarge.getLive(small.nodeId)?.close('drop-dc');
-    managerSmall.getLive(large.nodeId)?.close('drop-dc');
-    await waitUntil(() => managerLarge.transportOf(small.nodeId) === null, 2_000);
-    await waitUntil(() => managerSmall.transportOf(large.nodeId) === null, 2_000);
+    const [relayLarge, relaySmall] = createInMemoryLinkPair();
+    echoQuiesceCaps(relaySmall);
+    echoQuiesceCaps(relayLarge);
+    expect(managerLarge.adoptLink(small.nodeId, relayLarge, 'relay', large.nodeId)).toBe(
+      relayLarge
+    );
+    expect(managerSmall.adoptLink(large.nodeId, relaySmall, 'relay', large.nodeId)).toBe(
+      relaySmall
+    );
+    await waitUntil(() => managerLarge.quiesceCapableOf(small.nodeId));
+    await waitUntil(() => managerSmall.quiesceCapableOf(large.nodeId));
+    await markPeerActive(relayLarge);
+    managerLarge.notifyPeerEndpointsChanged(small.nodeId);
+    await waitUntil(() => pathTransports(managerLarge, small.nodeId).includes('dc'), 5_000);
+    await waitUntil(() => pathTransports(managerSmall, large.nodeId).includes('dc'), 5_000);
+    // relay 已有临时样本：DC 首个 pong 后同档按 rank 接管 live（A16），relay 作为 standby 一直在。
+    await waitUntil(() => managerLarge.transportOf(small.nodeId) === 'dc');
 
     const lines: string[] = [];
     const orig = console.log;
@@ -2190,17 +2015,10 @@ describe('PeerManager', () => {
       lines.push(args.map(String).join(' '));
     };
     try {
-      const [relayLarge, relaySmall] = createInMemoryLinkPair();
-      echoQuiesceCaps(relaySmall);
-      echoQuiesceCaps(relayLarge);
-      expect(managerLarge.adoptLink(small.nodeId, relayLarge, 'relay', large.nodeId)).toBe(
-        relayLarge
-      );
-      expect(managerSmall.adoptLink(large.nodeId, relaySmall, 'relay', large.nodeId)).toBe(
-        relaySmall
-      );
-      await waitUntil(() => managerLarge.quiesceCapableOf(small.nodeId));
-      await waitUntil(() => managerSmall.quiesceCapableOf(large.nodeId));
+      openSessionOf(managerLarge, small.nodeId, 'dc')?.close('drop-dc');
+      openSessionOf(managerSmall, large.nodeId, 'dc')?.close('drop-dc');
+      await waitUntil(() => !pathTransports(managerLarge, small.nodeId).includes('dc'), 2_000);
+      await waitUntil(() => !pathTransports(managerSmall, large.nodeId).includes('dc'), 2_000);
       expect(managerLarge.transportOf(small.nodeId)).toBe('relay');
       await waitUntil(
         () =>
@@ -2215,8 +2033,8 @@ describe('PeerManager', () => {
         2_000
       );
       scheduler.flushMs(PEER_DC_UPGRADE_RETRY_DELAYS_MS[0]);
-      await waitUntil(() => managerLarge.transportOf(small.nodeId) === 'dc', 5_000);
-      await waitUntil(() => managerSmall.transportOf(large.nodeId) === 'dc', 5_000);
+      await waitUntil(() => pathTransports(managerLarge, small.nodeId).includes('dc'), 5_000);
+      await waitUntil(() => pathTransports(managerSmall, large.nodeId).includes('dc'), 5_000);
       expect(queued.some((row) => row.ms === PEER_DC_UPGRADE_RETRY_DELAYS_MS[1])).toBe(false);
     } finally {
       console.log = orig;
@@ -2390,16 +2208,17 @@ describe('PeerManager', () => {
     });
     fixtures.push({ close, stop: () => manager.stop() });
 
-    const [dcLocal, dcRemote] = createInMemoryLinkPair();
-    echoQuiesceCaps(dcRemote);
-    expect(manager.adoptLink(peer.nodeId, dcLocal, 'dc', self.nodeId)).toBe(dcLocal);
-    dcLocal.close('drop-dc');
-    await waitUntil(() => manager.transportOf(peer.nodeId) === null);
-
     const [relayLocal, relayRemote] = createInMemoryLinkPair();
     echoQuiesceCaps(relayRemote);
     expect(manager.adoptLink(peer.nodeId, relayLocal, 'relay', self.nodeId)).toBe(relayLocal);
     await waitUntil(() => manager.quiesceCapableOf(peer.nodeId));
+
+    const [dcLocal, dcRemote] = createInMemoryLinkPair();
+    echoQuiesceCaps(dcRemote);
+    expect(manager.adoptLink(peer.nodeId, dcLocal, 'dc', self.nodeId)).toBe(dcLocal);
+    expect(manager.transportOf(peer.nodeId)).toBe('dc');
+    dcLocal.close('drop-dc');
+    await waitUntil(() => !pathTransports(manager, peer.nodeId).includes('dc'));
     await waitUntil(() => scheduler.sleeps > 0);
 
     const unhandled: unknown[] = [];
@@ -2494,6 +2313,8 @@ describe('PeerManager', () => {
 
     const first = await manager.getLink(peer.nodeId);
     expect(first).toBe(relayLocal);
+    await markPeerActive(relayLocal);
+    manager.notifyPeerEndpointsChanged(peer.nodeId);
     await waitUntil(() => hanging.attempts() >= 1, 2_000);
 
     const t0 = performance.now();
@@ -2535,6 +2356,8 @@ describe('PeerManager', () => {
     const [relayLocal, relayRemote] = createInMemoryLinkPair();
     await adoptQuiesced(manager, peer.nodeId, relayLocal, relayRemote, 'relay', self.nodeId);
     void manager.getLink(peer.nodeId);
+    await markPeerActive(relayLocal);
+    manager.notifyPeerEndpointsChanged(peer.nodeId);
     await waitUntil(() => hanging.attempts() >= 1, 2_000);
     for (let i = 0; i < 20; i++) {
       seen.push(manager.transportOf(peer.nodeId));
@@ -2577,13 +2400,13 @@ describe('PeerManager', () => {
     const incomingP = new Promise<import('@vibeterm/shared/link').LinkStream>((resolve) =>
       relayRemote.onStream(resolve)
     );
-    void manager.getLink(peer.nodeId);
-    await waitUntil(() => hanging.attempts() >= 1, 2_000);
-
     const link = await manager.getLink(peer.nodeId);
     expect(link).toBe(relayLocal);
     const outbound = await link.openStream(new TextEncoder().encode('{"type":"keep"}'));
     const inbound = await incomingP;
+    manager.notifyPeerEndpointsChanged(peer.nodeId);
+    await waitUntil(() => hanging.attempts() >= 1, 2_000);
+    expect(await manager.getLink(peer.nodeId)).toBe(relayLocal);
     await outbound.write(new TextEncoder().encode('before-fail'));
     hanging.fail(new Error('ice-timeout'));
     await Bun.sleep(30);
@@ -2668,6 +2491,7 @@ describe('PeerManager', () => {
     expect(boundSessions).toEqual([relayLocal]);
     const inbound = await incomingP;
     await outbound.write(new TextEncoder().encode('payload'));
+    manager.notifyPeerEndpointsChanged(peer.nodeId);
     await waitUntil(() => dials >= 1, 2_000);
     for (let i = 0; i < 10; i++) {
       expect(manager.transportOf(peer.nodeId)).toBe('relay');
@@ -2805,12 +2629,13 @@ describe('PeerManager', () => {
       rtc: hanging.rtc,
     });
     fixtures.push({ close, stop: () => manager.stop() });
-    const [relayLocal, relayRemote] = createInMemoryLinkPair();
-    await adoptQuiesced(manager, peer.nodeId, relayLocal, relayRemote, 'relay', self.nodeId);
     const [dcLocal, dcRemote] = createInMemoryLinkPair();
-    echoQuiesceCaps(dcRemote);
-    expect(manager.adoptLink(peer.nodeId, dcLocal, 'dc', self.nodeId)).toBe(dcLocal);
+    await adoptQuiesced(manager, peer.nodeId, dcLocal, dcRemote, 'dc', self.nodeId);
+    const [relayLocal, relayRemote] = createInMemoryLinkPair();
+    echoQuiesceCaps(relayRemote);
+    expect(manager.adoptLink(peer.nodeId, relayLocal, 'relay', self.nodeId)).toBe(relayLocal);
     expect(manager.transportOf(peer.nodeId)).toBe('dc');
+    expect(pathTransports(manager, peer.nodeId)).toContain('relay');
     dcLocal.close('drop-dc');
     await waitUntil(() => manager.transportOf(peer.nodeId) !== 'dc', 2_000);
 
@@ -2913,12 +2738,18 @@ describe('PeerManager', () => {
     expect(managerA.adoptLink(peer.nodeId, a, 'relay', self.nodeId)).toBe(a);
     expect(managerB.adoptLink(self.nodeId, b, 'relay', self.nodeId)).toBe(b);
     expect(managerA.rttOf(peer.nodeId)).toBeNull();
-    scheduler.tickIntervals();
-    await waitUntil(() => managerA.rttOf(peer.nodeId) != null);
+    await waitUntil(() => {
+      scheduler.advance(PEER_PING_INTERVAL_MS);
+      return managerA.rttOf(peer.nodeId) != null;
+    });
     expect(managerA.rttOf(peer.nodeId)).toBeGreaterThanOrEqual(0);
+    a.close('drop-relay');
+    await waitUntil(() => managerA.transportOf(peer.nodeId) === null);
+    await waitUntil(() => managerB.transportOf(self.nodeId) === null);
     const [wsA, wsB] = createInMemoryLinkPair();
     expect(managerA.adoptLink(peer.nodeId, wsA, 'ws-secure', self.nodeId, '10.1.2.3')).toBe(wsA);
     expect(managerB.adoptLink(self.nodeId, wsB, 'ws-secure', self.nodeId, '10.1.2.3')).toBe(wsB);
+    expect(managerA.transportOf(peer.nodeId)).toBe('ws-secure');
     expect(managerA.listReach().get(peer.nodeId)).toBe('lan');
     expect(managerA.rttOf(peer.nodeId)).toBeNull();
   });
@@ -2954,7 +2785,7 @@ describe('PeerManager', () => {
       transport: string | null;
       rttMs: number | null;
     }> = [];
-    const scheduler = new MeasureWaitScheduler();
+    const scheduler = new ImmediateScheduler();
     const managerA = new PeerManager({
       identity: self,
       userStore: store,
@@ -2974,20 +2805,17 @@ describe('PeerManager', () => {
     });
     fixtures.push({ close, stop: () => managerA.stop() });
     fixtures.push({ close, stop: () => managerB.stop() });
-    const [wsA, wsB] = createInMemoryLinkPair();
-    echoQuiesceCaps(wsB);
-    expect(managerA.adoptLink(peer.nodeId, wsA, 'ws-secure', self.nodeId, '10.0.0.8')).toBe(wsA);
-    expect(managerB.adoptLink(self.nodeId, wsB, 'ws-secure', self.nodeId, '10.0.0.8')).toBe(wsB);
-    await waitUntil(() => managerA.quiesceCapableOf(peer.nodeId));
-    scheduler.tickIntervals();
-    await waitUntil(() => managerA.rttOf(peer.nodeId) != null);
-    expect(managerA.rttOf(peer.nodeId)).toBeGreaterThanOrEqual(0);
-
     const [dcA, dcB] = createInMemoryLinkPair();
     echoQuiesceCaps(dcB);
     managerB.adoptLink(self.nodeId, dcB, 'dc', self.nodeId, '10.0.0.8');
     managerA.adoptLink(peer.nodeId, dcA, 'dc', self.nodeId, '10.0.0.8');
-    await waitUntil(() => managerA.transportOf(peer.nodeId) === 'dc');
+    await waitUntil(() => managerA.quiesceCapableOf(peer.nodeId));
+    expect(managerA.transportOf(peer.nodeId)).toBe('dc');
+
+    const [wsA, wsB] = createInMemoryLinkPair();
+    echoQuiesceCaps(wsB);
+    expect(managerA.adoptLink(peer.nodeId, wsA, 'ws-secure', self.nodeId, '10.0.0.8')).toBe(wsA);
+    expect(managerB.adoptLink(self.nodeId, wsB, 'ws-secure', self.nodeId, '10.0.0.8')).toBe(wsB);
     expect(managerA.transportOf(peer.nodeId)).toBe('dc');
 
     const watermark = infos.length;
@@ -3037,10 +2865,11 @@ describe('PeerManager', () => {
     const [liveA, liveB] = createInMemoryLinkPair();
     fixtures.push({ close: () => liveB.close('test') });
     expect(manager.adoptLink(peer.nodeId, liveA, 'relay', self.nodeId)).toBe(liveA);
+    measureLive(manager, peer.nodeId, 40);
     const [parkA, parkB] = createInMemoryLinkPair();
     fixtures.push({ close: () => parkB.close('test') });
     expect(manager.adoptLink(peer.nodeId, parkA, 'ws-secure', peer.nodeId, '203.0.113.10')).toBe(
-      liveA
+      parkA
     );
     expect(manager.transportOf(peer.nodeId)).toBe('relay');
 
@@ -3233,52 +3062,6 @@ describe('PeerManager', () => {
     await waitUntil(() => manager.listReach().get(peer.nodeId) !== 'relay');
   });
 
-  test('parked inbound uses a one-shot max deadline', async () => {
-    const { db, close } = createMigratedAuthDb();
-    fixtures.push({ close });
-    const store = new UserStore(db);
-    seedUser(store);
-    const self = seedNodeIdentity(store, 'user-1');
-    const peer = seedNodeIdentity(store, 'user-1');
-    store.upsertPeer({
-      nodeId: peer.nodeId,
-      name: 'peer',
-      endpointsJson: '[]',
-      inventoryJson: '{}',
-      directCapable: false,
-      lastSeenAt: Date.now(),
-      listVersion: 1,
-    });
-    const scheduler = new ImmediateScheduler();
-    const manager = new PeerManager({
-      identity: self,
-      userStore: store,
-      uplink: dummyUplink(self, store),
-      peerPort: 0,
-      startServer: false,
-      scheduler,
-    });
-    fixtures.push({ close, stop: () => manager.stop() });
-    const [liveA, liveB] = createInMemoryLinkPair();
-    fixtures.push({ close: () => liveB.close('test') });
-    expect(manager.adoptLink(peer.nodeId, liveA, 'relay', self.nodeId)).toBe(liveA);
-    const [parkA, parkB] = createInMemoryLinkPair();
-    fixtures.push({ close: () => parkB.close('test') });
-    expect(manager.adoptLink(peer.nodeId, parkA, 'ws-secure', peer.nodeId, '203.0.113.10')).toBe(
-      liveA
-    );
-    const parkTimers = scheduler.intervals.filter(
-      (row) => !row.cleared && row.ms === PEER_RETIRE_MAX_MS
-    );
-    expect(parkTimers).toHaveLength(1);
-    const parkedClosed = parkA.closed;
-    scheduler.advance(PEER_RETIRE_MAX_MS - 1);
-    expect(manager.transportOf(peer.nodeId)).toBe('relay');
-    scheduler.advance(1);
-    expect((await parkedClosed).reason).toBe('park-timeout');
-    expect(manager.transportOf(peer.nodeId)).toBe('relay');
-  });
-
   test('retiring peer finishes on the min deadline when quiet', async () => {
     const { db, close } = createMigratedAuthDb();
     fixtures.push({ close });
@@ -3309,18 +3092,20 @@ describe('PeerManager', () => {
     echoQuiesceCaps(liveB);
     expect(manager.adoptLink(peer.nodeId, liveA, 'ws-secure', self.nodeId)).toBe(liveA);
     await waitUntil(() => manager.quiesceCapableOf(peer.nodeId));
+    measureLive(manager, peer.nodeId, 40);
     const [nextA, nextB] = createInMemoryLinkPair();
     fixtures.push({ close: () => nextB.close('test') });
     echoQuiesceCaps(nextB);
     const retired = liveA.closed;
-    const timersBeforeRetire = scheduler.intervals.filter(
-      (row) => !row.cleared && row.ms === PEER_RETIRE_MIN_MS
-    ).length;
     expect(manager.adoptLink(peer.nodeId, nextA, 'dc', self.nodeId, '10.0.0.8')).toBe(nextA);
-    const retireTimers = scheduler.intervals.filter(
-      (row) => !row.cleared && row.ms === PEER_RETIRE_MIN_MS
-    );
-    expect(retireTimers).toHaveLength(timersBeforeRetire + 1);
+    expect(manager.transportOf(peer.nodeId)).toBe('ws-secure');
+    const mark = scheduler.intervals.length;
+    liveB.ctl.send(encodeJsonBytes({ t: 'link.quiesce' }));
+    await waitUntil(() => manager.transportOf(peer.nodeId) === 'dc');
+    const retireTimers = scheduler.intervals
+      .slice(mark)
+      .filter((row) => !row.cleared && row.ms === PEER_RETIRE_MIN_MS);
+    expect(retireTimers).toHaveLength(1);
     await proveDcByMuxPing(nextB);
     scheduler.advance(PEER_RETIRE_MIN_MS - 1);
     let done = false;
@@ -3363,12 +3148,15 @@ describe('PeerManager', () => {
     echoQuiesceCaps(liveB);
     expect(manager.adoptLink(peer.nodeId, liveA, 'ws-secure', self.nodeId)).toBe(liveA);
     await waitUntil(() => manager.quiesceCapableOf(peer.nodeId));
+    measureLive(manager, peer.nodeId, 40);
     const stream = await liveA.openStream(new TextEncoder().encode('{"type":"keep"}'));
     const [nextA, nextB] = createInMemoryLinkPair();
     fixtures.push({ close: () => nextB.close('test') });
     echoQuiesceCaps(nextB);
     const retired = liveA.closed;
     expect(manager.adoptLink(peer.nodeId, nextA, 'dc', self.nodeId, '10.0.0.8')).toBe(nextA);
+    liveB.ctl.send(encodeJsonBytes({ t: 'link.quiesce' }));
+    await waitUntil(() => manager.transportOf(peer.nodeId) === 'dc');
     await proveDcByMuxPing(nextB);
     scheduler.advance(PEER_RETIRE_MIN_MS);
     let done = false;
@@ -3416,12 +3204,15 @@ describe('PeerManager', () => {
     echoQuiesceCaps(liveB);
     expect(manager.adoptLink(peer.nodeId, liveA, 'ws-secure', self.nodeId)).toBe(liveA);
     await waitUntil(() => manager.quiesceCapableOf(peer.nodeId));
+    measureLive(manager, peer.nodeId, 40);
     const stream = await liveA.openStream(new TextEncoder().encode('{"type":"keep"}'));
     const [nextA, nextB] = createInMemoryLinkPair();
     fixtures.push({ close: () => nextB.close('test') });
     echoQuiesceCaps(nextB);
     const retired = liveA.closed;
     expect(manager.adoptLink(peer.nodeId, nextA, 'dc', self.nodeId, '10.0.0.8')).toBe(nextA);
+    liveB.ctl.send(encodeJsonBytes({ t: 'link.quiesce' }));
+    await waitUntil(() => manager.transportOf(peer.nodeId) === 'dc');
     scheduler.advance(PEER_RETIRE_MAX_MS - PEER_RETIRE_QUIET_MS + 1);
     stream.reset('done');
     await stream.closed;
@@ -3466,70 +3257,16 @@ describe('PeerManager', () => {
     echoQuiesceCaps(liveB);
     expect(manager.adoptLink(peer.nodeId, liveA, 'ws-secure', self.nodeId)).toBe(liveA);
     await waitUntil(() => manager.quiesceCapableOf(peer.nodeId));
+    measureLive(manager, peer.nodeId, 40);
     const [nextA, nextB] = createInMemoryLinkPair();
     fixtures.push({ close: () => nextB.close('test') });
     echoQuiesceCaps(nextB);
     const retired = liveA.closed;
     expect(manager.adoptLink(peer.nodeId, nextA, 'dc', self.nodeId, '10.0.0.8')).toBe(nextA);
     await proveDcByMuxPing(nextB);
-    liveB.ctl.send(encodeJsonBytes({ t: 'link.quiesce.ack' }));
     liveB.ctl.send(encodeJsonBytes({ t: 'link.quiesce' }));
-    expect((await retired).reason).toBe('replaced');
-  });
-
-  test('unproven DC hold does not delay retire past PEER_RETIRE_MAX_MS', async () => {
-    const { db, close } = createMigratedAuthDb();
-    fixtures.push({ close });
-    const store = new UserStore(db);
-    seedUser(store);
-    const self = seedNodeIdentity(store, 'user-1');
-    const peer = seedNodeIdentity(store, 'user-1');
-    store.upsertPeer({
-      nodeId: peer.nodeId,
-      name: 'peer',
-      endpointsJson: '[]',
-      inventoryJson: '{}',
-      directCapable: false,
-      lastSeenAt: Date.now(),
-      listVersion: 1,
-    });
-    const scheduler = new ImmediateScheduler();
-    const manager = new PeerManager({
-      identity: self,
-      userStore: store,
-      uplink: dummyUplink(self, store),
-      peerPort: 0,
-      startServer: false,
-      scheduler,
-    });
-    fixtures.push({ close, stop: () => manager.stop() });
-    const [liveA, liveB] = createInMemoryLinkPair();
-    echoQuiesceCaps(liveB);
-    expect(manager.adoptLink(peer.nodeId, liveA, 'ws-secure', self.nodeId)).toBe(liveA);
-    await waitUntil(() => manager.quiesceCapableOf(peer.nodeId));
-    const [nextA, nextB] = createInMemoryLinkPair();
-    fixtures.push({ close: () => nextB.close('test') });
-    echoQuiesceCaps(nextB);
-    const retired = liveA.closed;
-    let done = false;
-    void retired.then(() => {
-      done = true;
-    });
-    notePeerDcStableHold(peer.nodeId);
-    expect(manager.adoptLink(peer.nodeId, nextA, 'dc', self.nodeId, '10.0.0.8')).toBe(nextA);
-    expect(manager.transportOf(peer.nodeId)).toBe('dc');
-
-    scheduler.advance(PEER_RETIRE_MIN_MS);
-    await new Promise((r) => setTimeout(r, 10));
-    expect(done).toBe(false);
-    expect(manager.transportOf(peer.nodeId)).toBe('dc');
-
-    scheduler.advance(PEER_RETIRE_MAX_MS - PEER_RETIRE_MIN_MS - 1);
-    await new Promise((r) => setTimeout(r, 10));
-    expect(done).toBe(false);
-    expect(manager.transportOf(peer.nodeId)).toBe('dc');
-
-    scheduler.advance(1);
+    await waitUntil(() => manager.transportOf(peer.nodeId) === 'dc');
+    liveB.ctl.send(encodeJsonBytes({ t: 'link.quiesce.ack' }));
     expect((await retired).reason).toBe('replaced');
   });
 
@@ -4261,83 +3998,6 @@ describe('PeerManager', () => {
     expect(detail.endpoints).toEqual([]);
     expect(detail.peerAddress).toBeNull();
     expect(detail.directFailure).toBeNull();
-  });
-
-  test('upgrade failure after an existing relay records only this attempt', async () => {
-    const { db, close } = createMigratedAuthDb();
-    fixtures.push({ close });
-    const store = new UserStore(db);
-    seedUser(store);
-    const self = seedNodeIdentity(store, 'user-1');
-    const peer = seedNodeIdentity(store, 'user-1');
-    store.upsertPeer({
-      nodeId: peer.nodeId,
-      name: 'peer',
-      endpointsJson: JSON.stringify(['ws://127.0.0.1:1/peer']),
-      inventoryJson: '{}',
-      directCapable: false,
-      lastSeenAt: Date.now(),
-      listVersion: 1,
-    });
-    const [outerA, outerB] = createInMemoryLinkPair();
-    const incoming = new Promise<import('@vibeterm/shared/link').LinkStream>((resolve) =>
-      outerB.onStream(resolve)
-    );
-    const uplink = dummyUplink(self, store, async () => {
-      const stream = await outerA.openStream(
-        new TextEncoder().encode(JSON.stringify({ to: peer.nodeId, from: self.nodeId }))
-      );
-      return stream;
-    });
-    const scheduler = new ImmediateScheduler();
-    const manager = new PeerManager({
-      identity: self,
-      userStore: store,
-      uplink,
-      peerPort: 0,
-      startServer: false,
-      scheduler,
-      connectTimeoutMs: 80,
-      wsFactory: () => {
-        throw new Error('refused');
-      },
-    });
-    fixtures.push({ close, stop: () => manager.stop() });
-    const acceptP = incoming.then(async (stream) => {
-      const result = await handshakeRelay({
-        stream,
-        role: 'acceptor',
-        identity: peer,
-        userStore: store,
-      });
-      echoQuiesceCaps(result.session);
-      return result;
-    });
-    await Promise.all([manager.getLink(peer.nodeId), acceptP]);
-    await waitUntil(() => manager.quiesceCapableOf(peer.nodeId));
-    const first = manager.linkDetailOf(peer.nodeId);
-    expect(first.directFailure?.dc).toBe('direct_capable=false');
-    expect(first.directFailure?.ws).toMatch(/127\.0\.0\.1:1|all endpoints backing off/);
-    store.upsertPeer({
-      nodeId: peer.nodeId,
-      name: 'peer',
-      endpointsJson: JSON.stringify(['ws://127.0.0.1:2/peer']),
-      inventoryJson: '{}',
-      directCapable: true,
-      lastSeenAt: Date.now(),
-      listVersion: 2,
-    });
-    scheduler.nowMs += PEER_UPGRADE_COOLDOWN_MS;
-    manager.notifyPeerEndpointsChanged(peer.nodeId);
-    await waitUntil(
-      () => manager.linkDetailOf(peer.nodeId).directFailure?.dc === 'datachannel unavailable',
-      2_000
-    );
-    const second = manager.linkDetailOf(peer.nodeId);
-    expect(second.directFailure?.dc).toBe('datachannel unavailable');
-    expect(second.directFailure?.ws).toMatch(/127\.0\.0\.1:2/);
-    expect(second.directFailure?.at).toBeGreaterThanOrEqual(first.directFailure?.at ?? 0);
-    expect(manager.transportOf(peer.nodeId)).toBe('relay');
   });
 
   test('relay accept failure log uses a whitelisted category and strips C0/C1', async () => {

@@ -9,15 +9,19 @@ import type { NodeSessionStore } from '../auth/node-session-store';
 import { createMigratedAuthDb } from '../auth/test-db';
 import { UserStore } from '../auth/user-store';
 import { encodeJsonBytes } from './ctl';
+import { PATH_DIAL_BACKOFF_MS } from './path-policy';
 import {
   PEER_RETIRE_MAX_MS,
   PEER_RETIRE_MIN_MS,
   PEER_RETIRE_QUIET_MS,
-  PEER_UPGRADE_BACKOFF_CAP_MS,
-  PEER_UPGRADE_COOLDOWN_MS,
   PeerManager,
 } from './peer-manager';
-import { PEER_DC_IDLE_MS, PEER_IDLE_MS, PEER_RETIRE_STREAM_LEAK_MS } from './peer-manager-state';
+import {
+  PEER_DC_IDLE_MS,
+  PEER_IDLE_MS,
+  PEER_RETIRE_STREAM_LEAK_MS,
+  type PeerManagerState,
+} from './peer-manager-state';
 import { dummyUplink, echoQuiesceCaps } from './peer-test-fixtures';
 import { ImmediateScheduler, seedNodeIdentity, seedUser, waitUntil } from './test-support';
 
@@ -152,6 +156,41 @@ function collectStatusEndpoints(session: LinkSession): string[] {
   return seen;
 }
 
+/** ensurePaths 只为近 PEER_IDLE_MS 内有用户流的对端补路径。 */
+function markActive(manager: PeerManager, peerId: string, now: number): void {
+  const state = (manager as unknown as { state: PeerManagerState }).state;
+  state.peerActivity.set(peerId, { linkedAt: now, streamAt: now });
+}
+
+/** 给当前 live 记够 3 个样本让它有评分：之后到达的路径进 standby，不按 A16 初选立即接管。 */
+function measureLive(manager: PeerManager, peerId: string, ms = 40): void {
+  const state = (manager as unknown as { state: PeerManagerState }).state;
+  const live = state.live.get(peerId);
+  if (!live) throw new Error('no live path');
+  const now = state.scheduler.now();
+  for (let i = 0; i < 3; i += 1) live.rtt.record(ms, now);
+  live.rttMs = live.rtt.score(now);
+}
+
+/** 远端像真实对端一样回 pong：路径保持健康，选路不因无人应答而改选。 */
+function answerPings(remote: LinkSession): void {
+  remote.ctl.onMessage((bytes) => {
+    const msg = JSON.parse(new TextDecoder().decode(bytes)) as { t?: string; sentAt?: unknown };
+    if (msg.t === 'ping') remote.ctl.send(encodeJsonBytes({ t: 'pong', sentAt: msg.sentAt }));
+  });
+}
+
+/** 对端在这条路径上发 link.quiesce：本端把它标为退役，并把 live 改选到其它路径。 */
+function quiesceFromRemote(remote: LinkSession): void {
+  remote.ctl.send(encodeJsonBytes({ t: 'link.quiesce' }));
+}
+
+/** 后台补路径在途：ensurePaths 对同一 (对端, 传输) 单飞，失败落账后才进入退避。 */
+function pathDialInflight(manager: PeerManager, peerId: string): boolean {
+  const internals = manager as unknown as { maintainer: { hasInflight(peerId: string): boolean } };
+  return internals.maintainer.hasInflight(peerId);
+}
+
 function failingUplink(
   identity: { nodeId: string; edSecretKey: Uint8Array },
   userStore: UserStore
@@ -211,6 +250,8 @@ describe('PeerManager upgrade review fixes', () => {
       () => managerA.quiesceCapableOf(peer.nodeId) && managerB.quiesceCapableOf(self.nodeId),
       2_000
     );
+    measureLive(managerA, peer.nodeId);
+    measureLive(managerB, self.nodeId);
     delayed.holdLeftToRight(true);
 
     const inflight = await delayed.left.openStream(HTTP_OPEN);
@@ -219,89 +260,19 @@ describe('PeerManager upgrade review fixes', () => {
     const [wsA, wsB] = createInMemoryLinkPair();
     expect(managerB.adoptLink(self.nodeId, wsB, 'ws-secure', self.nodeId)).toBe(wsB);
     expect(managerA.adoptLink(peer.nodeId, wsA, 'ws-secure', self.nodeId)).toBe(wsA);
-    expect(managerA.transportOf(peer.nodeId)).toBe('ws-secure');
-    expect(managerB.transportOf(self.nodeId)).toBe('ws-secure');
+    expect(managerA.transportOf(peer.nodeId)).toBe('relay');
+    quiesceFromRemote(delayed.right);
+    await waitUntil(() => managerA.transportOf(peer.nodeId) === 'ws-secure', 2_000);
 
     delayed.flushLeftToRight();
     await waitUntil(() => accepted === 1, 2_000);
+    await waitUntil(() => managerB.transportOf(self.nodeId) === 'ws-secure', 2_000);
     const raced = await Promise.race([
       inflightClosed,
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 50)),
     ]);
     expect(raced).toBeNull();
     expect(accepted).toBe(1);
-  });
-
-  test('simultaneous upgrades keep in-flight OPENs on both retiring links', async () => {
-    const { db, close } = createMigratedAuthDb();
-    fixtures.push({ close });
-    const store = new UserStore(db);
-    seedUser(store);
-    const self = seedNodeIdentity(store, 'user-1');
-    const peer = seedNodeIdentity(store, 'user-1');
-    const delayed = createDelayedLinkPair();
-    let acceptedA = 0;
-    let acceptedB = 0;
-    const [wsA, wsB] = createInMemoryLinkPair();
-    const managerA = new PeerManager({
-      identity: self,
-      userStore: store,
-      uplink: dummyUplink(self, store),
-      peerPort: 0,
-      startServer: false,
-      sessionStore: dummySessionStore(),
-      dispatchHttp: async () => {
-        acceptedA += 1;
-        return new Promise(() => {});
-      },
-      linkFactory: async () => wsA,
-    });
-    const managerB = new PeerManager({
-      identity: peer,
-      userStore: store,
-      uplink: dummyUplink(peer, store),
-      peerPort: 0,
-      startServer: false,
-      sessionStore: dummySessionStore(),
-      dispatchHttp: async () => {
-        acceptedB += 1;
-        return new Promise(() => {});
-      },
-      linkFactory: async () => wsB,
-    });
-    fixtures.push({ close, stop: () => managerA.stop() });
-    fixtures.push({ close, stop: () => managerB.stop() });
-    expect(managerA.adoptLink(peer.nodeId, delayed.left, 'relay', self.nodeId)).toBe(delayed.left);
-    expect(managerB.adoptLink(self.nodeId, delayed.right, 'relay', self.nodeId)).toBe(
-      delayed.right
-    );
-    await waitUntil(
-      () => managerA.quiesceCapableOf(peer.nodeId) && managerB.quiesceCapableOf(self.nodeId),
-      2_000
-    );
-    delayed.holdLeftToRight(true);
-    delayed.holdRightToLeft(true);
-
-    const openA = await delayed.left.openStream(HTTP_OPEN);
-    const openB = await delayed.right.openStream(HTTP_OPEN);
-    const closedA = openA.closed.then((info) => info);
-    const closedB = openB.closed.then((info) => info);
-
-    void managerA.getLink(peer.nodeId);
-    void managerB.getLink(self.nodeId);
-    await waitUntil(() => managerA.transportOf(peer.nodeId) === 'ws-secure', 2_000);
-    await waitUntil(() => managerB.transportOf(self.nodeId) === 'ws-secure', 2_000);
-
-    delayed.flushLeftToRight();
-    delayed.flushRightToLeft();
-    await waitUntil(() => acceptedA === 1 && acceptedB === 1, 2_000);
-    const raced = await Promise.race([
-      Promise.any([closedA, closedB]),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 50)),
-    ]);
-    expect(raced).toBeNull();
-    expect(acceptedA).toBe(1);
-    expect(acceptedB).toBe(1);
   });
 
   test('alternating endpoints within cooldown coalesce into at most two upgrade dials', async () => {
@@ -342,6 +313,7 @@ describe('PeerManager upgrade review fixes', () => {
     const [relayA, relayB] = createInMemoryLinkPair();
     echoQuiesceCaps(relayB);
     expect(managerA.adoptLink(peer.nodeId, relayA, 'relay', self.nodeId)).toBe(relayA);
+    await waitUntil(() => managerA.quiesceCapableOf(peer.nodeId), 2_000);
     for (let i = 0; i < 20; i++) {
       store.upsertPeer({
         nodeId: peer.nodeId,
@@ -354,6 +326,7 @@ describe('PeerManager upgrade review fixes', () => {
         lastSeenAt: Date.now(),
         listVersion: i + 1,
       });
+      markActive(managerA, peer.nodeId, scheduler.now());
       managerA.notifyPeerEndpointsChanged(peer.nodeId);
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
@@ -399,21 +372,27 @@ describe('PeerManager upgrade review fixes', () => {
     const [relayA, relayB] = createInMemoryLinkPair();
     echoQuiesceCaps(relayB);
     expect(managerA.adoptLink(peer.nodeId, relayA, 'relay', self.nodeId)).toBe(relayA);
+    await waitUntil(() => managerA.quiesceCapableOf(peer.nodeId), 2_000);
     const backoffCapMs = 5 * 60 * 1000;
-    for (let i = 1; i <= 8; i++) {
+    const notify = () => {
+      markActive(managerA, peer.nodeId, scheduler.now());
       managerA.notifyPeerEndpointsChanged(peer.nodeId);
+    };
+    for (let i = 1; i <= 8; i++) {
+      notify();
       await waitUntil(() => dials === i, 2_000);
+      await waitUntil(() => !pathDialInflight(managerA, peer.nodeId), 2_000);
       if (i < 8) scheduler.nowMs += backoffCapMs;
     }
-    managerA.notifyPeerEndpointsChanged(peer.nodeId);
+    notify();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(dials).toBe(8);
-    scheduler.nowMs += PEER_UPGRADE_COOLDOWN_MS;
-    managerA.notifyPeerEndpointsChanged(peer.nodeId);
+    scheduler.nowMs += PATH_DIAL_BACKOFF_MS;
+    notify();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(dials).toBe(8);
     scheduler.nowMs += backoffCapMs;
-    managerA.notifyPeerEndpointsChanged(peer.nodeId);
+    notify();
     await waitUntil(() => dials === 9, 2_000);
   });
 
@@ -454,6 +433,8 @@ describe('PeerManager upgrade review fixes', () => {
       expect(managerA.adoptLink(peer.nodeId, relayA, 'relay', self.nodeId)).toBe(relayA);
       fixtures.push({ close: () => relayB.close('test') });
     }
+    await waitUntil(() => peers.every((peer) => managerA.quiesceCapableOf(peer.nodeId)), 2_000);
+    for (const peer of peers) markActive(managerA, peer.nodeId, scheduler.now());
     await managerA.start();
     scheduler.tickIntervals();
     await waitUntil(() => max >= 1, 2_000);
@@ -501,6 +482,8 @@ describe('PeerManager upgrade review fixes', () => {
     const [relayA, relayB] = createInMemoryLinkPair();
     echoQuiesceCaps(relayB);
     expect(managerA.adoptLink(peer.nodeId, relayA, 'relay', self.nodeId)).toBe(relayA);
+    await waitUntil(() => managerA.quiesceCapableOf(peer.nodeId), 2_000);
+    markActive(managerA, peer.nodeId, Date.now());
     managerA.notifyPeerEndpointsChanged(peer.nodeId);
     await waitUntil(() => tried.length >= 16, 6_000);
     expect(tried).not.toContain(long);
@@ -548,9 +531,11 @@ describe('PeerManager upgrade review fixes', () => {
       peerPort: 0,
       startServer: false,
     });
-    fixtures.push({ close, stop: () => managerA.stop() });
-    fixtures.push({ close, stop: () => managerB.stop() });
-    fixtures.push({ close, stop: () => managerC.stop() });
+    // 库只在最先压入的 { close } 里关：三个管理器都停完再关，免得后停的管理器拆链时查已关的库。
+    const noop = () => {};
+    fixtures.push({ close: noop, stop: () => managerA.stop() });
+    fixtures.push({ close: noop, stop: () => managerB.stop() });
+    fixtures.push({ close: noop, stop: () => managerC.stop() });
 
     const ab = createInMemoryLinkPair();
     const ac = createInMemoryLinkPair();
@@ -565,6 +550,9 @@ describe('PeerManager upgrade review fixes', () => {
     expect(seenC).toEqual(['["ws://10.0.0.1:1/peer"]']);
 
     endpoints = ['ws://10.0.0.9:9/peer'];
+    ab[0].close('rebuild');
+    await waitUntil(() => managerA.transportOf(nodeB.nodeId) == null, 2_000);
+    await waitUntil(() => managerB.transportOf(nodeA.nodeId) == null, 2_000);
     const ab2 = createInMemoryLinkPair();
     const seenB2 = collectStatusEndpoints(ab2[1]);
     expect(managerA.adoptLink(nodeB.nodeId, ab2[0], 'ws-secure', nodeA.nodeId)).toBe(ab2[0]);
@@ -714,7 +702,8 @@ describe('PeerManager upgrade review fixes', () => {
     const [wsA, wsB] = createInMemoryLinkPair();
     expect(managerB.adoptLink(self.nodeId, wsB, 'ws-secure', self.nodeId)).toBe(wsB);
     expect(managerA.adoptLink(peer.nodeId, wsA, 'ws-secure', self.nodeId)).toBe(wsA);
-    expect(managerA.transportOf(peer.nodeId)).toBe('ws-secure');
+    quiesceFromRemote(oldPair[1]);
+    await waitUntil(() => managerA.transportOf(peer.nodeId) === 'ws-secure', 2_000);
 
     scheduler.nowMs += PEER_RETIRE_MAX_MS + 30_000;
     scheduler.tickIntervals();
@@ -768,6 +757,7 @@ describe('PeerManager upgrade review fixes', () => {
     const [nextLocal, nextRemote] = createInMemoryLinkPair();
     fixtures.push({ close: () => nextRemote.close('test') });
     expect(manager.adoptLink(peer.nodeId, nextLocal, 'ws-secure', self.nodeId)).toBe(nextLocal);
+    quiesceFromRemote(oldRemote);
     await waitUntil(() => quiesces === 1, 2_000);
 
     await Promise.all([outbound.end(), inbound.end()]);
@@ -782,43 +772,6 @@ describe('PeerManager upgrade review fixes', () => {
     oldRemote.ctl.send(encodeCtl({ t: 'link.quiesce.ack' }));
     oldRemote.ctl.send(encodeCtl({ t: 'link.quiesce' }));
     expect((await oldRemote.closed).reason).toBe('replaced');
-  });
-
-  test('getLink upgrade of an existing link respects nextEligibleAt backoff', async () => {
-    const { db, close } = createMigratedAuthDb();
-    fixtures.push({ close });
-    const store = new UserStore(db);
-    seedUser(store);
-    const self = seedNodeIdentity(store, 'user-1');
-    const peer = seedNodeIdentity(store, 'user-1');
-    const scheduler = new ImmediateScheduler();
-    let dials = 0;
-    const managerA = new PeerManager({
-      identity: self,
-      userStore: store,
-      uplink: failingUplink(self, store),
-      peerPort: 0,
-      startServer: false,
-      scheduler,
-      connectTimeoutMs: 20,
-      linkFactory: async () => {
-        dials += 1;
-        throw new Error('dial-failed');
-      },
-    });
-    fixtures.push({ close, stop: () => managerA.stop() });
-    const [relayA, relayB] = createInMemoryLinkPair();
-    echoQuiesceCaps(relayB);
-    expect(managerA.adoptLink(peer.nodeId, relayA, 'relay', self.nodeId)).toBe(relayA);
-    await waitUntil(() => managerA.quiesceCapableOf(peer.nodeId), 2_000);
-    await managerA.getLink(peer.nodeId);
-    await waitUntil(() => dials === 1, 2_000);
-    await managerA.getLink(peer.nodeId);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(dials).toBe(1);
-    scheduler.nowMs += PEER_UPGRADE_BACKOFF_CAP_MS;
-    await managerA.getLink(peer.nodeId);
-    await waitUntil(() => dials === 2, 2_000);
   });
 
   test('legacy peer inbound upgrade with an OPEN in flight does not replace the live link', async () => {
@@ -855,7 +808,7 @@ describe('PeerManager upgrade review fixes', () => {
     const [wsA, wsB] = createInMemoryLinkPair();
     fixtures.push({ close: () => wsB.close('test') });
     const kept = managerA.adoptLink(peer.nodeId, wsA, 'ws-secure', peer.nodeId);
-    expect(kept).toBe(delayed.left);
+    expect(kept).toBe(wsA);
     expect(managerA.transportOf(peer.nodeId)).toBe('relay');
     expect(managerA.quiesceCapableOf(peer.nodeId)).toBe(false);
 
@@ -895,7 +848,7 @@ describe('PeerManager upgrade review fixes', () => {
 
     const [parkA, parkB] = createInMemoryLinkPair();
     const parkedClosed = parkB.closed;
-    expect(managerA.adoptLink(peer.nodeId, parkA, 'ws-secure', peer.nodeId)).toBe(liveA);
+    expect(managerA.adoptLink(peer.nodeId, parkA, 'ws-secure', peer.nodeId)).toBe(parkA);
     expect(managerA.transportOf(peer.nodeId)).toBe('relay');
 
     store.markCertRevoked(peer.nodeId, 9);
@@ -927,62 +880,13 @@ describe('PeerManager upgrade review fixes', () => {
     expect(managerA.adoptLink(peer.nodeId, liveA, 'relay', self.nodeId)).toBe(liveA);
 
     const [parkA, parkB] = createInMemoryLinkPair();
-    expect(managerA.adoptLink(peer.nodeId, parkA, 'ws-secure', peer.nodeId)).toBe(liveA);
+    expect(managerA.adoptLink(peer.nodeId, parkA, 'ws-secure', peer.nodeId)).toBe(parkA);
     store.markCertRevoked(peer.nodeId, 9);
     liveA.close('drop-live');
     await liveB.closed;
     await waitUntil(() => managerA.getLive(peer.nodeId) == null, 2_000);
     expect(managerA.transportOf(peer.nodeId)).toBeNull();
     expect((await parkB.closed).reason).toMatch(/revoked|not-trusted|not admitted/);
-  });
-
-  test('parked inbound RSTs OPEN, drains ctl, and keeps the original fence deadline', async () => {
-    const { db, close } = createMigratedAuthDb();
-    fixtures.push({ close });
-    const store = new UserStore(db);
-    seedUser(store);
-    const self = seedNodeIdentity(store, 'user-1');
-    const peer = seedNodeIdentity(store, 'user-1');
-    const scheduler = new ImmediateScheduler();
-    const managerA = new PeerManager({
-      identity: self,
-      userStore: store,
-      uplink: failingUplink(self, store),
-      peerPort: 0,
-      startServer: false,
-      scheduler,
-    });
-    fixtures.push({ close, stop: () => managerA.stop() });
-    const [liveA, liveB] = createInMemoryLinkPair();
-    fixtures.push({ close: () => liveB.close('test') });
-    expect(managerA.adoptLink(peer.nodeId, liveA, 'relay', self.nodeId)).toBe(liveA);
-
-    const [parkA, parkB] = createInMemoryLinkPair();
-    expect(managerA.adoptLink(peer.nodeId, parkA, 'ws-secure', peer.nodeId)).toBe(liveA);
-
-    const rstReasons: string[] = [];
-    for (let i = 0; i < 32; i++) {
-      const stream = await parkB.openStream(HTTP_OPEN);
-      rstReasons.push((await stream.closed).reason);
-    }
-    expect(rstReasons.every((reason) => reason === 'rst')).toBe(true);
-
-    for (let i = 0; i < 80; i++) {
-      parkB.ctl.send(new TextEncoder().encode(JSON.stringify({ t: 'ping', n: i })));
-    }
-    const parkedStillOpen = await Promise.race([
-      parkA.closed.then(() => 'closed' as const),
-      new Promise<'open'>((resolve) => setTimeout(() => resolve('open'), 30)),
-    ]);
-    expect(parkedStillOpen).toBe('open');
-
-    scheduler.nowMs += PEER_RETIRE_MAX_MS / 2;
-    const [park2A, park2B] = createInMemoryLinkPair();
-    const replacementClosed = park2B.closed;
-    expect(managerA.adoptLink(peer.nodeId, park2A, 'ws-secure', peer.nodeId)).toBe(liveA);
-    scheduler.nowMs += PEER_RETIRE_MAX_MS / 2 + 1;
-    scheduler.tickIntervals();
-    expect((await replacementClosed).reason).toBe('park-timeout');
   });
 
   test('openStream on the session getLink returned still works after a later upgrade swap', async () => {
@@ -1013,7 +917,8 @@ describe('PeerManager upgrade review fixes', () => {
     fixtures.push({ close: () => wsB.close('test') });
     echoQuiesceCaps(wsB);
     expect(managerA.adoptLink(peer.nodeId, wsA, 'ws-secure', self.nodeId)).toBe(wsA);
-    expect(managerA.transportOf(peer.nodeId)).toBe('ws-secure');
+    quiesceFromRemote(relayB);
+    await waitUntil(() => managerA.transportOf(peer.nodeId) === 'ws-secure', 2_000);
     const outbound = await held.openStream(HTTP_OPEN);
     const inbound = await incomingP;
     await outbound.write(new TextEncoder().encode('held-link'));
@@ -1074,10 +979,11 @@ describe('PeerManager upgrade review fixes', () => {
       retiredDone = true;
     });
 
+    measureLive(managerA, peer.nodeId);
     const [dcA, dcB] = createInMemoryLinkPair();
     echoQuiesceCaps(dcB);
     expect(managerA.adoptLink(peer.nodeId, dcA, 'dc', self.nodeId)).toBe(dcA);
-    expect(managerA.transportOf(peer.nodeId)).toBe('dc');
+    expect(managerA.transportOf(peer.nodeId)).toBe('relay');
     await proveDcByMuxPing(dcB);
 
     scheduler.advance(5_000);
@@ -1087,11 +993,10 @@ describe('PeerManager upgrade review fixes', () => {
 
     inflight.reset('done');
     await inflight.closed;
-    scheduler.advance(PEER_RETIRE_QUIET_MS);
+    scheduler.advance(PEER_RETIRE_MAX_MS);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(retiredDone).toBe(false);
-    scheduler.advance(PEER_RETIRE_MAX_MS - 5_000 - PEER_RETIRE_QUIET_MS);
-    expect((await retired).reason).toBe('replaced');
+    expect(managerA.transportOf(peer.nodeId)).toBe('relay');
   });
 
   test('idle-close of a DC does not close a retiring relay session that still has a stream', async () => {
@@ -1115,6 +1020,7 @@ describe('PeerManager upgrade review fixes', () => {
     fixtures.push({ close, stop: () => manager.stop() });
     const [relayA, relayB] = createInMemoryLinkPair();
     echoQuiesceCaps(relayB);
+    answerPings(relayB);
     expect(manager.adoptLink(peer.nodeId, relayA, 'relay', self.nodeId)).toBe(relayA);
     await waitUntil(() => manager.quiesceCapableOf(peer.nodeId));
     const stream = await relayA.openStream(HTTP_OPEN);
@@ -1122,15 +1028,27 @@ describe('PeerManager upgrade review fixes', () => {
 
     const [dcA, dcB] = createInMemoryLinkPair();
     echoQuiesceCaps(dcB);
+    answerPings(dcB);
+    const dcClosed = dcA.closed.then((info) => info.reason);
     expect(manager.adoptLink(peer.nodeId, dcA, 'dc', self.nodeId)).toBe(dcA);
-    expect(manager.transportOf(peer.nodeId)).toBe('dc');
+    // relay 已有临时样本：没样本的 DC 不抢占，等它首个 pong 后同档按 rank 接管 live（A16）；
+    // relay 上的 HTTP 流不可续传，留在 relay 上（A15）。
+    await waitUntil(() => manager.transportOf(peer.nodeId) === 'dc');
 
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+    await flush();
     scheduler.nowMs += PEER_IDLE_MS;
     scheduler.tickIntervals();
-    expect(manager.transportOf(peer.nodeId)).toBe('dc');
+    await flush();
     scheduler.nowMs += PEER_DC_IDLE_MS - PEER_IDLE_MS;
     scheduler.tickIntervals();
-    await waitUntil(() => manager.transportOf(peer.nodeId) === 'relay');
+    await flush();
+    expect(manager.transportOf(peer.nodeId)).toBe('dc');
+    const dcRaced = await Promise.race([
+      dcClosed.then(() => 'closed' as const),
+      new Promise<'open'>((resolve) => setTimeout(() => resolve('open'), 30)),
+    ]);
+    expect(dcRaced).toBe('open');
     const raced = await Promise.race([
       relayClosed.then(() => 'closed' as const),
       new Promise<'open'>((resolve) => setTimeout(() => resolve('open'), 30)),
@@ -1169,7 +1087,8 @@ describe('PeerManager upgrade review fixes', () => {
     const [dcA, dcB] = createInMemoryLinkPair();
     echoQuiesceCaps(dcB);
     expect(manager.adoptLink(peer.nodeId, dcA, 'dc', self.nodeId)).toBe(dcA);
-    expect(manager.transportOf(peer.nodeId)).toBe('dc');
+    quiesceFromRemote(relayB);
+    await waitUntil(() => manager.transportOf(peer.nodeId) === 'dc', 2_000);
     expect(await manager.getLink(peer.nodeId)).toBe(dcA);
 
     const dcIncoming = new Promise<import('@vibeterm/shared/link').LinkStream>((resolve) =>

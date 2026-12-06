@@ -629,7 +629,8 @@ describe('direct path integration', () => {
       8_000
     );
 
-    // getLink 可能先经中继 uplink settle 成 relay；信令仍走 MeshRtcSignalRouter，等 DC 升上去再开流
+    // getLink 可能先经中继 uplink settle 成 relay；信令仍走 MeshRtcSignalRouter。
+    // relay 还没测出评分时，晚到的 DC 按初选规则接管 live（A16）。
     await Promise.all([meshA.peers.getLink(meshB.nodeId), meshB.peers.getLink(meshA.nodeId)]);
     await waitUntil(() => meshA.peers.transportOf(meshB.nodeId) === 'dc', 8_000);
     await waitUntil(() => meshB.peers.transportOf(meshA.nodeId) === 'dc', 8_000);

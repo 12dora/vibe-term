@@ -2,23 +2,15 @@ import { RTT_EVENT_MIN_INTERVAL_MS, rttChangedMaterially } from './address-class
 import { missedPongExceeded } from './peer-manager-state';
 import type { LivePeer } from './peer-reconnect-wake';
 
-export type PeerPingStep = 'skip' | 'ping' | 'drop-live' | 'drop-retire';
+export type PeerPingStep = 'skip' | 'ping' | 'drop';
 
 /**
- * live 继续心跳。退役中的 DC 也要心跳：路径死了就关掉，不要挂到 30 分钟泄漏上限。
- * 候选由 hold 自己的测量超时关掉。
+ * live / standby 每条都心跳；退役中的 DC 也心跳，路径死了就关掉，不挂到 30 分钟泄漏上限。
+ * 判死沿用自适应 missed-pong 窗口（≥15 s，按入站帧计）。
  */
-export function peerPingStep(
-  live: LivePeer,
-  current: LivePeer | undefined,
-  retiring: ReadonlySet<LivePeer> | undefined,
-  rttMs: number
-): PeerPingStep {
-  const ownsLive = current === live;
-  const ownsRetire = live.transport === 'dc' && live.retiring && retiring?.has(live) === true;
-  if (!ownsLive && !ownsRetire) return 'skip';
-  if (notePeerPingTick(live, rttMs) !== 'drop') return 'ping';
-  return ownsLive ? 'drop-live' : 'drop-retire';
+export function peerPingStep(path: LivePeer, owned: boolean, rttMs: number): PeerPingStep {
+  if (!owned) return 'skip';
+  return notePeerPingTick(path, rttMs) === 'drop' ? 'drop' : 'ping';
 }
 
 /** 一次 ping 周期：有新 inbound 则清零 missed；否则累加，达自适应窗口则判死。 */
@@ -32,16 +24,16 @@ export function notePeerPingTick(live: LivePeer, rttMs: number): 'drop' | 'ping'
   return 'ping';
 }
 
+/** 挂上即发第一个 ping；之后每个槽先结算上一个 ping 是否答了（PathRtt），再发下一个。 */
 export function armPeerPing(input: {
   live: LivePeer;
   intervalMs: number;
   schedule: (fn: () => void, ms: number) => { clear(): void };
-  current: () => LivePeer | undefined;
-  retiring: () => ReadonlySet<LivePeer> | undefined;
+  owned: () => boolean;
   rttMs: () => number;
   sendCtl: (msg: { t: 'ping'; sentAt: number }) => void;
-  onDropLive: () => void;
-  onDropRetire: () => void;
+  onDrop: () => void;
+  onMissedSlot: () => void;
 }): void {
   const { live } = input;
   live.pingTimer?.clear();
@@ -49,18 +41,16 @@ export function armPeerPing(input: {
   live.lastInboundFrameAt = live.session.lastFrameAt ?? live.lastInboundFrameAt;
   const sendPing = () => {
     live.pingSentAt = performance.now();
-    input.sendCtl({ t: 'ping', sentAt: live.pingSentAt ?? performance.now() });
+    const missed = live.rtt.beginSlot(live.pingSentAt);
+    input.sendCtl({ t: 'ping', sentAt: live.pingSentAt });
+    if (missed) input.onMissedSlot();
   };
   live.pingTimer = input.schedule(() => {
-    const action = peerPingStep(live, input.current(), input.retiring(), input.rttMs());
-    if (action === 'drop-live') input.onDropLive();
-    else if (action === 'drop-retire') input.onDropRetire();
+    const action = peerPingStep(live, input.owned(), input.rttMs());
+    if (action === 'drop') input.onDrop();
     else if (action === 'ping') sendPing();
   }, input.intervalMs);
-}
-
-export function clearOutstandingPing(live: LivePeer): void {
-  live.pingSentAt = null;
+  sendPing();
 }
 
 export function shouldEmitPeerRtt(live: LivePeer, now: number): boolean {

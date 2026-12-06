@@ -1,12 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import type { UserStore } from '../auth/user-store';
-import { PeerPathRttMemory } from './peer-path-rtt';
-import {
-  PORT_PROBE_CADENCE_MS,
-  attachPortReachToMesh,
-  probePeerEndpoints,
-  resetPortReachForTest,
-} from './port-reach';
+import { PORT_PROBE_CADENCE_MS, probePeerEndpoints, resetPortReachForTest } from './port-reach';
 import { type TcpConnectFn, type TcpProbeSocket, probeTcpConnect } from './port-reach-probe';
 
 const PEER = 'cc'.repeat(16);
@@ -51,12 +44,10 @@ describe('TCP path RTT sampling', () => {
 
   test('launches three independent connects before completion and records every success', async () => {
     const fake = fakeConnect();
-    const memory = new PeerPathRttMemory();
     resetPortReachForTest({
-      trust: async () => true,
       probeFn: (host, port, deadlineMs) => probeTcpConnect(host, port, deadlineMs, fake.connect),
     });
-    const result = probePeerEndpoints(PEER, [ENDPOINT], { pathRttMemory: memory });
+    const result = probePeerEndpoints(PEER, [ENDPOINT]);
     expect(fake.pending).toHaveLength(3);
     expect(new Set(fake.pending.map((row) => row.socket)).size).toBe(3);
     for (const row of fake.pending) {
@@ -64,73 +55,38 @@ describe('TCP path RTT sampling', () => {
       row.succeed();
     }
     expect((await result).lastVerdict).toBe('ok');
-    expect(memory.samplesOf(PEER)).toHaveLength(3);
-    for (const sample of memory.samplesOf(PEER)) {
-      expect(sample.kind).toBe('tcp-connect');
-      expect(sample.rttMs).toBeGreaterThanOrEqual(0);
-    }
     expect(fake.pending.every((row) => row.destroyed)).toBe(true);
   });
 
   test('any success opens the endpoint; failed connects do not contribute RTT samples', async () => {
     const fake = fakeConnect();
-    const memory = new PeerPathRttMemory();
     resetPortReachForTest({
-      trust: async () => true,
       probeFn: (host, port, deadlineMs) => probeTcpConnect(host, port, deadlineMs, fake.connect),
     });
-    const result = probePeerEndpoints(PEER, [ENDPOINT], { pathRttMemory: memory });
+    const result = probePeerEndpoints(PEER, [ENDPOINT]);
     fake.pending[0].refuse();
     fake.pending[1].succeed();
     fake.pending[2].refuse();
     expect((await result).status).toBe('open');
-    expect(memory.samplesOf(PEER)).toHaveLength(1);
   });
 
   test('three failures count as one cadence failure and repeat only after five minutes', async () => {
     let now = 1_000;
     let calls = 0;
-    const memory = new PeerPathRttMemory();
     resetPortReachForTest({
-      trust: async () => true,
       now: () => now,
       probeFn: async () => {
         calls += 1;
         return { verdict: 'refused', connectMs: null };
       },
     });
-    const opts = { pathRttMemory: memory };
-    expect((await probePeerEndpoints(PEER, [ENDPOINT], opts)).consecutiveFails).toBe(1);
+    expect((await probePeerEndpoints(PEER, [ENDPOINT])).consecutiveFails).toBe(1);
     now += PORT_PROBE_CADENCE_MS - 1;
-    await probePeerEndpoints(PEER, [ENDPOINT], opts);
+    await probePeerEndpoints(PEER, [ENDPOINT]);
     expect(calls).toBe(3);
     now += 1;
-    expect((await probePeerEndpoints(PEER, [ENDPOINT], opts)).status).toBe('blocked');
+    expect((await probePeerEndpoints(PEER, [ENDPOINT])).status).toBe('blocked');
     expect(calls).toBe(6);
-    expect(memory.samplesOf(PEER)).toHaveLength(0);
-  });
-
-  test('mesh timer samples into the memory it was given; omitting it keeps probing', async () => {
-    let now = 1_000;
-    const memory = new PeerPathRttMemory();
-    const userStore = {
-      listPeers: () => [{ nodeId: PEER, endpointsJson: JSON.stringify([ENDPOINT]) }],
-    } as UserStore;
-    resetPortReachForTest({
-      trust: async () => true,
-      now: () => now,
-      probeFn: async () => ({ verdict: 'ok', connectMs: 90 }),
-    });
-    const selfNodeId = 'aa'.repeat(16);
-    const firstStop = attachPortReachToMesh({ selfNodeId, userStore, pathRttMemory: memory });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    firstStop();
-    expect(memory.samplesOf(PEER)).toHaveLength(3);
-    now += PORT_PROBE_CADENCE_MS;
-    const secondStop = attachPortReachToMesh({ selfNodeId, userStore });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    secondStop();
-    expect(memory.samplesOf(PEER)).toHaveLength(3);
   });
 });
 

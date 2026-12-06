@@ -3,7 +3,8 @@ import { classifyPeerReach } from './address-class';
 import { encodeJsonBytes } from './ctl';
 import { directFailureView } from './peer-direct-attempt';
 import { type PeerManagerState, isPeerTrusted } from './peer-manager-state';
-import type { PeerLinkDetail } from './peer-manager-types';
+import type { PeerLinkDetail, PeerPathView } from './peer-manager-types';
+import { openPathsOf } from './peer-paths';
 import type { LivePeer } from './peer-reconnect-wake';
 import { quiet } from './peer-ws-race';
 import type { RelayPresenceIndex } from './relay-presence-types';
@@ -79,14 +80,29 @@ export function peerLinkDetailFromState(
   uplinkHost: string | null,
   dcBreaker: RtcDialBreakerSnapshot
 ): PeerLinkDetail {
-  return peerLinkDetailOf({
-    live: state.live.get(nodeId),
-    uplinkHost,
-    lastDirectAttempt: state.lastDirectAttempt.get(nodeId),
-    dcBreaker,
-    relayPresence: state.relayPresence,
-    nodeId,
-  });
+  return {
+    ...peerLinkDetailOf({
+      live: state.live.get(nodeId),
+      uplinkHost,
+      lastDirectAttempt: state.lastDirectAttempt.get(nodeId),
+      dcBreaker,
+      relayPresence: state.relayPresence,
+      nodeId,
+    }),
+    paths: peerPathViews(state, nodeId),
+  };
+}
+
+/** 对端全部打开的路径：live 在前，其余按评分升序（未测量排后）。 */
+export function peerPathViews(state: PeerManagerState, nodeId: string): PeerPathView[] {
+  const live = state.live.get(nodeId);
+  return openPathsOf(state, nodeId)
+    .map((row) => ({ transport: row.transport, rttMs: row.rttMs, live: row === live }))
+    .sort((a, b) => {
+      if (a.live !== b.live) return a.live ? -1 : 1;
+      if (a.rttMs != null && b.rttMs != null) return a.rttMs - b.rttMs;
+      return (a.rttMs == null ? 1 : 0) - (b.rttMs == null ? 1 : 0);
+    });
 }
 
 export function peerLinkDetailOf(input: {

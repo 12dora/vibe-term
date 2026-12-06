@@ -1,5 +1,5 @@
-import type { LinkSession } from '@vibeterm/shared/link';
 import { warnLine } from './mesh-log';
+import { MULTI_PATH_CAP } from './path-policy';
 import {
   DC_STABLE_HOLD_CAP,
   notePeerDcStableHold,
@@ -11,156 +11,55 @@ import {
   PEER_RETIRE_QUIET_MS,
   PEER_RETIRE_STREAM_LEAK_MS,
   type PeerManagerState,
-  isPeerTrusted,
 } from './peer-manager-state';
-import type { ParkedInbound } from './peer-manager-types';
+import { detachOpenPath, hasOpenDcPath, peerMultiPathCapable } from './peer-paths';
 import { type LivePeer, isDrainRetireReason } from './peer-reconnect-wake';
 import { quiet } from './peer-ws-race';
-import { claimSession, readInstallMeta, setSessionRole } from './session-binding';
-import type { PeerTransportKind } from './types';
+import { setSessionRole } from './session-binding';
 
 export type PeerLinkDrainDeps = {
-  clearIdle: (live: LivePeer) => void;
   sendPeerCtl: (live: LivePeer, msg: Record<string, unknown>) => void;
-  maybeUpgrade: (nodeId: string, opts: { cooldown: boolean; userPath?: boolean }) => void;
-  armDcUpgradeRetry: (nodeId: string) => void;
-  onPeerReconnected: (nodeId: string) => void;
-  hasCoalescedUpgrade: (nodeId: string) => boolean;
   /** link.hello 里本端要报的额外能力位（reroll：对端认 DC 重掷 offer）。 */
   extraHelloCaps: () => string[];
   /** 对端 link.hello 的能力位。 */
   noteHelloCaps: (live: LivePeer, caps: readonly unknown[]) => void;
   /** 入站 `link.reroll-request`：offerer 校验后起重掷拨号。 */
   onRerollRequest: (live: LivePeer, msg: Record<string, unknown>) => void;
-  track: (
-    session: LinkSession,
-    peerNodeId: string,
-    transport: PeerTransportKind,
-    initiatedBy: string,
-    gen: number,
-    quiesceCapable?: boolean,
-    remoteAddress?: string | null,
-    dcAttemptId?: string | null,
-    rtcEpoch?: number
-  ) => LinkSession | null;
+  /** 路径退出 live / standby 后重新选路；`lost` 是刚摘下的 live。 */
+  evaluate: (nodeId: string, lost?: LivePeer) => void;
+  /** standby 退出：等待者与链路信息（是否还有打开的 DC）同步。`hadOpenDc` 是退出前的值。 */
+  pathsChanged: (nodeId: string, hadOpenDc: boolean) => void;
 };
 
 /**
- * 非当前链路的生命周期：退役中（retiring，排空在途流后关闭）与暂存（parked，等当前链路让位），
- * 连同为二者服务的 quiesce 能力协商（link.hello / link.quiesce.probe）。
+ * 退役路径的生命周期（retiring：排空在途流后关闭）与 quiesce 握手。
+ * 任一端退役一条路径都会发 link.quiesce；收到的一端同样把这条路径标为退役并改选，再排空。
  */
 export class PeerLinkDrain {
   private readonly state: PeerManagerState;
   private readonly deps: PeerLinkDrainDeps;
-  private readonly parkedSessions = new WeakSet<LinkSession>();
 
   constructor(state: PeerManagerState, deps: PeerLinkDrainDeps) {
     this.state = state;
     this.deps = deps;
   }
 
-  parkInbound(
-    peerNodeId: string,
-    session: LinkSession,
-    transport: PeerTransportKind,
-    initiatedBy: string,
-    gen: number,
-    remoteAddress: string | null
-  ): void {
-    const { parked, scheduler } = this.state;
-    const existing = parked.get(peerNodeId);
-    const parkedAt = existing?.at ?? scheduler.now();
-    if (existing) {
-      parked.delete(peerNodeId);
-      existing.timer?.clear();
-      this.parkedSessions.delete(existing.session);
-      quiet(() => existing.session.close('replaced-park'));
-    }
-    this.armParkedDrain(peerNodeId, session);
-    this.parkedSessions.add(session);
-    const meta = readInstallMeta(session);
-    const row: ParkedInbound = {
-      session,
-      transport,
-      initiatedBy,
-      generation: gen,
-      at: parkedAt,
-      timer: null,
-      remoteAddress,
-      dcAttemptId: meta.dcAttemptId ?? null,
-      rtcEpoch: meta.rtcEpoch,
-      quiesceCapable: meta.quiesceCapable === true,
-    };
-    row.timer = scheduler.interval(
-      () => {
-        if (parked.get(peerNodeId) !== row) return;
-        if (scheduler.now() - row.at >= PEER_RETIRE_MAX_MS) {
-          this.dropParked(peerNodeId, 'park-timeout');
-        }
-      },
-      Math.max(1, PEER_RETIRE_MAX_MS - (scheduler.now() - parkedAt))
-    );
-    void session.closed.then(() => {
-      const cur = parked.get(peerNodeId);
-      if (cur?.session === session) {
-        cur.timer?.clear();
-        this.parkedSessions.delete(session);
-        parked.delete(peerNodeId);
-      }
-    });
-    parked.set(peerNodeId, row);
-  }
-
-  private armParkedDrain(peerId: string, session: LinkSession): void {
-    claimSession(session, { role: 'parked', peerId, owner: null });
-  }
-
-  dropParked(nodeId: string, reason: string): void {
-    const parked = this.state.parked.get(nodeId);
-    if (!parked) return;
-    this.state.parked.delete(nodeId);
-    parked.timer?.clear();
-    this.parkedSessions.delete(parked.session);
-    quiet(() => parked.session.close(reason));
-  }
-
-  activateParked(nodeId: string): void {
-    const parked = this.state.parked.get(nodeId);
-    if (!parked) return;
-    if (!isPeerTrusted(this.state, nodeId)) {
-      this.dropParked(nodeId, 'not-trusted');
-      return;
-    }
-    this.state.parked.delete(nodeId);
-    parked.timer?.clear();
-    this.parkedSessions.delete(parked.session);
-    this.deps.track(
-      parked.session,
-      nodeId,
-      parked.transport,
-      parked.initiatedBy,
-      parked.generation,
-      parked.quiesceCapable === true,
-      parked.remoteAddress,
-      parked.dcAttemptId ?? null,
-      parked.rtcEpoch
-    );
-  }
-
   retirePeer(prev: LivePeer, reason: string): void {
-    if (this.state.live.get(prev.peerNodeId) === prev) {
-      this.state.live.delete(prev.peerNodeId);
-    }
-    this.deps.clearIdle(prev);
+    const hadOpenDc = hasOpenDcPath(this.state, prev.peerNodeId);
+    const role = detachOpenPath(this.state, prev);
     if (prev.transport !== 'dc') {
       prev.pingTimer?.clear();
       prev.pingTimer = null;
     }
+    // 排空中的 DC 不再需要 trickle ICE；留着监听会吞掉对端新 DC 的 offer / 候选。
+    prev.unsubRtc?.();
+    prev.unsubRtc = null;
     if (prev.finishRetired) {
       this.finishRetire(prev, reason);
       return;
     }
     prev.retiring = true;
+    prev.role = 'retiring';
     setSessionRole(prev.session, 'retiring');
     prev.retireReason = reason;
     prev.retiredAt = this.state.scheduler.now();
@@ -174,6 +73,8 @@ export class PeerLinkDrain {
     this.restartQuiesce(prev);
     this.armRetireTimer(prev, reason);
     this.maybeFinishRetire(prev, reason);
+    if (role === 'live') this.deps.evaluate(prev.peerNodeId, prev);
+    else if (role === 'standby') this.deps.pathsChanged(prev.peerNodeId, hadOpenDc);
   }
 
   private nextRetireDelayMs(live: LivePeer): number {
@@ -226,7 +127,7 @@ export class PeerLinkDrain {
       return;
     }
     const quietFor = live.zeroStreamsSince > 0 ? now - live.zeroStreamsSince : 0;
-    if (shouldFinishReplacedRetire(live, elapsed, quietFor, this.state)) {
+    if (shouldFinishReplacedRetire(live, elapsed, quietFor)) {
       this.finishRetire(live, reason);
     }
   }
@@ -249,7 +150,6 @@ export class PeerLinkDrain {
       set.delete(live);
       if (set.size === 0) this.state.retiring.delete(live.peerNodeId);
     }
-    this.deps.clearIdle(live);
     live.pingTimer?.clear();
     live.pingTimer = null;
     // 仍有内层流时不要用 replaced 关 relay：hub pump 会 abortBoth。
@@ -274,9 +174,11 @@ export class PeerLinkDrain {
   }
 
   sendLinkHello(live: LivePeer): void {
+    if (live.helloSent) return;
+    live.helloSent = true;
     this.deps.sendPeerCtl(live, {
       t: 'link.hello',
-      caps: ['quiesce', DC_STABLE_HOLD_CAP, ...this.deps.extraHelloCaps()],
+      caps: ['quiesce', DC_STABLE_HOLD_CAP, MULTI_PATH_CAP, ...this.deps.extraHelloCaps()],
     });
   }
 
@@ -284,13 +186,14 @@ export class PeerLinkDrain {
   handleLinkCtl(live: LivePeer, t: string, msg: Record<string, unknown>): void {
     if (t === 'link.hello') {
       const caps = Array.isArray(msg.caps) ? msg.caps : [];
+      const wasMultiPath = peerMultiPathCapable(this.state, live.peerNodeId);
       this.deps.noteHelloCaps(live, caps);
       if (caps.includes(DC_STABLE_HOLD_CAP)) notePeerDcStableHold(live.peerNodeId);
+      if (caps.includes(MULTI_PATH_CAP)) live.multiPathCapable = true;
       if (caps.includes('quiesce')) this.markQuiesceCapable(live);
-      if (!live.helloReplied) {
-        live.helloReplied = true;
-        this.sendLinkHello(live);
-      }
+      this.sendLinkHello(live);
+      // 对端刚报 multi-path：未测量 live 的初选（A16）此前被跳过，现在就重选，不等下一个 pong。
+      if (!wasMultiPath && caps.includes(MULTI_PATH_CAP)) this.deps.evaluate(live.peerNodeId);
       return;
     }
     if (t === 'link.reroll-request') {
@@ -312,6 +215,7 @@ export class PeerLinkDrain {
     }
     if (t !== 'link.quiesce' && t !== 'link.quiesce.ack') return;
     if (t === 'link.quiesce') {
+      if (!live.retiring && !live.finishRetired) this.retirePeer(live, 'replaced');
       live.gotPeerQuiesce = true;
       this.deps.sendPeerCtl(live, { t: 'link.quiesce.ack' });
     } else live.gotQuiesceAck = true;
@@ -319,22 +223,7 @@ export class PeerLinkDrain {
     if (live.retiring) this.maybeFinishRetire(live);
   }
 
-  probeQuiesce(live: LivePeer): void {
-    if (live.probeSent || live.quiesceCapable) return;
-    live.probeSent = true;
-    this.deps.sendPeerCtl(live, { t: 'link.quiesce.probe' });
-  }
-
   markQuiesceCapable(live: LivePeer): void {
-    const already = live.quiesceCapable;
     live.quiesceCapable = true;
-    if (already || live.retiring) return;
-    this.activateParked(live.peerNodeId);
-    if (this.deps.hasCoalescedUpgrade(live.peerNodeId)) {
-      this.deps.maybeUpgrade(live.peerNodeId, { cooldown: true });
-    }
-    if (this.state.lostDirect.has(live.peerNodeId)) {
-      this.deps.armDcUpgradeRetry(live.peerNodeId);
-    }
   }
 }

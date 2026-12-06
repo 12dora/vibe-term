@@ -11,7 +11,7 @@ const PERMANENT_DC_FAILURE_CODES: ReadonlySet<DirectFailureCode> = new Set([
   'rtc_unavailable',
 ]);
 
-/** 永久失败码抑制后台升级的时长；到期允许一次探测，新的永久失败再武装。 */
+/** 永久失败码抑制后台补 DC 路径的时长；到期允许一次探测，新的永久失败再武装。 */
 export const PERMANENT_FAILURE_HOLD_MS = 60 * 60 * 1000;
 
 type PermanentHold = {
@@ -78,11 +78,6 @@ export function isBackgroundDcUpgradeBlocked(
   if (!hold || hold.established) return false;
   if (now - hold.since < PERMANENT_FAILURE_HOLD_MS) return true;
   return hold.probeReleased;
-}
-
-/** ws-secure 升级时 DC 腿仍受熔断和永久失败抑制，避免把到期后的那一次探测烧掉。 */
-export function backgroundUpgradeSkipsDc(breakerBlocked: boolean, holdBlocked: boolean): boolean {
-  return breakerBlocked || holdBlocked;
 }
 
 /** 真正排队拨号时消耗「到期后的一次探测」；新的永久失败会重新武装。 */

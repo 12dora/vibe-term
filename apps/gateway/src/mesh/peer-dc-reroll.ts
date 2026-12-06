@@ -4,23 +4,17 @@ import {
   DC_REROLL_CAP,
   DC_REROLL_MAX_PER_HOUR,
   DC_REROLL_MIN_INTERVAL_MS,
-  DC_REROLL_REHOME_GAIN,
-  DC_REROLL_RESULT_DEADLINE_MS,
-  DC_REROLL_RESULT_SAMPLES,
+  DC_REROLL_REQUEST_WINDOW_MS,
   DC_REROLL_WINDOW_MS,
   type DirectRerollTransport,
   decideDcReroll,
 } from './dc-reroll-policy';
 import type { RtcSignalMessage } from './mesh-deps';
 import { logLine } from './mesh-log';
-import {
-  type RerollOfferIgnoreReason,
-  consumeIgnoredRerollOffer,
-  dropInboxMessage,
-} from './peer-dc-reroll-offer';
+import { consumeIgnoredRerollOffer, dropInboxMessage } from './peer-dc-reroll-offer';
 import { winningDialInitiator } from './peer-direct-attempt';
 import { type PeerManagerState, RTC_PEER_INBOX_MAX_MESSAGES } from './peer-manager-state';
-import { retireOptimisationSwitch } from './peer-optimisation-retire';
+import { maxOpenDcEpoch, openPathsOf, peerMultiPathCapable } from './peer-paths';
 import { PEER_LINK_REROLL_REQUEST, parseLinkRerollRequest } from './peer-protocol';
 import type { LivePeer } from './peer-reconnect-wake';
 import { RTC_SIGNAL_INBOX_TTL_MS, type RtcSignalInboxEntry } from './peer-rtc-wake';
@@ -34,12 +28,6 @@ export type DcRerollRecord = {
   count: number;
   windowStartedAt: number;
   lastAt: number | null;
-  /** 触发时旧链路的稳态 RTT；结算 reroll_result 用。 */
-  oldMs: number | null;
-  /** 触发时的旧 session：新 session 换上来才说明重掷成功。 */
-  prevSession: LinkSession | null;
-  /** 触发时的 transport；结算必须对上，避免把无关的 dc/ws 当成这一轮成果。 */
-  transport: DirectRerollTransport | null;
   /** 本端刚发出 reroll-request，对端随后的 offer 不再二次记预算。 */
   pendingPeerRequest?: boolean;
 };
@@ -51,16 +39,14 @@ export type DcRerollDeps = {
   hasDcInflight: (nodeId: string) => boolean;
   hasWsRerollInflight?: (nodeId: string) => boolean;
   dcCapable?: (nodeId: string) => boolean;
-  /** 升级协调器：下一次扫描会拨这个对端（已 coalesced / scheduled）。 */
-  willAttemptUpgrade?: (nodeId: string) => boolean;
-  /** 绕过 wantsUpgrade / aboveDc 的直连拨号；`answer` 仅 DC 应答侧使用。 */
+  /** 同传输再拨一条新五元组，登记为另一条路径；`answer` 仅 DC 应答侧使用。 */
   dialReroll: (nodeId: string, opts: DirectRerollOpts) => Promise<LinkSession | null>;
-  finishRetire: (live: LivePeer, reason: string) => void;
   /** 应答侧发 `link.reroll-request`；测试可注入。缺省走 session.ctl。 */
   sendPeerCtl?: (live: LivePeer, msg: Record<string, unknown>) => void;
-  /** 应答侧 offer 忽略冷却；缺省放行。 */
-  answererAllows?: (nodeId: string) => boolean;
-  isDegraded?: (nodeId: string) => boolean;
+  /** 应答侧 offer 是否放行（限速、disabled；回应本端请求可绕过限速）；缺省放行。 */
+  answererAllows?: (nodeId: string, opts?: { respondsToOurRequest?: boolean }) => boolean;
+  /** 接了对端的重掷 offer：记应答限速与 disabled 入站槽。 */
+  noteAnswerAccepted?: (nodeId: string) => void;
   sendRtcSignal?: (peerNodeId: string, msg: RtcSignalMessage) => void;
 };
 
@@ -89,8 +75,9 @@ function round(ms: number): number {
 }
 
 /**
- * 直连重掷的触发、应答与结算。挂在 PeerManager 上，被三处调用：
- * live 链路每个 pong（采样 + 判定）、`link.hello` 的能力位、收到对端 rtc 信令。
+ * 直连重掷的触发与应答。挂在 PeerManager 上，被三处调用：
+ * live 路径评分更新（与同传输最佳评分比较）、`link.hello` 的能力位、收到对端 rtc 信令。
+ * 重掷出来的 session 只是同传输的另一条路径，留哪条由 lifecycle owner 去重决定。
  */
 export class DcRerollCoordinator {
   private readonly state: PeerManagerState;
@@ -112,39 +99,35 @@ export class DcRerollCoordinator {
     if (caps.includes(DC_REROLL_CAP)) live.rerollCapable = true;
   }
 
-  /** 每个 pong：写路径 RTT 记忆 → 结算上一次重掷 → 判定是否再掷。 */
-  onRttSample(live: LivePeer, sampleMs: number): void {
-    live.rttSamples += 1;
-    live.rttMinMs = Math.min(live.rttMinMs ?? Number.POSITIVE_INFINITY, Math.max(0, sampleMs));
-    if (live.transport === 'dc' || live.transport === 'ws-secure') {
-      this.state.pathRtt.record(live.peerNodeId, { kind: live.transport, rttMs: sampleMs });
-    }
-    this.settleResult(live);
-    if (this.deps.isDegraded?.(live.peerNodeId)) return;
-    if (!dcRerollEnabled() || this.busy(live.peerNodeId)) return;
+  /** live 路径评分更新：与同传输近 30 min 最佳评分比较，慢了就重掷或请对端重掷。 */
+  onPathScore(path: LivePeer): void {
+    const nodeId = path.peerNodeId;
+    if (this.state.live.get(nodeId) !== path) return;
+    if (!dcRerollEnabled() || this.busy(nodeId)) return;
+    // 重掷出的新 session 靠 D5 去重收敛；旧对端（无 multi-path）不会去重，按旧单会话语义踢链。
+    if (!peerMultiPathCapable(this.state, nodeId)) return;
     const now = this.state.scheduler.now();
-    const rec = this.recordOf(live.peerNodeId, now);
+    const rec = this.recordOf(nodeId, now);
     const decision = decideDcReroll({
-      transport: live.transport,
-      rttMs: live.rttMs,
-      samples: live.rttSamples,
-      linkAgeMs: now - live.linkSinceAt,
-      bestKnownMs: this.state.pathRtt.bestMs(live.peerNodeId),
+      transport: path.transport,
+      rttMs: path.rttMs,
+      samples: path.rtt.sampleCount(now),
+      linkAgeMs: now - path.linkSinceAt,
+      bestKnownMs: this.state.bestScores.best(nodeId, path.transport, now),
       rerolls: rec,
       lastRerollAt: rec.lastAt,
-      quiesceCapable: live.quiesceCapable,
-      peerCapable: live.rerollCapable === true,
-      isOfferer: this.isInitiator(live.peerNodeId),
-      canRequest: live.rerollCapable === true,
-      breakerAllows: this.deps.breakerAllows(live.peerNodeId),
-      dcUpgradePending: this.dcUpgradePending(live),
+      quiesceCapable: path.quiesceCapable,
+      peerCapable: path.rerollCapable === true,
+      isOfferer: this.isInitiator(nodeId),
+      canRequest: path.rerollCapable === true,
+      breakerAllows: this.deps.breakerAllows(nodeId),
       now,
     });
     if (!decision.reroll) return;
-    if (this.isInitiator(live.peerNodeId)) {
-      this.start(live, rec, decision.currentMs, decision.bestMs, now);
+    if (this.isInitiator(nodeId)) {
+      this.start(path, rec, decision.currentMs, decision.bestMs, now);
     } else {
-      this.requestReroll(live, rec, decision.currentMs, decision.bestMs, now);
+      this.requestReroll(path, rec, decision.currentMs, decision.bestMs, now);
     }
   }
 
@@ -159,7 +142,8 @@ export class DcRerollCoordinator {
     const now = this.state.scheduler.now();
     const rec = this.recordOf(nodeId, now);
     if (rec.count >= DC_REROLL_MAX_PER_HOUR) return false;
-    this.start(live, rec, live.rttMs ?? 0, this.state.pathRtt.bestMs(nodeId) ?? 0, now);
+    const best = this.state.bestScores.best(nodeId, live.transport, now);
+    this.start(live, rec, live.rttMs ?? 0, best ?? 0, now);
     return true;
   }
 
@@ -206,12 +190,11 @@ export class DcRerollCoordinator {
     const pending = this.state.rerolls.get(nodeId);
     const respondsToOurRequest = pending != null && this.isAnsweringOwnRequest(pending, now);
     const ignored = consumeIgnoredRerollOffer({
-      live: this.state.live.get(nodeId),
+      dc: this.openDcView(nodeId),
       offerEpoch: offer.epoch,
       inflight: this.deps.hasDcInflight(nodeId),
       isAnswerer: !this.isInitiator(nodeId),
-      answererAllows: this.deps.answererAllows?.(nodeId) !== false,
-      respondsToOurRequest,
+      answererAllows: this.deps.answererAllows?.(nodeId, { respondsToOurRequest }) !== false,
       send: this.deps.sendRtcSignal,
       selfId: this.state.identity.nodeId,
       nodeId,
@@ -225,15 +208,11 @@ export class DcRerollCoordinator {
       return false;
     }
     this.noteRerollOfferAccepted(this.recordOf(nodeId, now), now);
+    this.deps.noteAnswerAccepted?.(nodeId);
     void this.deps
       .dialReroll(nodeId, { answer: true, transport: 'dc' })
       .then((session) => {
-        if (session) return;
-        dropInboxMessage(this.state.rtcInbox, nodeId, msg);
-        rtcLog('reroll_offer_ignored', {
-          peer: id8(nodeId),
-          reason: this.dialRerollNullReason(nodeId),
-        });
+        if (!session) dropInboxMessage(this.state.rtcInbox, nodeId, msg);
       })
       .catch(() => {
         dropInboxMessage(this.state.rtcInbox, nodeId, msg);
@@ -242,19 +221,19 @@ export class DcRerollCoordinator {
   }
 
   /**
-   * 新 epoch 的 ICE 候选可能先于 offer 到达。旧 live 监听会把它丢掉但 `delivered`
+   * 新 epoch 的 ICE 候选可能先于 offer 到达。已建 DC 的监听会把它丢掉但 `delivered`
    * 仍为 true，这里另写入 inbox，留给随后 interceptOffer 起的应答 attempt drain。
-   * live.rtcEpoch 缺省时：候选带 epoch，且 inbox 里还没有该 epoch 的 offer。
+   * 打开的 DC 路径都没带 epoch 时：候选带 epoch，且 inbox 里还没有该 epoch 的 offer。
    */
   interceptCandidate(nodeId: string, msg: RtcSignalMessage): boolean {
     if (!dcRerollEnabled() || !msg.candidate || msg.sdp) return false;
-    const live = this.state.live.get(nodeId);
-    if (!live || live.transport !== 'dc' || live.rerollCapable !== true) return false;
+    const dc = this.openDcView(nodeId);
+    if (!dc || dc.rerollCapable !== true) return false;
     if (this.deps.hasDcInflight(nodeId)) return false;
     const decoded = decodeCandidateSignal(msg.candidate);
     if (!decoded || decoded.epoch === undefined) return false;
     const inbox = this.prunedInbox(nodeId);
-    if (!this.candidateEpochEligible(live, decoded.epoch, inbox)) return false;
+    if (!this.candidateEpochEligible(dc.rtcEpoch, decoded.epoch, inbox)) return false;
     // 候选只能占 inbox 的一部分，给随后到达的 offer 留位置；否则迟到/重放候选会把 offer 挤出去。
     if (inbox.filter((entry) => !entry.message.sdp).length >= DC_REROLL_CANDIDATE_INBOX_CAP) {
       return false;
@@ -273,9 +252,6 @@ export class DcRerollCoordinator {
         count: 0,
         windowStartedAt: now,
         lastAt: null,
-        oldMs: null,
-        prevSession: null,
-        transport: null,
         pendingPeerRequest: false,
       };
       this.state.rerolls.set(nodeId, fresh);
@@ -299,9 +275,6 @@ export class DcRerollCoordinator {
     const transport: DirectRerollTransport = live.transport === 'ws-secure' ? 'ws-secure' : 'dc';
     rec.count += 1;
     rec.lastAt = now;
-    rec.oldMs = currentMs;
-    rec.prevSession = live.session;
-    rec.transport = transport;
     const nodeId = live.peerNodeId;
     rtcLog('reroll', {
       peer: id8(nodeId),
@@ -311,12 +284,7 @@ export class DcRerollCoordinator {
       best_ms: round(bestMs),
       try: `${rec.count}/${DC_REROLL_MAX_PER_HOUR}`,
     });
-    void this.deps
-      .dialReroll(nodeId, { answer: false, transport })
-      .then((session) => {
-        if (!session) this.clearPending(nodeId);
-      })
-      .catch(() => this.clearPending(nodeId));
+    void this.deps.dialReroll(nodeId, { answer: false, transport }).catch(() => undefined);
   }
 
   private requestReroll(
@@ -363,16 +331,14 @@ export class DcRerollCoordinator {
     now: number
   ): string | null {
     if (!parsed) return 'malformed';
-    if (this.state.live.get(live.peerNodeId) !== live) return 'not-live';
     if (parsed.transport !== live.transport) return 'transport';
     if (!this.isInitiator(live.peerNodeId)) return 'not-offerer';
     if (!live.quiesceCapable) return 'quiesce';
+    if (!peerMultiPathCapable(this.state, live.peerNodeId)) return 'multi-path';
     if (this.busy(live.peerNodeId)) return 'inflight';
     if (live.transport === 'dc') {
       if (live.rerollCapable !== true) return 'peer-cap';
       if (!this.deps.breakerAllows(live.peerNodeId)) return 'breaker';
-    } else if (this.dcUpgradePending(live)) {
-      return 'dc-upgrade';
     }
     const rec = this.recordOf(live.peerNodeId, now);
     if (rec.count >= DC_REROLL_MAX_PER_HOUR) return 'budget';
@@ -384,14 +350,8 @@ export class DcRerollCoordinator {
     return (
       rec.pendingPeerRequest === true &&
       rec.lastAt != null &&
-      now - rec.lastAt < DC_REROLL_RESULT_DEADLINE_MS
+      now - rec.lastAt < DC_REROLL_REQUEST_WINDOW_MS
     );
-  }
-
-  private dialRerollNullReason(nodeId: string): RerollOfferIgnoreReason {
-    if (this.deps.answererAllows?.(nodeId) === false) return 'cooldown';
-    if (this.deps.dcCapable?.(nodeId) === false) return 'not-capable';
-    return 'role';
   }
 
   private noteRerollOfferAccepted(rec: DcRerollRecord, now: number): void {
@@ -402,67 +362,6 @@ export class DcRerollCoordinator {
     rec.lastAt = now;
   }
 
-  /** 拨失败：旧链路原样留着，预算已经记过，不再等新链路结算。 */
-  private clearPending(nodeId: string): void {
-    const rec = this.state.rerolls.get(nodeId);
-    if (!rec) return;
-    rec.oldMs = null;
-    rec.prevSession = null;
-    rec.transport = null;
-  }
-
-  private settleResult(live: LivePeer): void {
-    const rec = this.state.rerolls.get(live.peerNodeId);
-    if (!rec?.prevSession || rec.oldMs == null || rec.lastAt == null || !rec.transport) return;
-    // 超时未换上新链路：这一轮不再结算，免得把之后某条无关的链路当成重掷成果。
-    if (this.state.scheduler.now() - rec.lastAt > DC_REROLL_RESULT_DEADLINE_MS) {
-      this.clearPending(live.peerNodeId);
-      return;
-    }
-    if (live.transport !== rec.transport || live.session === rec.prevSession) return;
-    if (live.linkSinceAt < rec.lastAt || live.rttSamples < DC_REROLL_RESULT_SAMPLES) return;
-    const oldMs = rec.oldMs;
-    const newMs = live.rttMinMs ?? live.rttMs ?? oldMs;
-    const prevSession = rec.prevSession;
-    const transport = rec.transport;
-    rec.oldMs = null;
-    rec.prevSession = null;
-    rec.transport = null;
-    const gain = oldMs > 0 ? (oldMs - newMs) / oldMs : 0;
-    rtcLog('reroll_result', {
-      peer: id8(live.peerNodeId),
-      transport,
-      old_ms: round(oldMs),
-      new_ms: round(newMs),
-      better: newMs < oldMs,
-    });
-    if (gain >= DC_REROLL_REHOME_GAIN) this.rehome(live.peerNodeId, prevSession, gain, transport);
-  }
-
-  /**
-   * 新链路确实更快时把旧链路上的在途流搬过去：用 `retired` 关旧 session，
-   * 转发层 failover / HTTP Range 续传会在当前 live 上重开。不可迁移的 HTTP 体留给 replaced 排空。
-   */
-  private rehome(
-    nodeId: string,
-    prevSession: LinkSession,
-    gain: number,
-    transport: DirectRerollTransport
-  ): void {
-    const set = this.state.retiring.get(nodeId);
-    if (!set) return;
-    for (const row of [...set]) {
-      if (row.session !== prevSession || row.streams === 0) continue;
-      if (!retireOptimisationSwitch(row, this.deps.finishRetire)) continue;
-      rtcLog('reroll_rehome', {
-        peer: id8(nodeId),
-        transport,
-        streams: row.streams,
-        gain_pct: Math.round(gain * 100),
-      });
-    }
-  }
-
   private busy(nodeId: string): boolean {
     return this.deps.hasDcInflight(nodeId) || this.deps.hasWsRerollInflight?.(nodeId) === true;
   }
@@ -471,24 +370,20 @@ export class DcRerollCoordinator {
     return winningDialInitiator(this.state.identity.nodeId, nodeId) === this.state.identity.nodeId;
   }
 
-  private dcUpgradePending(live: LivePeer): boolean {
-    if (live.transport !== 'ws-secure' || this.deps.dcCapable?.(live.peerNodeId) !== true) {
-      return false;
-    }
-    const nodeId = live.peerNodeId;
-    return (
-      this.deps.hasDcInflight(nodeId) ||
-      this.state.upgrading.has(nodeId) ||
-      this.deps.willAttemptUpgrade?.(nodeId) === true
-    );
+  /** 对端所有打开的 DC 路径合起来看：最高 epoch，任一路径报过 reroll 能力即认。 */
+  private openDcView(nodeId: string): { rerollCapable: boolean; rtcEpoch?: number } | undefined {
+    const dcs = openPathsOf(this.state, nodeId).filter((row) => row.transport === 'dc');
+    if (dcs.length === 0) return undefined;
+    const rerollCapable = openPathsOf(this.state, nodeId).some((row) => row.rerollCapable === true);
+    return { rerollCapable, rtcEpoch: maxOpenDcEpoch(this.state, nodeId) };
   }
 
   private candidateEpochEligible(
-    live: LivePeer,
+    current: number | undefined,
     epoch: number,
     inbox: RtcSignalInboxEntry[]
   ): boolean {
-    if (live.rtcEpoch !== undefined) return epoch > live.rtcEpoch;
+    if (current !== undefined) return epoch > current;
     return !inbox.some((entry) => decodeSdpSignal(entry.message.sdp ?? '')?.epoch === epoch);
   }
 
@@ -521,12 +416,13 @@ export class DcRerollCoordinator {
   private canForce(live: LivePeer | undefined): live is LivePeer {
     if (!live) return false;
     if (live.transport !== 'dc' && live.transport !== 'ws-secure') return false;
+    if (!peerMultiPathCapable(this.state, live.peerNodeId)) return false;
     if (!live.quiesceCapable || this.busy(live.peerNodeId) || !this.isInitiator(live.peerNodeId)) {
       return false;
     }
     if (live.transport === 'dc') {
       return live.rerollCapable === true && this.deps.breakerAllows(live.peerNodeId);
     }
-    return !this.dcUpgradePending(live);
+    return true;
   }
 }

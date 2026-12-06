@@ -1,5 +1,6 @@
 import { bindPausedPeerDrop } from './node-pause';
 import type { PeerManagerState } from './peer-manager-state';
+import { peerIdsWithPaths } from './peer-paths';
 import type { PeerServer } from './peer-server';
 
 export type PeerLifecycleHost = {
@@ -13,13 +14,11 @@ export type PeerLifecycleHost = {
     dispose: () => void;
   };
   statusSync: { dispose: () => void };
-  drain: {
-    dropParked: (nodeId: string, reason: string) => void;
-    forceCloseRetiring: (nodeId: string, reason: string) => void;
-  };
-  registry: { dropPeer: (nodeId: string, reason: string) => void };
+  drain: { forceCloseRetiring: (nodeId: string, reason: string) => void };
+  registry: { dropPeer: (nodeId: string, reason: string) => void; dispose?: () => void };
+  maintainer?: { dispose: () => void };
   rtcWake: { dispose: () => void };
-  routes: { dispose: () => void };
+  selector: { dispose: () => void };
   rtcListeners: Map<string, Set<unknown>>;
   refreshAdvertisedStatus: () => void;
   notifyPeerEndpointsChanged: (nodeId?: string) => void;
@@ -38,11 +37,8 @@ export async function startPeerManager(host: PeerLifecycleHost): Promise<void> {
 }
 
 function dropAllPeers(host: PeerLifecycleHost): void {
-  for (const nodeId of [...host.state.parked.keys()]) {
-    host.drain.dropParked(nodeId, 'stopped');
-  }
-  for (const peer of [...host.state.live.values()]) {
-    host.registry.dropPeer(peer.peerNodeId, 'stopped');
+  for (const nodeId of peerIdsWithPaths(host.state)) {
+    host.registry.dropPeer(nodeId, 'stopped');
   }
   for (const nodeId of [...host.state.retiring.keys()]) {
     host.drain.forceCloseRetiring(nodeId, 'stopped');
@@ -70,9 +66,10 @@ export async function stopPeerManager(host: PeerLifecycleHost): Promise<void> {
   host.state.rtcInbox.clear();
   resolveTransportWaiters(host);
   host.state.liveWaiters.clear();
-  host.state.upgrading.clear();
   host.rtcWake.dispose();
   host.state.lostDirect.clear();
   host.dcUpgrade.dispose();
-  host.routes.dispose();
+  host.selector.dispose();
+  host.maintainer?.dispose();
+  host.registry.dispose?.();
 }

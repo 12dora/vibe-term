@@ -8,7 +8,6 @@ import {
   PEER_MISSED_PONG_LIMIT,
   PEER_PING_INTERVAL_MS,
   PEER_RETIRE_STREAM_LEAK_MS,
-  applyPeerRttSample,
   createPeerManagerState,
   lookupPeerRttMs,
   lookupPeerRttMsForForward,
@@ -18,7 +17,6 @@ import {
   parseEchoedSentAt,
   peerLivenessDeadlineMs,
 } from './peer-manager-state';
-import { PEER_PATH_RTT_WINDOW_MS } from './peer-path-rtt';
 import type { LivePeer } from './peer-reconnect-wake';
 import { ImmediateScheduler } from './test-support';
 import type { MeshIdentity, PooledUplink } from './types';
@@ -44,20 +42,10 @@ function makeRttState(uplinkRtt: number | null = null) {
 }
 
 function liveRow(rttMs: number | null, extra?: Partial<LivePeer>): LivePeer {
-  return { rttMs, pingSentAt: null, rttSpikeIgnored: false, ...extra } as LivePeer;
+  return { rttMs, pingSentAt: null, ...extra } as LivePeer;
 }
 
 describe('peer RTT EWMA and lookup', () => {
-  test('EWMA α 0.3 ignores one spike above 3× then accepts the next', () => {
-    const live = { rttMs: null as number | null, rttSpikeIgnored: false };
-    expect(applyPeerRttSample(live, 40)).toBe(40);
-    expect(applyPeerRttSample(live, 50)).toBe(43);
-    expect(applyPeerRttSample(live, 400)).toBe(43);
-    expect(live.rttSpikeIgnored).toBe(true);
-    expect(applyPeerRttSample(live, 400)).toBe(150);
-    expect(live.rttSpikeIgnored).toBe(false);
-  });
-
   test('lookupPeerRttMs(undefined) uses the median of live samples, not the max', () => {
     const { scheduler, state } = makeRttState(90);
     state.live.set('a', liveRow(20));
@@ -106,6 +94,9 @@ describe('peer RTT EWMA and lookup', () => {
       new Set([liveRow(1800, { session: retiringLink, peerNodeId: 'retired-slow' })])
     );
     expect(lookupPeerRttMsForLink(retiringLink, scheduler)).toBe(1800);
+    const standbyLink = { id: 'standby' } as unknown as LinkSession;
+    state.standby.set('fast', new Set([liveRow(70, { session: standbyLink, peerNodeId: 'fast' })]));
+    expect(lookupPeerRttMsForLink(standbyLink, scheduler)).toBe(70);
   });
 
   test('no per-link sample uses max(median, uplinkRtt), not the optimistic median', () => {
@@ -144,21 +135,6 @@ describe('peer RTT EWMA and lookup', () => {
     expect(PEER_RETIRE_STREAM_LEAK_MS).toBe(30 * 60 * 1000);
   });
 
-  test('path RTT memory uses a 30 min sliding window so stale best does not stick', () => {
-    const scheduler = new ImmediateScheduler();
-    const state = createPeerManagerState({
-      identity: identity(),
-      userStore: { getCert: () => null } as never,
-      uplink: { rttMs: null } as never,
-      scheduler,
-      endpointBackoff: new PeerEndpointBackoff({ now: () => scheduler.now() }),
-    });
-    state.pathRtt.record('p', { kind: 'dc', rttMs: 40 });
-    expect(state.pathRtt.bestMs('p')).toBe(40);
-    scheduler.nowMs += PEER_PATH_RTT_WINDOW_MS + 1;
-    expect(state.pathRtt.bestMs('p')).toBeNull();
-  });
-
   test('RTT is computed by the ping sender; a 1e6 ms peer clock offset does not leak', () => {
     const skew = 1_000_000;
     const trip = 42;
@@ -177,7 +153,7 @@ describe('peer RTT EWMA and lookup', () => {
     b.now += trip;
     const sampleA = measurePingRttMs(a.now, parseEchoedSentAt(pongA.sentAt), a.pingSentAt);
     expect(sampleA).toBe(trip);
-    applyPeerRttSample(a, sampleA as number);
+    a.rttMs = sampleA;
     expect(a.rttMs).toBe(trip);
 
     b.pingSentAt = b.now;

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { createInMemoryLinkPair } from '@vibeterm/shared/link';
 import { createMigratedAuthDb } from '../auth/test-db';
 import { UserStore } from '../auth/user-store';
+import { PathRtt } from './path-estimator';
 import { PeerManager } from './peer-manager';
 import {
   dcFastPathOfLive,
@@ -20,10 +21,11 @@ function live(partial: Partial<LivePeer> & Pick<LivePeer, 'transport'>): LivePee
     peerNodeId: 'aa'.repeat(16),
     initiatedBy: 'bb'.repeat(16),
     generation: 1,
+    role: 'live',
+    rtt: new PathRtt(),
+    refusedUntil: 0,
     streams: 0,
-    nonMigratable: 0,
     lastStreamAt: 0,
-    idleTimer: null,
     pingTimer: null,
     missedPongs: 0,
     lastInboundFrameAt: 0,
@@ -38,16 +40,15 @@ function live(partial: Partial<LivePeer> & Pick<LivePeer, 'transport'>): LivePee
     lastAdvertisedStatusJson: '',
     unsubRtc: null,
     quiesceCapable: false,
-    helloReplied: false,
-    probeSent: false,
+    helloSent: false,
     remoteAddress: null,
     rttMs: null,
     pingSentAt: null,
     lastRttEmitAt: 0,
     lastEmittedRttMs: null,
     linkSinceAt: 1,
+    liveSinceAt: 1,
     dcAttemptId: null,
-    rttSamples: 0,
     ...partial,
   };
 }
@@ -183,6 +184,36 @@ describe('PeerManager viaRelayOf / relayPresenceOf', () => {
     expect(manager.linkDetailOf(peer.nodeId).relayPresence).toEqual([
       'https://sh.example',
       'https://ty.example',
+    ]);
+  });
+
+  test('linkDetailOf lists live first, then standby paths with their scores', async () => {
+    const { db, close } = createMigratedAuthDb();
+    fixtures.push({ close });
+    const store = new UserStore(db);
+    seedUser(store);
+    const self = seedNodeIdentity(store, 'user-1');
+    const peer = seedNodeIdentity(store, 'user-1');
+    const manager = new PeerManager({
+      identity: self,
+      userStore: store,
+      uplink: dummyUplink(self, store),
+      peerPort: 0,
+      startServer: false,
+      scheduler: new ImmediateScheduler(),
+    });
+    fixtures.push({ close, stop: () => manager.stop() });
+    const [relay] = createInMemoryLinkPair();
+    const [ws] = createInMemoryLinkPair();
+    expect(manager.adoptLink(peer.nodeId, relay, 'relay', self.nodeId)).toBe(relay);
+    expect(manager.adoptLink(peer.nodeId, ws, 'ws-secure', self.nodeId)).toBe(ws);
+    const state = (manager as unknown as { state: { standby: Map<string, Set<LivePeer>> } }).state;
+    const standby = [...(state.standby.get(peer.nodeId) ?? [])];
+    expect(standby.map((row) => row.transport)).toEqual(['ws-secure']);
+    (standby[0] as LivePeer).rttMs = 94;
+    expect(manager.linkDetailOf(peer.nodeId).paths).toEqual([
+      { transport: 'relay', rttMs: null, live: true },
+      { transport: 'ws-secure', rttMs: 94, live: false },
     ]);
   });
 });

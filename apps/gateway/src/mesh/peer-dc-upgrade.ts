@@ -1,40 +1,17 @@
 import { compareSemver } from '@vibeterm/shared';
 import type { LinkSession } from '@vibeterm/shared/link';
-import { backoffDelayMs } from './ctl';
-import { isNodePaused } from './node-pause';
-import {
-  type DcUpgradeLivePeer,
-  type DcUpgradePorts,
-  type DcUpgradeRetry,
-  type UpgradeGate,
-  deferBlockedUpgrade,
-  isUpgradeBlockedByInflight,
-} from './peer-dc-upgrade-block';
-import {
-  attachPermanentHoldClear,
-  backgroundUpgradeSkipsDc,
-  isBackgroundDcUpgradeBlocked,
-  noteBackgroundDcUpgradeAttempt,
-} from './peer-dc-upgrade-gate';
+import { attachPermanentHoldClear } from './peer-dc-upgrade-gate';
 import { RelayPresenceGap } from './peer-reconnect-wake';
-import { WsRecheckScheduler } from './peer-ws-recheck';
 import {
   type DcRearmSource,
   type RtcDialBreaker,
   createGatewayRtcDialBreaker,
 } from './rtc/rtc-dial-breaker';
 import { forceProbeJitterMs } from './rtc/rtc-force-probe';
-export {
-  BLOCKED_UPGRADE_RETRY_MS,
-  type DcUpgradeLivePeer,
-  type DcUpgradePorts,
-  type DcUpgradeRetry,
-  type UpgradeGate,
-} from './peer-dc-upgrade-block';
-export const PEER_UPGRADE_COOLDOWN_MS = 10_000;
+import type { MeshScheduler, PeerTransportKind } from './types';
+
+/** 补路径扫描周期：ensurePaths、端点 / 指纹同步、DC 熔断健康续期共用。 */
 export const PEER_UPGRADE_SCAN_MS = 15_000;
-export const PEER_UPGRADE_BACKOFF_CAP_MS = 5 * 60 * 1000;
-export const PEER_UPGRADE_MAX_INFLIGHT = 4;
 export const PEER_DC_UPGRADE_RETRY_DELAYS_MS = [5_000, 15_000, 30_000, 60_000] as const;
 export const PEER_DC_UPGRADE_RETRY_TAIL_MS = 120_000;
 export {
@@ -44,19 +21,55 @@ export {
   sanitizeEndpoints,
 } from './peer-endpoint-parse';
 
+export type DcUpgradeRetry = {
+  attempt: number;
+  abort: AbortController | null;
+};
+
+export type DcUpgradeLivePeer = {
+  retiring: boolean;
+  transport: PeerTransportKind;
+  peerNodeId: string;
+  quiesceCapable: boolean;
+  session: LinkSession;
+  dcAttemptId: string | null;
+  linkSinceAt?: number;
+};
+
+export type DcUpgradePorts = {
+  scheduler: MeshScheduler;
+  live: () => Map<string, DcUpgradeLivePeer>;
+  /** 对端全部打开的 DC 路径（live 或 standby）。 */
+  dcPaths: (nodeId?: string) => DcUpgradeLivePeer[];
+  /** 补一条 DC 路径（ensurePaths 只补 DC）；force 跳过活跃 / 局域网级门。 */
+  ensureDc: (nodeId: string, force: boolean) => void;
+  /** 模式是否允许本端主动拨直连（relay 模式为 false）。 */
+  outboundDirectAllowed?: (nodeId: string) => boolean;
+  /** 该对端在途的 DC 拨号。 */
+  dcInflight: (nodeId: string) => Promise<unknown> | undefined;
+  shouldTryDc: (nodeId: string) => boolean;
+  dcCapable: (nodeId: string) => boolean;
+  emitLinkInfo: (live: DcUpgradeLivePeer) => void;
+  log: (event: string, fields?: Record<string, unknown>) => void;
+  stopped: () => boolean;
+  stopSignal: () => AbortSignal;
+  lostDirect: () => Set<string>;
+  clearUnstableStreak?: (nodeId?: string) => void;
+  peerCapability?: (nodeId: string) => { version: string | null; directCapable: boolean } | null;
+  dcProven?: (path: DcUpgradeLivePeer) => boolean;
+};
+
+/**
+ * DC 拨号保护：熔断（含 rearm 来源）、DC 掉线后的重试节奏、熔断冷却到期探测、健康续期。
+ * 拨不拨由 ensurePaths 决定，这里只在「该再试 DC 了」时请它补 DC 路径。
+ */
 export class DcUpgradeCoordinator {
-  readonly upgradeGate = new Map<string, UpgradeGate>();
   readonly dcUpgradeRetry = new Map<string, DcUpgradeRetry>();
   readonly dcBreaker: RtcDialBreaker;
   dcAttemptSeq = 0;
-  upgradeInflight = 0;
-  readonly upgradeWaiters: Array<() => void> = [];
   upgradeScan: { clear: () => void } | null = null;
-  private readonly wsUpgradeInflight = new Set<string>();
-  private readonly blockedWatches = new Set<string>();
   private readonly presenceGap = new RelayPresenceGap();
   private readonly ports: DcUpgradePorts;
-  private readonly wsRecheck: WsRecheckScheduler | null;
   private readonly capSnap = new Map<
     string,
     { version: string | null; directCapable: boolean; at: number }
@@ -70,13 +83,6 @@ export class DcUpgradeCoordinator {
       }),
       () => this.ports.scheduler.now()
     );
-    const recheck = ports.wsRecheck;
-    this.wsRecheck = recheck
-      ? new WsRecheckScheduler({
-          ...recheck,
-          busy: (nodeId) => this.dialBusy(nodeId) || recheck.busy(nodeId),
-        })
-      : null;
   }
 
   startScan(tick: () => void): void {
@@ -105,24 +111,12 @@ export class DcUpgradeCoordinator {
     this.decayEscalated('ice-config');
   }
 
-  /** relay/ws 会话替换不是 DC 会通的证据，不 rearm、不降档。 */
-  onPeerReconnected(_nodeId: string): void {}
-
   onPeerCapabilitiesChanged(nodeId: string): void {
     const next = this.ports.peerCapability?.(nodeId);
-    if (!next) {
-      this.ports.clearUnstableStreak?.(nodeId);
-      this.rearmDisabled(nodeId, 'peer-capabilities');
-      return;
-    }
     const now = this.ports.scheduler.now();
     const prev = this.capSnap.get(nodeId);
-    if (!prev) {
-      this.capSnap.set(nodeId, {
-        version: next.version,
-        directCapable: next.directCapable,
-        at: now,
-      });
+    if (!next || !prev) {
+      if (next) this.capSnap.set(nodeId, { ...next, at: now });
       this.ports.clearUnstableStreak?.(nodeId);
       this.rearmDisabled(nodeId, 'peer-capabilities');
       return;
@@ -130,15 +124,11 @@ export class DcUpgradeCoordinator {
     const versionUp = capabilityVersionIncreased(prev.version, next.version);
     const capableEdge = !prev.directCapable && next.directCapable;
     if (!versionUp && !capableEdge) {
-      this.capSnap.set(nodeId, {
-        version: next.version,
-        directCapable: next.directCapable,
-        at: prev.at,
-      });
+      this.capSnap.set(nodeId, { ...next, at: prev.at });
       return;
     }
     if (now - prev.at < CAPABILITY_REARM_DEBOUNCE_MS) return;
-    this.capSnap.set(nodeId, { version: next.version, directCapable: next.directCapable, at: now });
+    this.capSnap.set(nodeId, { ...next, at: now });
     this.ports.clearUnstableStreak?.(nodeId);
     this.rearmDisabled(nodeId, 'peer-capabilities');
   }
@@ -153,13 +143,13 @@ export class DcUpgradeCoordinator {
     this.ports.clearUnstableStreak?.(nodeId);
     this.dcBreaker.forceProbe(nodeId);
     this.cancelDcUpgradeRetry(nodeId);
-    this.maybeUpgrade(nodeId, { cooldown: false });
+    this.ports.ensureDc(nodeId, true);
   }
 
   rearmDisabled(nodeId: string, source: DcRearmSource): boolean {
     if (!this.dcBreaker.rearmDisabled(nodeId, source)) return false;
     this.cancelDcUpgradeRetry(nodeId);
-    this.maybeUpgrade(nodeId, { cooldown: false });
+    this.ports.ensureDc(nodeId, false);
     return true;
   }
 
@@ -179,169 +169,7 @@ export class DcUpgradeCoordinator {
     for (const nodeId of [...this.dcUpgradeRetry.keys()]) this.cancelDcUpgradeRetry(nodeId);
     this.presenceGap.reset();
     this.capSnap.clear();
-    this.blockedWatches.clear();
-    this.wsRecheck?.dispose();
     this.dcBreaker.reset();
-  }
-
-  wantsUpgrade(live: DcUpgradeLivePeer): boolean {
-    if (live.retiring || isNodePaused(live.peerNodeId)) return false;
-    if (live.transport === 'dc') return false;
-    if (this.ports.allowsUpgrade && !this.ports.allowsUpgrade(live.peerNodeId)) return false;
-    if (this.wsSecureCandidate(live)) return true;
-    if (this.dcBreaker.honoursRemoteRefusal(live.peerNodeId)) return false;
-    if (!this.ports.dcCapable(live.peerNodeId)) return false;
-    if (isBackgroundDcUpgradeBlocked(this.dcBreaker, live.peerNodeId, this.ports.scheduler.now())) {
-      return false;
-    }
-    return this.ports.shouldTryDc(live.peerNodeId);
-  }
-
-  ensureGate(nodeId: string): UpgradeGate {
-    let gate = this.upgradeGate.get(nodeId);
-    if (!gate) {
-      gate = { nextEligibleAt: 0, failures: 0, coalesced: false, scheduled: false };
-      this.upgradeGate.set(nodeId, gate);
-    }
-    return gate;
-  }
-
-  noteUpgradeResult(nodeId: string, ok: boolean): void {
-    const gate = this.ensureGate(nodeId);
-    const now = this.ports.scheduler.now();
-    if (ok) {
-      gate.failures = 0;
-      gate.nextEligibleAt = now + PEER_UPGRADE_COOLDOWN_MS;
-      return;
-    }
-    gate.failures += 1;
-    gate.nextEligibleAt =
-      now +
-      backoffDelayMs(gate.failures - 1, PEER_UPGRADE_COOLDOWN_MS, PEER_UPGRADE_BACKOFF_CAP_MS);
-  }
-
-  scheduleCoalescedUpgrade(nodeId: string): void {
-    const gate = this.ensureGate(nodeId);
-    if (gate.scheduled || this.ports.stopped()) return;
-    gate.scheduled = true;
-    const wait = Math.max(0, gate.nextEligibleAt - this.ports.scheduler.now());
-    void this.ports.scheduler.sleep(wait, this.ports.stopSignal()).then(
-      () => {
-        gate.scheduled = false;
-        if (this.ports.stopped()) return;
-        if (this.ports.scheduler.now() < gate.nextEligibleAt) return;
-        if (!this.upgradeGate.get(nodeId)?.coalesced) return;
-        this.maybeUpgrade(nodeId, { cooldown: true });
-      },
-      () => {
-        gate.scheduled = false;
-      }
-    );
-  }
-
-  acquireUpgradeSlot(): Promise<void> {
-    if (this.ports.stopped()) return Promise.reject(new Error('stopped'));
-    if (this.upgradeInflight < PEER_UPGRADE_MAX_INFLIGHT) {
-      this.upgradeInflight += 1;
-      return Promise.resolve();
-    }
-    return new Promise((resolve, reject) => {
-      const waiter = () => {
-        this.ports.stopSignal().removeEventListener('abort', onAbort);
-        if (this.ports.stopped()) {
-          reject(new Error('stopped'));
-          return;
-        }
-        this.upgradeInflight += 1;
-        resolve();
-      };
-      const onAbort = () => {
-        const idx = this.upgradeWaiters.indexOf(waiter);
-        if (idx >= 0) this.upgradeWaiters.splice(idx, 1);
-        reject(this.ports.stopSignal().reason ?? new Error('stopped'));
-      };
-      this.upgradeWaiters.push(waiter);
-      this.ports.stopSignal().addEventListener('abort', onAbort, { once: true });
-    });
-  }
-
-  releaseUpgradeSlot(): void {
-    this.upgradeInflight = Math.max(0, this.upgradeInflight - 1);
-    const next = this.upgradeWaiters.shift();
-    next?.();
-  }
-
-  maybeUpgrade(nodeId: string, opts: { cooldown: boolean; userPath?: boolean }): void {
-    if (this.ports.stopped()) return;
-    if (!this.ports.isTrusted(nodeId)) return;
-    const live = this.ports.live().get(nodeId);
-    if (!live || !this.wantsUpgrade(live)) return;
-    if (!live.quiesceCapable) {
-      this.ports.probeQuiesce(live);
-      this.ensureGate(nodeId).coalesced = true;
-      return;
-    }
-    if (isUpgradeBlockedByInflight(this.ports, this.wsUpgradeInflight, live, nodeId)) {
-      deferBlockedUpgrade({
-        nodeId,
-        ports: this.ports,
-        gate: this.ensureGate(nodeId),
-        watching: this.blockedWatches,
-        retry: () => this.maybeUpgrade(nodeId, { cooldown: true }),
-      });
-      return;
-    }
-    const gate = this.ensureGate(nodeId);
-    if (opts.cooldown && this.ports.scheduler.now() < gate.nextEligibleAt) {
-      gate.coalesced = true;
-      this.scheduleCoalescedUpgrade(nodeId);
-      return;
-    }
-    gate.coalesced = false;
-    this.queueUpgrade(nodeId);
-  }
-  queueUpgrade(nodeId: string): void {
-    const liveNow = this.ports.live().get(nodeId);
-    const wsSecure = liveNow != null && this.wsSecureCandidate(liveNow);
-    const skipDc = backgroundUpgradeSkipsDc(
-      this.dcLegBlocked(nodeId),
-      isBackgroundDcUpgradeBlocked(this.dcBreaker, nodeId, this.ports.scheduler.now())
-    );
-    if (!wsSecure && skipDc) return;
-    if (!skipDc) noteBackgroundDcUpgradeAttempt(this.dcBreaker, nodeId, this.ports.scheduler.now());
-    const upgrading = this.ports.upgrading();
-    const live = liveNow;
-    if (upgrading.has(nodeId) && (!wsSecure || this.wsUpgradeInflight.has(nodeId))) {
-      this.ensureGate(nodeId).coalesced = true;
-      return;
-    }
-    const before = live?.session ?? null;
-    const upgrade = this.runUpgradeDial(nodeId, before, skipDc);
-    if (wsSecure) this.wsUpgradeInflight.add(nodeId);
-    upgrading.set(nodeId, upgrade);
-    void upgrade
-      .catch(() => undefined)
-      .finally(() => {
-        this.wsUpgradeInflight.delete(nodeId);
-        if (upgrading.get(nodeId) === upgrade) upgrading.delete(nodeId);
-        if (this.upgradeGate.get(nodeId)?.coalesced && !this.ports.stopped()) {
-          this.scheduleCoalescedUpgrade(nodeId);
-        }
-      });
-  }
-
-  async runUpgradeDial(nodeId: string, before: LinkSession | null, skipDc = false) {
-    await this.acquireUpgradeSlot();
-    try {
-      const session = await this.ports.dialDc(nodeId, skipDc ? { skipDc: true } : undefined);
-      this.noteUpgradeResult(nodeId, session !== before);
-      return session;
-    } catch (err) {
-      this.noteUpgradeResult(nodeId, false);
-      throw err;
-    } finally {
-      this.releaseUpgradeSlot();
-    }
   }
 
   cancelDcUpgradeRetry(nodeId: string): void {
@@ -357,33 +185,17 @@ export class DcUpgradeCoordinator {
     return `dc:${this.dcAttemptSeq}`;
   }
 
-  cancelDcHealthTimer(_nodeId: string): void {}
-
-  armDcHealthTimer(_nodeId: string, _attemptId: string): void {}
-
-  scanPeers(): void {
-    this.noteLiveDcHealth();
-    for (const nodeId of this.ports.live().keys()) {
-      this.maybeUpgrade(nodeId, { cooldown: true });
-      this.recheckWs(nodeId);
-    }
-  }
-
-  /** live DC 复测 ws-secure（R3）；生产由 PeerManager 的 15 s 扫描逐对端调用。 */
-  recheckWs(nodeId: string): boolean {
-    if (this.ports.stopped()) return false;
-    return this.wsRecheck?.maybeRecheck(nodeId) === true;
-  }
-
+  /** 任一 DC 路径（live 或 standby）活过 healthy 窗口就续熔断健康。 */
   noteLiveDcHealth(): void {
     const now = this.ports.scheduler.now();
-    for (const live of this.ports.live().values()) {
-      if (live.transport !== 'dc' || live.retiring || live.linkSinceAt == null) continue;
-      const proven = this.ports.dcProven?.(live.peerNodeId) === true;
-      const ageMs = now - live.linkSinceAt;
-      if (this.dcBreaker.noteHealthy(live.peerNodeId, now, { ageMs, proven })) {
-        this.ports.emitLinkInfo(live);
-      }
+    for (const path of this.ports.dcPaths()) {
+      if (path.retiring || path.linkSinceAt == null) continue;
+      const proven = this.ports.dcProven?.(path) === true;
+      const ageMs = now - path.linkSinceAt;
+      if (!this.dcBreaker.noteHealthy(path.peerNodeId, now, { ageMs, proven })) continue;
+      this.ports.clearUnstableStreak?.(path.peerNodeId);
+      const live = this.ports.live().get(path.peerNodeId);
+      if (live) this.ports.emitLinkInfo(live);
     }
   }
 
@@ -393,60 +205,37 @@ export class DcUpgradeCoordinator {
       : PEER_DC_UPGRADE_RETRY_TAIL_MS;
   }
 
+  /** DC 路径全掉了且对端还连着：按 5/15/30/60/120 s 节奏请 ensurePaths 补 DC。 */
   armDcUpgradeRetry(nodeId: string): void {
     if (this.dcBreaker.isDisabled(nodeId)) {
       this.scheduleDisabledProbe(nodeId);
       return;
     }
-    const live = this.liveForDcRetry(nodeId);
-    if (!live) return;
+    if (!this.peerNeedsDc(nodeId)) return;
     const decision = this.dcBreaker.shouldTry(nodeId);
     if (!decision.allow) {
       this.scheduleDcBreakerProbe(nodeId, decision.until);
       return;
     }
-    if (!live.quiesceCapable) return;
-    let rec = this.dcUpgradeRetry.get(nodeId);
-    if (!rec) {
-      rec = { attempt: 0, abort: null };
-      this.dcUpgradeRetry.set(nodeId, rec);
-    }
+    const rec = this.retryRecord(nodeId);
     if (rec.abort) return;
     const inMs = this.dcUpgradeRetryDelayMs(rec.attempt);
     const attempt = rec.attempt + 1;
     this.ports.log('upgrade retry', { peer: nodeId, attempt, in_ms: inMs });
-    const abort = new AbortController();
-    rec.abort = abort;
-    const onStop = () => abort.abort();
-    this.ports.stopSignal().addEventListener('abort', onStop, { once: true });
-    void this.ports.scheduler.sleep(inMs, abort.signal).then(
-      () => {
-        this.ports.stopSignal().removeEventListener('abort', onStop);
-        if (rec.abort === abort) rec.abort = null;
-        rec.attempt = attempt;
-        if (!this.liveForDcRetry(nodeId)) return;
-        if (!this.ports.shouldTryDc(nodeId)) {
-          this.armDcUpgradeRetry(nodeId);
-          return;
-        }
-        this.followUpgradeRetry(nodeId);
-      },
-      () => {
-        this.ports.stopSignal().removeEventListener('abort', onStop);
-        if (rec.abort === abort) rec.abort = null;
+    this.sleepThen(rec, inMs, () => {
+      rec.attempt = attempt;
+      if (!this.peerNeedsDc(nodeId)) return;
+      if (!this.ports.shouldTryDc(nodeId)) {
+        this.armDcUpgradeRetry(nodeId);
+        return;
       }
-    );
+      this.followUpgradeRetry(nodeId);
+    });
   }
 
-  scheduleDcBreakerProbe(nodeId: string, until: number | null, ignoreQuiesce = false): void {
-    const live = this.liveForDcRetry(nodeId);
-    if (!live) return;
-    if (!ignoreQuiesce && !live.quiesceCapable) return;
-    let rec = this.dcUpgradeRetry.get(nodeId);
-    if (!rec) {
-      rec = { attempt: 0, abort: null };
-      this.dcUpgradeRetry.set(nodeId, rec);
-    }
+  scheduleDcBreakerProbe(nodeId: string, until: number | null): void {
+    if (!this.peerNeedsDc(nodeId)) return;
+    const rec = this.retryRecord(nodeId);
     if (rec.abort) return;
     const inMs = Math.max(0, (until ?? this.ports.scheduler.now()) - this.ports.scheduler.now());
     this.ports.log('upgrade retry', {
@@ -455,64 +244,61 @@ export class DcUpgradeCoordinator {
       in_ms: inMs,
       cause: this.dcBreaker.isDisabled(nodeId) ? 'breaker_disabled' : 'breaker_cooling',
     });
+    this.sleepThen(rec, inMs, () => this.onBreakerProbeFired(nodeId));
+  }
+
+  private retryRecord(nodeId: string): DcUpgradeRetry {
+    let rec = this.dcUpgradeRetry.get(nodeId);
+    if (!rec) {
+      rec = { attempt: 0, abort: null };
+      this.dcUpgradeRetry.set(nodeId, rec);
+    }
+    return rec;
+  }
+
+  private sleepThen(rec: DcUpgradeRetry, inMs: number, fire: () => void): void {
     const abort = new AbortController();
     rec.abort = abort;
     const onStop = () => abort.abort();
     this.ports.stopSignal().addEventListener('abort', onStop, { once: true });
-    void this.ports.scheduler.sleep(inMs, abort.signal).then(
-      () => {
-        this.ports.stopSignal().removeEventListener('abort', onStop);
-        if (rec.abort === abort) rec.abort = null;
-        this.onBreakerProbeFired(nodeId);
-      },
-      () => {
-        this.ports.stopSignal().removeEventListener('abort', onStop);
-        if (rec.abort === abort) rec.abort = null;
-      }
-    );
+    const settle = () => {
+      this.ports.stopSignal().removeEventListener('abort', onStop);
+      if (rec.abort === abort) rec.abort = null;
+    };
+    void this.ports.scheduler.sleep(inMs, abort.signal).then(() => {
+      settle();
+      fire();
+    }, settle);
   }
 
-  /** 已 coalesced/scheduled 且 wantsUpgrade、未冷却、非 lost-direct。熔断健康不算。 */
-  willAttemptUpgrade(nodeId: string): boolean {
-    const live = this.ports.live().get(nodeId);
-    if (!live || !this.wantsUpgrade(live) || this.ports.lostDirect().has(nodeId)) return false;
-    if (!live.quiesceCapable) return false;
-    const gate = this.upgradeGate.get(nodeId);
-    if (gate && this.ports.scheduler.now() < gate.nextEligibleAt) return false;
-    return gate?.scheduled === true || gate?.coalesced === true;
-  }
-
+  /**
+   * 到点请 ensurePaths 补 DC。没起拨（策略挡住：暂停、旧对端、模式、永久失败 hold 等）就结束这条重试链，
+   * 不再排下一次：否则已武装的 disabled 探测会让 nextOutboundProbeAt 恒为 now，变成 0 ms 空转。
+   * 之后由 15 s 扫描、模式切换、rearm 或下一次 DC 掉线重新拉起。
+   */
   private followUpgradeRetry(nodeId: string): void {
-    this.maybeUpgrade(nodeId, { cooldown: true });
-    const pending = this.ports.upgrading().get(nodeId) ?? this.ports.pending().get(nodeId);
+    this.ports.ensureDc(nodeId, true);
+    const pending = this.ports.dcInflight(nodeId);
     if (!pending) {
-      this.armDcUpgradeRetry(nodeId);
+      this.cancelDcUpgradeRetry(nodeId);
       return;
     }
-    void pending
-      .finally(() => {
-        if (this.ports.live().get(nodeId)?.transport === 'dc') {
-          this.ports.lostDirect().delete(nodeId);
-          this.cancelDcUpgradeRetry(nodeId);
-          return;
-        }
-        this.armDcUpgradeRetry(nodeId);
-      })
-      .catch(() => undefined);
+    const after = () => {
+      if (this.ports.dcPaths(nodeId).length > 0) {
+        this.ports.lostDirect().delete(nodeId);
+        this.cancelDcUpgradeRetry(nodeId);
+        return;
+      }
+      this.armDcUpgradeRetry(nodeId);
+    };
+    void pending.then(after, after);
   }
 
   private scheduleDisabledProbe(nodeId: string): void {
-    const live = this.ports.live().get(nodeId);
-    if (!this.dcBreaker.isDisabled(nodeId) || !live || live.retiring || live.transport === 'dc') {
-      return;
-    }
-    if (!live.quiesceCapable) {
-      this.ports.probeQuiesce(live);
-      this.ensureGate(nodeId).coalesced = true;
-    }
+    if (!this.dcBreaker.isDisabled(nodeId) || !this.peerNeedsDc(nodeId)) return;
     const at = this.dcBreaker.nextOutboundProbeAt(nodeId);
     if (at == null) return;
-    this.scheduleDcBreakerProbe(nodeId, at, true);
+    this.scheduleDcBreakerProbe(nodeId, at);
   }
 
   private onBreakerProbeFired(nodeId: string): void {
@@ -520,15 +306,7 @@ export class DcUpgradeCoordinator {
       this.cancelDcUpgradeRetry(nodeId);
       return;
     }
-    if (!this.liveForDcRetry(nodeId)) return;
-    const live = this.ports.live().get(nodeId);
-    if (this.dcBreaker.isDisabled(nodeId) && live && !live.quiesceCapable) {
-      this.ports.probeQuiesce(live);
-      this.ensureGate(nodeId).coalesced = true;
-      const wait = this.dcBreaker.disabledProbeIntervalMs(nodeId);
-      this.scheduleDcBreakerProbe(nodeId, this.ports.scheduler.now() + wait, true);
-      return;
-    }
+    if (!this.peerNeedsDc(nodeId)) return;
     if (!this.ports.shouldTryDc(nodeId)) {
       this.rescheduleBlockedProbe(nodeId);
       return;
@@ -536,28 +314,34 @@ export class DcUpgradeCoordinator {
     this.followUpgradeRetry(nodeId);
   }
 
+  /** 只读查询熔断（不武装探测）；模式不允许直连时整条重试链作废。 */
   private rescheduleBlockedProbe(nodeId: string): void {
-    const next = this.dcBreaker.shouldTry(nodeId);
-    if (next.disabled) {
-      this.scheduleDisabledProbe(nodeId);
+    if (this.ports.outboundDirectAllowed?.(nodeId) === false) {
+      this.cancelDcUpgradeRetry(nodeId);
       return;
     }
-    if (next.cooling) this.scheduleDcBreakerProbe(nodeId, next.until);
+    if (this.dcBreaker.isDisabled(nodeId)) {
+      if (this.dcBreaker.outboundProbeDue(nodeId)) this.cancelDcUpgradeRetry(nodeId);
+      else this.scheduleDisabledProbe(nodeId);
+      return;
+    }
+    const snap = this.dcBreaker.snapshot(nodeId);
+    if (snap.cooling) this.scheduleDcBreakerProbe(nodeId, snap.until);
+    else this.cancelDcUpgradeRetry(nodeId);
   }
 
   private decayEscalated(source: DcRearmSource): void {
     for (const peer of this.dcBreaker.escalatedPeers()) {
       if (!this.dcBreaker.rearmDisabled(peer, source)) continue;
-      const jitter = forceProbeJitterMs(peer, 60_000);
-      this.scheduleUpgrade(peer, jitter);
+      this.scheduleEnsureDc(peer, forceProbeJitterMs(peer, 60_000));
     }
   }
 
-  private scheduleUpgrade(nodeId: string, delayMs: number): void {
+  private scheduleEnsureDc(nodeId: string, delayMs: number): void {
     void this.ports.scheduler.sleep(delayMs, this.ports.stopSignal()).then(
       () => {
         if (this.ports.stopped()) return;
-        this.maybeUpgrade(nodeId, { cooldown: false });
+        this.ports.ensureDc(nodeId, false);
       },
       () => undefined
     );
@@ -565,48 +349,32 @@ export class DcUpgradeCoordinator {
 
   private upgradeClearedSoft(): void {
     for (const nodeId of this.dcBreaker.clearUnstableCooldowns()) {
-      this.scheduleUpgrade(nodeId, forceProbeJitterMs(nodeId, 60_000));
+      this.scheduleEnsureDc(nodeId, forceProbeJitterMs(nodeId, 60_000));
     }
   }
 
-  private wsSecureCandidate(live: DcUpgradeLivePeer): boolean {
-    return live.transport === 'relay' && this.ports.hasWsSecureCandidate(live.peerNodeId);
-  }
-  private dialBusy(nodeId: string): boolean {
-    return (
-      this.wsUpgradeInflight.has(nodeId) ||
-      this.ports.upgrading().has(nodeId) ||
-      this.ports.pending().has(nodeId) ||
-      this.ports.hasDcInflight(nodeId)
-    );
-  }
-  private dcLegBlocked(nodeId: string): boolean {
-    if (this.ports.canDialDirect && !this.ports.canDialDirect(nodeId, { peerInitiated: false })) {
-      return true;
-    }
-    return !this.ports.shouldTryDc(nodeId);
-  }
-  private liveForDcRetry(nodeId: string): DcUpgradeLivePeer | null {
-    if (this.ports.stopped()) {
+  /** 对端还连着、能拨 DC、却没有任何打开的 DC 路径。 */
+  private peerNeedsDc(nodeId: string): boolean {
+    if (this.ports.stopped() || this.ports.outboundDirectAllowed?.(nodeId) === false) {
       this.cancelDcUpgradeRetry(nodeId);
-      return null;
+      return false;
     }
     if (!this.ports.dcCapable(nodeId)) {
       this.ports.lostDirect().delete(nodeId);
       this.cancelDcUpgradeRetry(nodeId);
-      return null;
+      return false;
     }
     const live = this.ports.live().get(nodeId);
     if (!live || live.retiring) {
       this.cancelDcUpgradeRetry(nodeId);
-      return null;
+      return false;
     }
-    if (live.transport === 'dc') {
+    if (this.ports.dcPaths(nodeId).length > 0) {
       this.ports.lostDirect().delete(nodeId);
       this.cancelDcUpgradeRetry(nodeId);
-      return null;
+      return false;
     }
-    return live;
+    return true;
   }
 }
 

@@ -130,8 +130,6 @@ async function runInternalAttempt(
       requestedAttempts: HTTP_FAILOVER_MAX_ATTEMPTS,
       obtainedLink: state.obtainedLink,
       hasRawBody: plan.raw,
-      nodeId: job.nodeId,
-      link: state.link,
     }).retry;
     if (!retry) return 'stop';
     return 'next';

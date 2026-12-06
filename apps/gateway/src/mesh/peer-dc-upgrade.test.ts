@@ -1,12 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import type { LinkSession } from '@vibeterm/shared/link';
 import {
-  BLOCKED_UPGRADE_RETRY_MS,
   DcUpgradeCoordinator,
   type DcUpgradeLivePeer,
   type DcUpgradePorts,
 } from './peer-dc-upgrade';
-import { PERMANENT_FAILURE_HOLD_MS, isBackgroundDcUpgradeBlocked } from './peer-dc-upgrade-gate';
+import {
+  PERMANENT_FAILURE_HOLD_MS,
+  isBackgroundDcUpgradeBlocked,
+  noteBackgroundDcUpgradeAttempt,
+} from './peer-dc-upgrade-gate';
 import { DC_PRESENCE_ABSENCE_MS } from './peer-reconnect-wake';
 import { RTC_DIAL_BREAKER_FAILS, RTC_DIAL_FORCE_PROBE_MS } from './rtc/rtc-dial-breaker';
 import { RTC_DIAL_FORCE_PROBE_JITTER_MS } from './rtc/rtc-force-probe';
@@ -87,52 +90,64 @@ function livePeer(nodeId: string, transport: PeerTransportKind = 'ws-secure'): D
   };
 }
 
+/**
+ * ensureDc 端口按生产接线（peer-wire-paths canDialPath + PeerDialer.dialPath）的 DC 门复刻：
+ * 已有 DC 路径 / 不能拨 / 熔断不放行 / 永久失败抑制都不拨；真正拨号时消耗到期探测。
+ * 拨号失败与生产一样异步落账（dialPath 是异步的）。
+ */
 function makeCoordinator(
   opts: {
     scheduler?: MeshScheduler;
     recordDialFailure?: boolean;
-    dcInflight?: () => boolean;
-    hasWsSecure?: () => boolean;
+    dcProven?: boolean;
   } = {}
 ) {
   const scheduler = opts.scheduler ?? new ManualScheduler();
   const live = new Map<string, DcUpgradeLivePeer>();
-  const pending = new Map<string, Promise<LinkSession>>();
-  const upgrading = new Map<string, Promise<LinkSession>>();
+  const dcPaths = new Map<string, DcUpgradeLivePeer>();
   const lostDirect = new Set<string>();
   const stop = new AbortController();
   const dials: string[] = [];
-  const skips: boolean[] = [];
   const availability = { dc: true };
+  /** dialBlocked：ensurePaths 的策略门（暂停、旧对端、永久失败 hold）挡住；relayMode：模式不许直连。 */
+  const policy = { dialBlocked: false, relayMode: false };
+  const ensureDc = (nodeId: string) => {
+    if (!live.has(nodeId) || dcPaths.has(nodeId) || !availability.dc) return;
+    if (policy.dialBlocked || policy.relayMode) return;
+    const breaker = coordinator.dcBreaker;
+    if (!breaker.shouldTry(nodeId).allow) return;
+    if (isBackgroundDcUpgradeBlocked(breaker, nodeId, scheduler.now())) return;
+    noteBackgroundDcUpgradeAttempt(breaker, nodeId, scheduler.now());
+    dials.push(nodeId);
+    if (opts.recordDialFailure) {
+      const attemptId = `dial-${dials.length}`;
+      breaker.beginAttempt(nodeId, attemptId);
+      void Promise.resolve().then(() => breaker.noteFailure(nodeId, 'timeout', attemptId));
+    }
+  };
   const ports: DcUpgradePorts = {
     scheduler,
     live: () => live,
-    dialDc: async (nodeId, dialOpts) => {
-      dials.push(nodeId);
-      skips.push(dialOpts?.skipDc === true);
-      if (opts.recordDialFailure) {
-        const attemptId = `dial-${dials.length}`;
-        coordinator.dcBreaker.beginAttempt(nodeId, attemptId);
-        coordinator.dcBreaker.noteFailure(nodeId, 'timeout', attemptId);
-      }
-      throw new Error('dc-fail');
-    },
-    shouldTryDc: (nodeId) => coordinator.dcBreaker.shouldTry(nodeId).allow,
+    dcPaths: (nodeId) =>
+      [...dcPaths.values()].filter((row) => !nodeId || row.peerNodeId === nodeId),
+    ensureDc: (nodeId) => ensureDc(nodeId),
+    dcInflight: () => undefined,
+    shouldTryDc: (nodeId) => !policy.relayMode && coordinator.dcBreaker.shouldTry(nodeId).allow,
+    outboundDirectAllowed: () => !policy.relayMode,
     dcCapable: () => availability.dc,
     emitLinkInfo: () => {},
     log: () => {},
     stopped: () => stop.signal.aborted,
     stopSignal: () => stop.signal,
-    isTrusted: () => true,
-    pending: () => pending,
-    upgrading: () => upgrading,
-    hasDcInflight: opts.dcInflight ?? (() => false),
-    probeQuiesce: () => {},
-    hasWsSecureCandidate: opts.hasWsSecure ?? (() => true),
     lostDirect: () => lostDirect,
+    dcProven: () => opts.dcProven === true,
   };
   const coordinator = new DcUpgradeCoordinator(ports);
-  return { coordinator, live, dials, skips, lostDirect, stop, availability, pending };
+  /** 15 s 扫描里 ensurePaths 的 DC 腿。 */
+  const scan = () => {
+    for (const nodeId of live.keys()) ensureDc(nodeId);
+  };
+  return { coordinator, live, dcPaths, dials, lostDirect, stop, availability, policy, scan };
 }
 
 function disablePeer(coordinator: DcUpgradeCoordinator, peer: string): void {
@@ -164,8 +179,6 @@ describe('DcUpgradeCoordinator disabled DC upgrade', () => {
     expect(coordinator.dcBreaker.isDisabled(peer)).toBe(false);
 
     disablePeer(coordinator, peer);
-    coordinator.onPeerReconnected(peer);
-    expect(coordinator.dcBreaker.isDisabled(peer)).toBe(true);
     coordinator.onPeerCapabilitiesChanged(peer);
     expect(coordinator.dcBreaker.isDisabled(peer)).toBe(false);
 
@@ -176,7 +189,7 @@ describe('DcUpgradeCoordinator disabled DC upgrade', () => {
   });
 
   test('disabled state does not drop a live ws-secure peer', () => {
-    const { coordinator, live } = makeCoordinator();
+    const { coordinator, live, dials, scan } = makeCoordinator();
     const peer = 'peer-b';
     const session = fakeSession();
     live.set(peer, { ...livePeer(peer), session });
@@ -184,13 +197,14 @@ describe('DcUpgradeCoordinator disabled DC upgrade', () => {
     expect(coordinator.dcBreaker.isDisabled(peer)).toBe(true);
     expect(live.get(peer)?.transport).toBe('ws-secure');
     expect(live.get(peer)?.session).toBe(session);
-    expect(coordinator.wantsUpgrade(live.get(peer)!)).toBe(false);
+    scan();
+    expect(dials).toEqual([]);
     coordinator.dispose();
   });
 
   test('disabled breaker dials once when the scheduled probe is due', async () => {
     const scheduler = new ManualScheduler();
-    const { coordinator, live, dials } = makeCoordinator({
+    const { coordinator, live, dials, scan } = makeCoordinator({
       scheduler,
       recordDialFailure: true,
     });
@@ -198,21 +212,18 @@ describe('DcUpgradeCoordinator disabled DC upgrade', () => {
     live.set(peer, livePeer(peer));
     disablePeer(coordinator, peer);
 
-    coordinator.maybeUpgrade(peer, { cooldown: false });
+    scan();
     expect(dials).toEqual([]);
     await scheduler.advance(RTC_DIAL_FORCE_PROBE_MS - 1);
-    coordinator.scanPeers();
+    scan();
     await flushMicrotasks();
     expect(dials).toEqual([]);
     await scheduler.advance(RTC_DIAL_FORCE_PROBE_JITTER_MS + 1);
-    coordinator.scanPeers();
+    scan();
     await flushMicrotasks();
     expect(dials).toEqual([peer]);
     expect(coordinator.dcBreaker.isDisabled(peer)).toBe(true);
 
-    coordinator.onPeerReconnected(peer);
-    await flushMicrotasks();
-    expect(dials).toEqual([peer]);
     coordinator.onPeerEndpointChanged(peer);
     await flushMicrotasks();
     expect(coordinator.dcBreaker.isDisabled(peer)).toBe(false);
@@ -221,12 +232,11 @@ describe('DcUpgradeCoordinator disabled DC upgrade', () => {
   });
 
   test('scan skips peers whose last DC failure is permanent', async () => {
-    const { coordinator, live, dials } = makeCoordinator({ hasWsSecure: () => false });
+    const { coordinator, live, dials, scan } = makeCoordinator();
     const peer = 'peer-nosrflx';
     live.set(peer, livePeer(peer, 'relay'));
     coordinator.dcBreaker.noteFailure(peer, 'no srflx candidates', 'a1');
-    expect(coordinator.wantsUpgrade(live.get(peer)!)).toBe(false);
-    coordinator.maybeUpgrade(peer, { cooldown: false });
+    scan();
     await flushMicrotasks();
     expect(dials).toEqual([]);
     coordinator.dispose();
@@ -234,78 +244,62 @@ describe('DcUpgradeCoordinator disabled DC upgrade', () => {
 
   test('permanent failure hold expires after 60 min then one probe; a fresh failure re-arms', async () => {
     const scheduler = new ManualScheduler();
-    const { coordinator, live, dials } = makeCoordinator({
-      scheduler,
-      hasWsSecure: () => false,
-    });
+    const { coordinator, live, dials, scan } = makeCoordinator({ scheduler });
     const peer = 'peer-hold';
     live.set(peer, livePeer(peer, 'relay'));
     coordinator.dcBreaker.noteFailure(peer, 'no srflx candidates', 'h1');
-    coordinator.maybeUpgrade(peer, { cooldown: false });
-    await flushMicrotasks();
+    scan();
     expect(dials).toEqual([]);
 
     await scheduler.advance(PERMANENT_FAILURE_HOLD_MS - 1);
-    coordinator.maybeUpgrade(peer, { cooldown: false });
-    await flushMicrotasks();
+    scan();
     expect(dials).toEqual([]);
 
     await scheduler.advance(1);
-    coordinator.maybeUpgrade(peer, { cooldown: false });
-    await flushMicrotasks();
+    scan();
     expect(dials).toEqual([peer]);
 
-    coordinator.maybeUpgrade(peer, { cooldown: false });
-    await flushMicrotasks();
+    scan();
     expect(dials).toEqual([peer]);
 
     coordinator.dcBreaker.noteFailure(peer, 'no srflx candidates', 'h2');
-    coordinator.maybeUpgrade(peer, { cooldown: false });
-    await flushMicrotasks();
+    scan();
     expect(dials).toEqual([peer]);
 
     await scheduler.advance(PERMANENT_FAILURE_HOLD_MS);
-    coordinator.maybeUpgrade(peer, { cooldown: false });
-    await flushMicrotasks();
+    scan();
     expect(dials).toEqual([peer, peer]);
     coordinator.dispose();
   });
 
   test('released probe 建 DC 后立刻清 hold，不等 noteHealthy；新永久失败再武装', async () => {
     const scheduler = new ManualScheduler();
-    const { coordinator, live, dials } = makeCoordinator({
-      scheduler,
-      hasWsSecure: () => false,
-    });
+    const { coordinator, live, dials, scan } = makeCoordinator({ scheduler });
     const peer = 'peer-established';
     live.set(peer, livePeer(peer, 'relay'));
     coordinator.dcBreaker.noteFailure(peer, 'no srflx candidates', 'e1');
-    coordinator.maybeUpgrade(peer, { cooldown: false });
-    await flushMicrotasks();
+    scan();
     expect(dials).toEqual([]);
     await scheduler.advance(PERMANENT_FAILURE_HOLD_MS);
-    coordinator.maybeUpgrade(peer, { cooldown: false });
-    await flushMicrotasks();
+    scan();
     expect(dials).toEqual([peer]);
     expect(isBackgroundDcUpgradeBlocked(coordinator.dcBreaker, peer, scheduler.now())).toBe(true);
 
     coordinator.dcBreaker.noteChannelEstablished(peer, 'ok');
     expect(isBackgroundDcUpgradeBlocked(coordinator.dcBreaker, peer, scheduler.now())).toBe(false);
-    coordinator.maybeUpgrade(peer, { cooldown: false });
-    await flushMicrotasks();
+    scan();
     expect(dials).toEqual([peer, peer]);
 
     coordinator.dcBreaker.noteFailure(peer, 'no srflx candidates', 'e2');
     expect(isBackgroundDcUpgradeBlocked(coordinator.dcBreaker, peer, scheduler.now())).toBe(true);
-    coordinator.maybeUpgrade(peer, { cooldown: false });
-    await flushMicrotasks();
+    scan();
     expect(dials).toEqual([peer, peer]);
     coordinator.dispose();
   });
 
   test('a scheduled probe does not clear disabled; capability rearm does', async () => {
     const scheduler = new ManualScheduler();
-    const { coordinator, live, dials } = makeCoordinator({
+    const { coordinator, live, dials, scan } = makeCoordinator({
       scheduler,
       recordDialFailure: true,
     });
@@ -314,12 +308,9 @@ describe('DcUpgradeCoordinator disabled DC upgrade', () => {
     disablePeer(coordinator, peer);
     expect(coordinator.dcBreaker.isDisabled(peer)).toBe(true);
     await scheduler.advance(RTC_DIAL_FORCE_PROBE_MS + RTC_DIAL_FORCE_PROBE_JITTER_MS);
-    coordinator.scanPeers();
+    scan();
     await flushMicrotasks();
     expect(dials).toEqual([peer]);
-    expect(coordinator.dcBreaker.isDisabled(peer)).toBe(true);
-    coordinator.onPeerReconnected(peer);
-    await flushMicrotasks();
     expect(coordinator.dcBreaker.isDisabled(peer)).toBe(true);
     coordinator.onPeerCapabilitiesChanged(peer);
     expect(coordinator.dcBreaker.isDisabled(peer)).toBe(false);
@@ -347,7 +338,7 @@ describe('DcUpgradeCoordinator disabled DC upgrade', () => {
     missing.coordinator.armDcUpgradeRetry('missing');
     missing.live.delete('missing');
     await missingScheduler.advance(RTC_DIAL_FORCE_PROBE_MS + RTC_DIAL_FORCE_PROBE_JITTER_MS);
-    missing.coordinator.scanPeers();
+    missing.scan();
     await flushMicrotasks();
     expect(missing.dials).toEqual([]);
 
@@ -359,7 +350,7 @@ describe('DcUpgradeCoordinator disabled DC upgrade', () => {
     unavailable.coordinator.armDcUpgradeRetry('unavailable');
     unavailable.availability.dc = false;
     await unavailableScheduler.advance(RTC_DIAL_FORCE_PROBE_MS + RTC_DIAL_FORCE_PROBE_JITTER_MS);
-    unavailable.coordinator.scanPeers();
+    unavailable.scan();
     await flushMicrotasks();
     expect(unavailable.dials).toEqual([]);
     expect(unavailable.lostDirect.has('unavailable')).toBe(true);
@@ -367,27 +358,6 @@ describe('DcUpgradeCoordinator disabled DC upgrade', () => {
 });
 
 describe('DcUpgradeCoordinator relay flap vs presence return', () => {
-  test('a relay session flap does not rearm or reset escalation', () => {
-    const scheduler = new ManualScheduler();
-    const { coordinator, live } = makeCoordinator({ scheduler });
-    const peer = 'ec42f364';
-    live.set(peer, livePeer(peer, 'relay'));
-    climbDisabled(coordinator, scheduler, peer);
-    const before = coordinator.dcBreaker.snapshot(peer);
-    expect(before.disabled).toBe(true);
-    expect(before.level).toBe(5);
-
-    coordinator.onPeerReconnected(peer);
-    scheduler.nowMs += 60 * 60 * 1000;
-    coordinator.onPeerReconnected(peer);
-    expect(coordinator.dcBreaker.snapshot(peer)).toMatchObject({
-      disabled: true,
-      level: before.level,
-      failures: before.failures,
-    });
-    coordinator.dispose();
-  });
-
   test('presence return after a long absence probes once and keeps escalation', async () => {
     const scheduler = new ManualScheduler();
     const { coordinator, live, dials } = makeCoordinator({ scheduler });
@@ -436,186 +406,22 @@ function climbDisabled(
   }
 }
 
-describe('DcUpgradeCoordinator ws-secure vs DC inflight', () => {
-  test('dc inflight does not suppress a ws-secure upgrade on live relay', async () => {
-    const { coordinator, live, dials } = makeCoordinator({ dcInflight: () => true });
-    const peer = 'peer-ws';
-    live.set(peer, livePeer(peer, 'relay'));
-    coordinator.maybeUpgrade(peer, { cooldown: false });
-    await flushMicrotasks();
-    expect(dials).toEqual([peer]);
-    coordinator.dispose();
-  });
-
-  test('dc inflight still coalesces a dc-only upgrade', async () => {
-    const { coordinator, live, dials } = makeCoordinator({
-      dcInflight: () => true,
-      hasWsSecure: () => false,
-    });
-    const peer = 'peer-dc';
-    live.set(peer, livePeer(peer, 'ws-secure'));
-    coordinator.maybeUpgrade(peer, { cooldown: false });
-    await flushMicrotasks();
-    expect(dials).toEqual([]);
-    coordinator.dispose();
-  });
-});
-
-describe('DcUpgradeCoordinator.willAttemptUpgrade', () => {
-  test('熔断健康且无排队升级时不算 pending', () => {
-    const { coordinator, live } = makeCoordinator();
-    const peer = 'peer-idle';
-    live.set(peer, livePeer(peer, 'ws-secure'));
-    expect(coordinator.wantsUpgrade(live.get(peer)!)).toBe(true);
-    expect(coordinator.willAttemptUpgrade(peer)).toBe(false);
-    coordinator.dispose();
-  });
-
-  test('coalesced / scheduled 且未冷却、非 lost-direct 时为 true', () => {
-    const { coordinator, live } = makeCoordinator({ dcInflight: () => true });
-    const peer = 'peer-queued';
-    live.set(peer, livePeer(peer, 'ws-secure'));
-    coordinator.maybeUpgrade(peer, { cooldown: false });
-    expect(coordinator.upgradeGate.get(peer)?.coalesced).toBe(true);
-    expect(coordinator.willAttemptUpgrade(peer)).toBe(true);
-    coordinator.dispose();
-  });
-
-  test('in-flight maybeUpgrade marks coalesced without a 0-wait reschedule', () => {
-    const scheduler = new ManualScheduler();
-    const { coordinator, live } = makeCoordinator({
-      scheduler,
-      dcInflight: () => true,
-      hasWsSecure: () => false,
-    });
-    const peer = 'peer-inflight';
-    live.set(peer, livePeer(peer, 'ws-secure'));
-    coordinator.maybeUpgrade(peer, { cooldown: false });
-    expect(coordinator.upgradeGate.get(peer)?.coalesced).toBe(true);
-    expect(scheduler.sleeps).toEqual([BLOCKED_UPGRADE_RETRY_MS]);
-    expect(scheduler.sleeps.every((ms) => ms > 0)).toBe(true);
-    coordinator.dispose();
-  });
-
-  test('只是在等 quiesce 探测回包时不算即将拨号', () => {
-    const { coordinator, live } = makeCoordinator();
-    const peer = 'peer-quiesce';
-    live.set(peer, { ...livePeer(peer, 'ws-secure'), quiesceCapable: false });
-    coordinator.maybeUpgrade(peer, { cooldown: false });
-    expect(coordinator.upgradeGate.get(peer)?.coalesced).toBe(true);
-    expect(coordinator.willAttemptUpgrade(peer)).toBe(false);
-    coordinator.dispose();
-  });
-
-  test('冷却中或 lost-direct 退避时不算即将拨号', () => {
-    const scheduler = new ManualScheduler();
-    const cooling = makeCoordinator({ scheduler, dcInflight: () => true });
-    const peer = 'peer-hold';
-    cooling.live.set(peer, livePeer(peer, 'ws-secure'));
-    cooling.coordinator.maybeUpgrade(peer, { cooldown: false });
-    cooling.coordinator.ensureGate(peer).nextEligibleAt = scheduler.nowMs + 10_000;
-    expect(cooling.coordinator.willAttemptUpgrade(peer)).toBe(false);
-
-    const lost = makeCoordinator({ scheduler });
-    lost.live.set(peer, livePeer(peer, 'ws-secure'));
-    lost.coordinator.ensureGate(peer).coalesced = true;
-    lost.lostDirect.add(peer);
-    expect(lost.coordinator.willAttemptUpgrade(peer)).toBe(false);
-    cooling.coordinator.dispose();
-    lost.coordinator.dispose();
-  });
-});
-
-describe('DcUpgradeCoordinator blocked inflight resume', () => {
-  test('pending dial completion resumes a coalesced upgrade', async () => {
-    const { coordinator, live, pending, dials } = makeCoordinator({ hasWsSecure: () => false });
-    const peer = 'peer-pending';
-    live.set(peer, livePeer(peer, 'ws-secure'));
-    const held = Promise.withResolvers<LinkSession>();
-    pending.set(peer, held.promise);
-    coordinator.maybeUpgrade(peer, { cooldown: false });
-    expect(dials).toEqual([]);
-    expect(coordinator.upgradeGate.get(peer)?.coalesced).toBe(true);
-
-    pending.delete(peer);
-    held.resolve(fakeSession());
-    await flushMicrotasks();
-    expect(dials).toEqual([peer]);
-    coordinator.dispose();
-  });
-
-  test('dc inflight uses a short cooldown then dials once clear', async () => {
-    let inflight = true;
-    const scheduler = new ManualScheduler();
-    const { coordinator, live, dials } = makeCoordinator({
-      scheduler,
-      dcInflight: () => inflight,
-      hasWsSecure: () => false,
-    });
-    const peer = 'peer-dc-block';
-    live.set(peer, livePeer(peer, 'ws-secure'));
-    coordinator.maybeUpgrade(peer, { cooldown: false });
-    expect(dials).toEqual([]);
-    expect(scheduler.sleeps).toEqual([BLOCKED_UPGRADE_RETRY_MS]);
-
-    await scheduler.advance(BLOCKED_UPGRADE_RETRY_MS);
-    await flushMicrotasks();
-    expect(dials).toEqual([]);
-    expect(scheduler.sleeps.filter((ms) => ms === BLOCKED_UPGRADE_RETRY_MS).length).toBe(2);
-
-    inflight = false;
-    await scheduler.advance(BLOCKED_UPGRADE_RETRY_MS);
-    await flushMicrotasks();
-    expect(dials).toEqual([peer]);
-    coordinator.dispose();
-  });
-});
-
 describe('DcUpgradeCoordinator review fixes', () => {
   test('lostDirect does not block the retry ladder or the scan', async () => {
-    const { coordinator, live, dials, lostDirect } = makeCoordinator({
-      hasWsSecure: () => false,
-    });
+    const { coordinator, live, dials, lostDirect, scan } = makeCoordinator();
     const peer = 'p';
     live.set(peer, livePeer(peer, 'relay'));
     lostDirect.add(peer);
     coordinator.armDcUpgradeRetry(peer);
-    coordinator.scanPeers();
+    scan();
     await flushMicrotasks();
     expect(dials).toEqual([peer]);
     coordinator.dispose();
   });
 
-  test('relay with a ws-secure candidate upgrades when DC is incapable or cooling', async () => {
-    const incapable = makeCoordinator({
-      hasWsSecure: () => true,
-    });
-    incapable.availability.dc = false;
-    incapable.live.set('p', livePeer('p', 'relay'));
-    incapable.coordinator.maybeUpgrade('p', { cooldown: false });
-    await flushMicrotasks();
-    expect(incapable.dials).toEqual(['p']);
-    incapable.coordinator.dispose();
-
-    const cooling = makeCoordinator({ hasWsSecure: () => true });
-    cooling.live.set('p', livePeer('p', 'relay'));
-    for (let i = 0; i < 3; i += 1) {
-      cooling.coordinator.dcBreaker.beginAttempt('p', `a${i}`);
-      cooling.coordinator.dcBreaker.noteFailure('p', 'timeout', `a${i}`);
-    }
-    expect(cooling.coordinator.dcBreaker.shouldTry('p').allow).toBe(false);
-    cooling.coordinator.maybeUpgrade('p', { cooldown: false });
-    await flushMicrotasks();
-    expect(cooling.dials).toEqual(['p']);
-    cooling.coordinator.dispose();
-  });
-
   test('uplink switch keeps a decline retryAfter and does not dial immediately', async () => {
     const scheduler = new ManualScheduler();
-    const { coordinator, live, dials } = makeCoordinator({
-      scheduler,
-      hasWsSecure: () => true,
-    });
+    const { coordinator, live, dials } = makeCoordinator({ scheduler });
     live.set('p', livePeer('p', 'relay'));
     const until = scheduler.nowMs + 120_000;
     coordinator.dcBreaker.noteRemoteRefusal('p', until);
@@ -626,38 +432,84 @@ describe('DcUpgradeCoordinator review fixes', () => {
     expect(coordinator.dcBreaker.shouldTry('p').until).toBe(until);
     coordinator.dispose();
   });
+});
 
-  test('a DC decline does not block relay to ws-secure, and skips the DC leg', async () => {
+describe('DcUpgradeCoordinator DC-loss retry over open DC paths', () => {
+  test('a standby DC path stops the retry ladder; losing it re-arms', async () => {
     const scheduler = new ManualScheduler();
-    const { coordinator, live, dials, skips } = makeCoordinator({
-      scheduler,
-      hasWsSecure: () => true,
-    });
-    live.set('p', livePeer('p', 'relay'));
-    coordinator.dcBreaker.noteRemoteRefusal('p', scheduler.nowMs + 20 * 60_000);
-    coordinator.maybeUpgrade('p', { cooldown: false });
-    await flushMicrotasks();
-    expect(dials).toEqual(['p']);
-    expect(skips).toEqual([true]);
+    const { coordinator, live, dcPaths, dials } = makeCoordinator({ scheduler });
+    const peer = 'p-standby';
+    live.set(peer, livePeer(peer, 'ws-secure'));
+    dcPaths.set(peer, livePeer(peer, 'dc'));
+    coordinator.armDcUpgradeRetry(peer);
+    expect(coordinator.dcUpgradeRetry.has(peer)).toBe(false);
+    dcPaths.delete(peer);
+    coordinator.armDcUpgradeRetry(peer);
+    expect(scheduler.sleeps).toEqual([5_000]);
+    await scheduler.advance(5_000);
+    expect(dials).toEqual([peer]);
     coordinator.dispose();
   });
 
-  test('a no-srflx hold still skips DC when a ws-secure candidate exists', async () => {
+  test('health renewal covers a standby DC path that lived past the healthy window', () => {
     const scheduler = new ManualScheduler();
-    const { coordinator, live, dials, skips } = makeCoordinator({
-      scheduler,
-      hasWsSecure: () => true,
-    });
-    const peer = 'p';
-    live.set(peer, livePeer(peer, 'relay'));
-    coordinator.dcBreaker.noteFailure(peer, 'no srflx candidates', 'a1');
-    expect(isBackgroundDcUpgradeBlocked(coordinator.dcBreaker, peer, scheduler.nowMs)).toBe(true);
-    coordinator.maybeUpgrade(peer, { cooldown: false });
-    await flushMicrotasks();
-    expect(dials).toEqual([peer]);
-    expect(skips).toEqual([true]);
-    expect(isBackgroundDcUpgradeBlocked(coordinator.dcBreaker, peer, scheduler.nowMs)).toBe(true);
+    const { coordinator, live, dcPaths } = makeCoordinator({ scheduler, dcProven: true });
+    const peer = 'p-health';
+    live.set(peer, livePeer(peer, 'ws-secure'));
+    dcPaths.set(peer, { ...livePeer(peer, 'dc'), linkSinceAt: scheduler.nowMs });
+    coordinator.dcBreaker.noteFailure(peer, 'timeout', 'h1');
     expect(coordinator.dcBreaker.snapshot(peer).failures).toBe(1);
+    scheduler.nowMs += 10 * 60 * 1000;
+    coordinator.noteLiveDcHealth();
+    expect(coordinator.dcBreaker.snapshot(peer).failures).toBe(0);
+    coordinator.dispose();
+  });
+
+  test('a due disabled probe that ensurePaths does not dial ends the chain (no 0 ms loop)', async () => {
+    const scheduler = new ManualScheduler();
+    const { coordinator, live, dials, policy } = makeCoordinator({ scheduler });
+    const peer = 'p-blocked';
+    live.set(peer, livePeer(peer, 'relay'));
+    disablePeer(coordinator, peer);
+    policy.dialBlocked = true;
+    coordinator.armDcUpgradeRetry(peer);
+    expect(scheduler.sleeps).toHaveLength(1);
+    await scheduler.advance(RTC_DIAL_FORCE_PROBE_MS + RTC_DIAL_FORCE_PROBE_JITTER_MS);
+    await scheduler.advance(0);
+    expect(dials).toEqual([]);
+    expect(scheduler.sleeps).toHaveLength(1);
+    expect(coordinator.dcUpgradeRetry.has(peer)).toBe(false);
+    coordinator.dispose();
+  });
+
+  test('mode relay: a due probe cancels the chain instead of re-arming at 0 ms', async () => {
+    const scheduler = new ManualScheduler();
+    const { coordinator, live, dials, policy } = makeCoordinator({ scheduler });
+    const peer = 'p-relay-mode';
+    live.set(peer, livePeer(peer, 'relay'));
+    disablePeer(coordinator, peer);
+    coordinator.armDcUpgradeRetry(peer);
+    policy.relayMode = true;
+    await scheduler.advance(RTC_DIAL_FORCE_PROBE_MS + RTC_DIAL_FORCE_PROBE_JITTER_MS);
+    await scheduler.advance(0);
+    expect(dials).toEqual([]);
+    expect(scheduler.sleeps.filter((ms) => ms === 0)).toEqual([]);
+    expect(coordinator.dcUpgradeRetry.has(peer)).toBe(false);
+    coordinator.dispose();
+  });
+
+  test('mode relay: a non-disabled retry chain stops at its next tick instead of idling', async () => {
+    const scheduler = new ManualScheduler();
+    const { coordinator, live, dials, policy } = makeCoordinator({ scheduler });
+    const peer = 'p-relay-mode-retry';
+    live.set(peer, livePeer(peer, 'relay'));
+    coordinator.armDcUpgradeRetry(peer);
+    expect(coordinator.dcUpgradeRetry.has(peer)).toBe(true);
+    policy.relayMode = true;
+    await scheduler.advance(120_000);
+    await scheduler.advance(0);
+    expect(dials).toEqual([]);
+    expect(coordinator.dcUpgradeRetry.has(peer)).toBe(false);
     coordinator.dispose();
   });
 });

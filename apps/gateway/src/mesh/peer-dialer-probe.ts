@@ -2,11 +2,12 @@ import type { LinkSession } from '@vibeterm/shared/link';
 import { type RankableIfaceAddr, localNetworkFingerprint } from './address-class';
 import { parseEndpoints } from './peer-dc-upgrade';
 import { finishDirectAttemptRecord } from './peer-dialer-dc-gate';
-import { openPeerRelaySession } from './peer-dialer-relay';
+import { type RelayRegister, openPeerRelaySession } from './peer-dialer-relay';
 import type { PeerDialerDeps } from './peer-dialer-types';
 import { type DirectAttemptRecord, emptyDirectAttempt } from './peer-direct-attempt';
 import { canonicalEndpointSet } from './peer-endpoint-backoff';
 import type { PeerManagerState } from './peer-manager-state';
+import { openPathOfTransport } from './peer-paths';
 import type { WsSecureDialOpts } from './peer-ws-reroll-dial';
 import type { RtcPeerManager } from './rtc';
 import { NodeUnreachableError } from './types';
@@ -77,38 +78,42 @@ export function syncDialerPeerEndpoints(ctx: DialerProbeCtx, nodeId: string): vo
 
 type RememberKeys = (session: LinkSession, sendKey?: Uint8Array, recvKey?: Uint8Array) => void;
 
-export function dialRelayUntrackedSession(
-  state: PeerManagerState,
-  remember: RememberKeys,
-  nodeId: string
-): Promise<LinkSession> {
-  return openPeerRelaySession({
-    host: state,
-    nodeId,
-    gen: state.generation,
-    rememberKeys: remember,
-    track: (session) => session,
-  });
+/** 握手完成的中继 session 由本端发起，登记为 relay 路径，viaRelay 随路径保存。 */
+export function relayPathRegister(state: PeerManagerState, deps: PeerDialerDeps): RelayRegister {
+  return (session, peerNodeId, gen, viaRelay) =>
+    deps.registerPath({
+      session,
+      peerNodeId,
+      transport: 'relay',
+      initiatedBy: state.identity.nodeId,
+      gen,
+      meta: viaRelay ? { viaRelay } : {},
+    });
 }
 
-export function dialRelayOnlySession(
+/**
+ * 中继路径拨号：已有打开的中继路径就直接用（`allowSecond`：选中的中继换了，照样再拨一条）；
+ * 新 session 登记为路径（有 live 时进 standby）。
+ */
+export function dialRelayPathSession(
   state: PeerManagerState,
   deps: PeerDialerDeps,
   remember: RememberKeys,
   nodeId: string,
-  opts?: { background?: boolean }
+  opts?: { background?: boolean; allowSecond?: boolean }
 ): Promise<LinkSession> {
-  const existing = state.live.get(nodeId);
-  if (existing?.transport === 'relay') return Promise.resolve(existing.session);
+  const existing = openPathOfTransport(state, nodeId, 'relay');
+  if (existing && opts?.allowSecond !== true) return Promise.resolve(existing.session);
+  // allowSecond：新的一条不能再落在已有中继路径所经的中继上。
+  const current = existing ? (existing.viaRelay ?? state.relayPresence?.primaryUrl()) : null;
+  const exclude = current ? [current] : undefined;
   return openPeerRelaySession({
     host: state,
     nodeId,
     gen: state.generation,
     rememberKeys: remember,
-    track: (session, id, g) =>
-      deps.trackRelay
-        ? deps.trackRelay(session, id, g)
-        : deps.track(session, id, 'relay', state.identity.nodeId, g),
+    register: relayPathRegister(state, deps),
     background: opts?.background === true,
+    ...(exclude ? { excludeRelays: exclude } : {}),
   });
 }

@@ -35,7 +35,6 @@ const RETRYABLE_KINDS = new Set<string>(['offline', 'unknown-target']);
 const SKIP_KINDS = new Set([
   'aborted',
   'breaker_cooling',
-  'simultaneous-dial',
   'stale',
   'not-trusted',
   'skip',

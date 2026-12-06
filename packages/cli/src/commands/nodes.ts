@@ -19,6 +19,7 @@ import {
 import type { CliContext } from '../core/context';
 import { AuthError, CliError, NotFoundError, UsageError } from '../core/errors';
 import { renameNodeViaKeyLog, revokeNode } from '../core/nodes-keylog';
+import { formatNodePaths } from '../core/nodes-paths';
 import { printPortsTable } from '../core/nodes-ports';
 import {
   appendRelayMetaKey,
@@ -209,6 +210,7 @@ const show: SubHandler = async (ctx, _flags, positionals) => {
     ctx.out.line(`version        ${dash(node.version)}`);
     ctx.out.line(`address        ${address}`);
     ctx.out.line(`rttMs          ${dash(node.rttMs)}`);
+    ctx.out.line(`paths          ${formatNodePaths(node)}`);
     ctx.out.line(`peerAddress    ${dash(node.peerAddress)}`);
     ctx.out.line(`directCapable  ${yn(node.direct_capable)}`);
     ctx.out.line(`endpoints      ${(node.endpoints ?? []).join(', ') || '-'}`);

@@ -344,6 +344,18 @@ describe('RtcDialBreaker', () => {
     expect(breaker.shouldAcceptAnswer(peer)).toBe(false);
   });
 
+  test('a health tick that does not reset keeps the answer rate and the remote refusal', () => {
+    const now = 1_000;
+    const breaker = new RtcDialBreaker({ now: () => now });
+    const peer = 'p-health-tick';
+    breaker.noteAnswerAccepted(peer);
+    breaker.noteRemoteRefusal(peer, now + 60_000);
+    expect(breaker.shouldAcceptAnswer(peer)).toBe(false);
+    expect(breaker.noteHealthy(peer, now, { ageMs: 1_000, proven: true })).toBe(false);
+    expect(breaker.shouldAcceptAnswer(peer)).toBe(false);
+    expect(breaker.shouldTry(peer).until).toBe(now + 60_000);
+  });
+
   test('a finished peer-initiated attempt clears the answer rate', () => {
     let now = 5_000;
     const breaker = new RtcDialBreaker({ now: () => now });

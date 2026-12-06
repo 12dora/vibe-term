@@ -1,15 +1,25 @@
 import type { LinkSession } from '@vibeterm/shared/link';
 import type { NodeSessionStore } from '../auth/node-session-store';
 import type { WebSocketServer } from '../ws';
-import type { UpgradeGate } from './peer-dc-upgrade';
 import type { LivePeer } from './peer-reconnect-wake';
 import type { IncomingWakeGate } from './peer-rtc-wake';
 import type { RelayDialBreaker, RelayDialBreakerSnapshot } from './relay-dial-breaker';
-import type { TrackIntercept, TrackInterceptInput } from './route-degrade';
-import type { CandidateOffer } from './route-degrade-hold';
 import type { RtcDialBreaker, RtcDialBreakerSnapshot } from './rtc/rtc-dial-breaker';
+import type { InstallMeta } from './session-binding';
 import type { DispatchHttp, PeerReach, PeerTransportKind } from './types';
 import type { GatewaySessionClose } from './ws-stream-target';
+
+/** 每条新 session（拨出、入站、前台、后台）登记成路径的唯一入口。 */
+export type RegisterPathInput = {
+  session: LinkSession;
+  peerNodeId: string;
+  transport: PeerTransportKind;
+  initiatedBy: string;
+  gen: number;
+  meta?: InstallMeta;
+};
+
+export type RegisterPath = (input: RegisterPathInput) => LinkSession | null;
 
 export type PeerLiveRegistryDeps = {
   dcBreaker: RtcDialBreaker;
@@ -19,37 +29,27 @@ export type PeerLiveRegistryDeps = {
   sendPeerStatus: (live: LivePeer) => void;
   sendLinkHello: (live: LivePeer) => void;
   restartQuiesce: (live: LivePeer) => void;
-  probeQuiesce: (live: LivePeer) => void;
   clearDirectFailure: (nodeId: string) => void;
-  parkInbound: (
-    peerNodeId: string,
-    session: LinkSession,
-    transport: PeerTransportKind,
-    initiatedBy: string,
-    gen: number,
-    remoteAddress: string | null
-  ) => void;
-  dropParked: (nodeId: string, reason: string) => void;
-  activateParked: (nodeId: string) => void;
   retirePeer: (prev: LivePeer, reason: string) => void;
   finishRetire: (live: LivePeer, reason?: string) => void;
   armRetireTimer: (live: LivePeer, reason?: string) => void;
   maybeFinishRetire: (live: LivePeer, reason?: string) => void;
   nextDcAttemptId: () => string;
-  armDcHealthTimer: (nodeId: string, attemptId: string) => void;
-  cancelDcHealthTimer: (nodeId: string) => void;
   armDcUpgradeRetry: (nodeId: string) => void;
   cancelDcUpgradeRetry: (nodeId: string) => void;
-  ensureGate: (nodeId: string) => UpgradeGate;
   ensureIncomingWakeGate: (nodeId: string) => IncomingWakeGate;
-  onPeerReconnected: (nodeId: string) => void;
   notifyTransport: (nodeId: string) => void;
   notifyLive: (nodeId: string, session: LinkSession) => void;
-  onRttSample: (live: LivePeer, sampleMs: number) => void;
-  interceptTrack?: (input: TrackInterceptInput) => TrackIntercept;
-  offerCandidate?: (input: CandidateOffer) => 'held' | 'installed' | 'rejected';
-  dropCandidates?: (peerId: string, reason?: string) => void;
-  promoteHeldCandidate?: (peerId: string) => void;
+  /** 选路：每个 pong、路径开 / 关 / 失健康后调用；`lost` 是刚摘下的 live。 */
+  evaluate: (nodeId: string, lost?: LivePeer) => void;
+  /** mode=relay 时直连 session 不登记。 */
+  allowsDirect: () => boolean;
+  /** 路径评分更新：重掷按同传输最佳评分判定。 */
+  onPathScore: (path: LivePeer) => void;
+  /** 对端全部路径拆光（空闲 / 撤销 / 停机）：清掉选路与补路径的每对端状态。 */
+  forgetPeer?: (nodeId: string) => void;
+  /** 选路换了 live：把旧 live 上可续传的长流迁过去（A15）。 */
+  onLiveSwitched?: (peerId: string, prev: LivePeer, next: LivePeer) => void;
 };
 
 export type PeerLiveRegistryOptions = {
@@ -76,6 +76,7 @@ export type PeerLiveRegistryOptions = {
         reach: PeerReach;
         transport: PeerTransportKind | null;
         rttMs: number | null;
+        hasOpenDc?: boolean;
         dcBreaker?: RtcDialBreakerSnapshot;
         relayBreaker?: RelayDialBreakerSnapshot;
       }) => void)

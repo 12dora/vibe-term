@@ -28,7 +28,15 @@ describe('PeerLiveRegistry', () => {
       onLinkInfo: null,
       deps: {} as PeerLiveRegistryDeps,
     });
-    expect(registry.track(session, nodeId, 'ws-secure', 'self', 1)).toBeNull();
+    expect(
+      registry.registerPath({
+        session,
+        peerNodeId: nodeId,
+        transport: 'ws-secure',
+        initiatedBy: 'self',
+        gen: 1,
+      })
+    ).toBeNull();
     expect(closed).toEqual(['self']);
     expect(state.live.size).toBe(0);
   });

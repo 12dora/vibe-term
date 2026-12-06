@@ -1,11 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { type LinkSession, createInMemoryLinkPair } from '@vibeterm/shared/link';
 import { encodeCtlMessage } from './ctl';
+import { PathSelector, defaultRouteModeHolder } from './path-selector';
 import {
   DC_STABLE_HOLD_CAP,
   UnstableDcBackoff,
-  isLiveDcProven,
-  markLiveDcProven,
   noteIncomingRouteClose,
   notePeerDcStableHold,
   peerSupportsDcStableHold,
@@ -17,14 +16,8 @@ import { noteDialDcFailure } from './peer-dialer-dc-gate';
 import { PeerEndpointBackoff } from './peer-endpoint-backoff';
 import { PeerLinkDrain } from './peer-link-drain';
 import { PeerLiveRegistry } from './peer-live-registry';
-import {
-  DC_MIN_STABLE_MS,
-  DC_UNSTABLE_BACKOFF_MS,
-  PEER_PING_INTERVAL_MS,
-  PEER_RETIRE_MAX_MS,
-  PEER_RETIRE_MIN_MS,
-  createPeerManagerState,
-} from './peer-manager-state';
+import { createPeerManagerState } from './peer-manager-state';
+import { openPathsOf } from './peer-paths';
 import type { LivePeer } from './peer-reconnect-wake';
 import { resetDcLinkProofForTests } from './rtc/dc-link-proof';
 import { RTC_DIAL_BREAKER_HEALTHY_MS, RtcDialBreaker } from './rtc/rtc-dial-breaker';
@@ -83,10 +76,6 @@ function makeHarness() {
   const unstableCalls: UnstableCall[] = [];
   const refusals: Array<number | null> = [];
   const established: string[] = [];
-  const gates = new Map<
-    string,
-    { failures: number; nextEligibleAt: number; coalesced: boolean; scheduled: boolean }
-  >();
   const wakes = new Map<
     string,
     { nextEligibleAt: number; verifyTokens: number; verifyRefillAt: number }
@@ -94,18 +83,14 @@ function makeHarness() {
   const sendCtl = (live: LivePeer, msg: Record<string, unknown>) => {
     live.session.ctl.send(encodeCtlMessage(msg as { t: string }));
   };
-  const late: { registry?: PeerLiveRegistry } = {};
+  const late: { registry?: PeerLiveRegistry; selector?: PathSelector } = {};
   const drain = new PeerLinkDrain(state, {
-    clearIdle: (live) => late.registry?.clearIdle(live),
     sendPeerCtl: sendCtl,
-    maybeUpgrade: () => {},
-    armDcUpgradeRetry: () => {},
-    onPeerReconnected: () => {},
-    hasCoalescedUpgrade: () => false,
     extraHelloCaps: () => [],
     noteHelloCaps: () => {},
     onRerollRequest: () => {},
-    track: (...args) => late.registry?.track(...args) ?? null,
+    evaluate: (nodeId, lost) => late.selector?.evaluate(nodeId, lost),
+    pathsChanged: (nodeId, hadOpenDc) => late.registry?.pathsChanged(nodeId, hadOpenDc),
   });
   const breaker = {
     noteFailure: (_peer: string, kind: string, attemptId?: string) => {
@@ -147,28 +132,14 @@ function makeHarness() {
       sendPeerStatus: () => {},
       sendLinkHello: (live) => drain.sendLinkHello(live),
       restartQuiesce: (live) => drain.restartQuiesce(live),
-      probeQuiesce: (live) => drain.probeQuiesce(live),
       clearDirectFailure: () => {},
-      parkInbound: (...args) => drain.parkInbound(...args),
-      dropParked: (nodeId, reason) => drain.dropParked(nodeId, reason),
-      activateParked: (nodeId) => drain.activateParked(nodeId),
       retirePeer: (prev, reason) => drain.retirePeer(prev, reason),
       finishRetire: (live, reason) => drain.finishRetire(live, reason),
       armRetireTimer: (live, reason) => drain.armRetireTimer(live, reason),
       maybeFinishRetire: (live, reason) => drain.maybeFinishRetire(live, reason),
       nextDcAttemptId: () => 'dc:auto',
-      armDcHealthTimer: () => {},
-      cancelDcHealthTimer: () => {},
       armDcUpgradeRetry: () => {},
       cancelDcUpgradeRetry: () => {},
-      ensureGate: (id) => {
-        let gate = gates.get(id);
-        if (!gate) {
-          gate = { failures: 0, nextEligibleAt: 0, coalesced: false, scheduled: false };
-          gates.set(id, gate);
-        }
-        return gate;
-      },
       ensureIncomingWakeGate: (id) => {
         let wake = wakes.get(id);
         if (!wake) {
@@ -177,14 +148,35 @@ function makeHarness() {
         }
         return wake;
       },
-      onPeerReconnected: () => {},
       notifyTransport: () => {},
       notifyLive: () => {},
-      onRttSample: () => {},
+      evaluate: (nodeId, lost) => late.selector?.evaluate(nodeId, lost),
+      allowsDirect: () => true,
+      onPathScore: () => {},
     },
   });
+  late.selector = new PathSelector({
+    state,
+    mode: defaultRouteModeHolder(),
+    onLiveChanged: (peerId, next) => registry.onLiveChanged(peerId, next),
+    retire: (path, reason) => drain.retirePeer(path, reason),
+    closeForRelayMode: () => {},
+    ensurePaths: () => {},
+    dialRelay: async () => null,
+    multiPath: () => false,
+  });
   late.registry = registry;
-  return { scheduler, state, registry, drain, failures, unstableCalls, established, refusals };
+  return {
+    scheduler,
+    state,
+    registry,
+    drain,
+    breaker,
+    failures,
+    unstableCalls,
+    established,
+    refusals,
+  };
 }
 
 function installRelayThenDc(h: ReturnType<typeof makeHarness>, attempt = 'dc:1', capable = true) {
@@ -195,8 +187,11 @@ function installRelayThenDc(h: ReturnType<typeof makeHarness>, attempt = 'dc:1',
   void relay.closed.then((info) => {
     relayReason = info.reason;
   });
-  h.registry.track(relay, PEER, 'relay', SELF, 0, true);
-  h.registry.track(dc, PEER, 'dc', SELF, 0, false, null, attempt);
+  track(h, relay, 'relay', undefined, true);
+  track(h, dc, 'dc', attempt);
+  // 晚到的 DC 在 relay 未测出评分时即接管 live（A16）；relay 退成 standby，再由本端退役。
+  const relayRow = openPathsOf(h.state, PEER).find((row) => row.session === relay);
+  if (relayRow) h.drain.retirePeer(relayRow, 'replaced');
   return {
     relay,
     relayPeer,
@@ -205,96 +200,6 @@ function installRelayThenDc(h: ReturnType<typeof makeHarness>, attempt = 'dc:1',
     relayReason: () => relayReason,
   };
 }
-
-describe('unproven DC does not retire the previous relay', () => {
-  test('zero inbound keeps the relay through the min window and a 10s close restores it', async () => {
-    const h = makeHarness();
-    const link = installRelayThenDc(h);
-    const lines: string[] = [];
-    const orig = console.log;
-    console.log = (...args: unknown[]) => {
-      lines.push(args.map(String).join(' '));
-    };
-    try {
-      expect(h.state.live.get(PEER)?.transport).toBe('dc');
-      expect(h.established).toEqual(['dc:1']);
-      const retiring = [...(h.state.retiring.get(PEER) ?? [])];
-      expect(retiring.map((row) => row.session)).toEqual([link.relay]);
-      retiring[0]!.gotQuiesceAck = true;
-      retiring[0]!.gotPeerQuiesce = true;
-      h.drain.maybeFinishRetire(retiring[0]!);
-      expect(retiring[0]!.finishRetired).toBe(false);
-      expect(link.relayReason()).toBeUndefined();
-
-      h.scheduler.advance(PEER_RETIRE_MIN_MS);
-      await flush();
-      expect(link.relayReason()).toBeUndefined();
-      expect(h.state.live.get(PEER)?.session).toBe(link.dc);
-
-      h.scheduler.advance(10_000 - PEER_RETIRE_MIN_MS);
-      await flush();
-      expect(link.relayReason()).toBeUndefined();
-
-      link.dc.close('channel-closed');
-      await flush();
-      expect(h.state.live.get(PEER)?.session).toBe(link.relay);
-      expect(h.state.live.get(PEER)?.transport).toBe('relay');
-      expect(link.relayReason()).toBeUndefined();
-      expect(h.failures).toEqual([]);
-      expect(h.unstableCalls).toEqual([{ peer: PEER, cooldownMs: DC_UNSTABLE_BACKOFF_MS }]);
-      expect(
-        lines.some((line) => line.includes('dc drop') && line.includes('reason=channel-closed'))
-      ).toBe(true);
-      expect(
-        lines.some((line) => line.includes('proven=false') && line.includes('attempt=dc:1'))
-      ).toBe(true);
-    } finally {
-      console.log = orig;
-    }
-  });
-
-  test('an inbound ping does not prove; an answered pong retires only after the stable age', async () => {
-    const h = makeHarness();
-    const link = installRelayThenDc(h, 'dc:pong');
-    link.dcPeer.ctl.send(encodeCtlMessage({ t: 'ping' }));
-    await flush();
-    expect(isLiveDcProven(h.state.live.get(PEER)!)).toBe(false);
-
-    link.dcPeer.ctl.send(encodeCtlMessage({ t: 'pong', sentAt: 1 }));
-    await flush();
-    expect(isLiveDcProven(h.state.live.get(PEER)!)).toBe(false);
-
-    h.scheduler.advance(PEER_PING_INTERVAL_MS);
-    await flush();
-    const live = h.state.live.get(PEER);
-    expect(live?.transport).toBe('dc');
-    expect(link.relayReason()).toBeUndefined();
-    expect(live?.pingSentAt).not.toBeNull();
-    link.dcPeer.ctl.send(encodeCtlMessage({ t: 'pong', sentAt: live?.pingSentAt }));
-    await flush();
-    expect(isLiveDcProven(live!)).toBe(true);
-    expect(link.relayReason()).toBeUndefined();
-
-    h.scheduler.advance(DC_MIN_STABLE_MS - PEER_PING_INTERVAL_MS);
-    await flush();
-    expect(link.relayReason()).toBe('replaced');
-    expect(h.state.live.get(PEER)?.session).toBe(link.dc);
-    link.dc.close('liveness-timeout');
-    await flush();
-    expect(h.state.live.get(PEER)).toBeUndefined();
-    expect(h.failures).toEqual([]);
-    expect(h.unstableCalls).toEqual([{ peer: PEER, cooldownMs: DC_UNSTABLE_BACKOFF_MS }]);
-  });
-
-  test('an unproven DC is retired anyway at PEER_RETIRE_MAX_MS', async () => {
-    const h = makeHarness();
-    const link = installRelayThenDc(h);
-    h.scheduler.advance(PEER_RETIRE_MAX_MS);
-    await flush();
-    expect(link.relayReason()).toBe('replaced');
-    expect(h.state.live.get(PEER)?.transport).toBe('dc');
-  });
-});
 
 describe('established DC loss is not a dial failure', () => {
   test('pre-establish timeout is still counted', () => {
@@ -326,9 +231,6 @@ describe('established DC loss is not a dial failure', () => {
       await flush();
       expect(h.state.live.has(PEER)).toBe(false);
     }
-    trackDc(h, 'dc:promote');
-    h.registry.dropPeer(PEER, 'dc-promote-reject');
-    await flush();
     expect(h.failures).toEqual([]);
     expect(h.unstableCalls.map((call) => call.cooldownMs)).toEqual([
       unstableCooldownMs(1),
@@ -347,6 +249,7 @@ describe('established DC loss is not a dial failure', () => {
     const live = h.state.live.get(PEER);
     expect(live).toBeTruthy();
     noteIncomingRouteClose(
+      h.breaker,
       live as LivePeer,
       { reason: 'route-measure-reject', retryAfterMs: 60_000 },
       h.scheduler.now()
@@ -373,8 +276,8 @@ describe('established DC loss is not a dial failure', () => {
     for (let i = 0; i < 3; i += 1) {
       const [relay] = createInMemoryLinkPair();
       const [dc] = createInMemoryLinkPair();
-      if (!h.state.live.has(PEER)) h.registry.track(relay, PEER, 'relay', SELF, 0, true);
-      h.registry.track(dc, PEER, 'dc', SELF, 0, false, null, `dc:u${i}`);
+      if (!h.state.live.has(PEER)) track(h, relay, 'relay', undefined, true);
+      track(h, dc, 'dc', `dc:u${i}`);
       dc.close('channel-closed');
       await flush();
       expect(h.state.live.get(PEER)?.transport).toBe('relay');
@@ -424,8 +327,8 @@ describe('proven DC that dies at 10s', () => {
         peerNodeId: 'peer-b',
         transport: 'dc',
         linkSinceAt: openedAt,
+        dcLink: { proven: true },
       } as LivePeer;
-      markLiveDcProven(live);
       now += 10_100;
       settleEstablishedDcDrop({
         breaker,
@@ -455,7 +358,7 @@ describe('dc-stable-hold capability', () => {
     relayPeer.ctl.onMessage((bytes) => {
       seen.push(JSON.parse(new TextDecoder().decode(bytes)) as { t?: string; caps?: string[] });
     });
-    h.registry.track(relay, PEER, 'relay', SELF, 0, false);
+    track(h, relay, 'relay');
     await flush();
     expect(
       seen.some((msg) => msg.t === 'link.hello' && msg.caps?.includes(DC_STABLE_HOLD_CAP))
@@ -466,14 +369,6 @@ describe('dc-stable-hold capability', () => {
       caps: ['quiesce', DC_STABLE_HOLD_CAP],
     });
     expect(peerSupportsDcStableHold(PEER)).toBe(true);
-
-    const [dc] = createInMemoryLinkPair();
-    h.registry.track(dc, PEER, 'dc', SELF, 0, false, null, 'dc:cap');
-    const retiring = [...(h.state.retiring.get(PEER) ?? [])][0];
-    retiring!.gotQuiesceAck = true;
-    retiring!.gotPeerQuiesce = true;
-    h.drain.maybeFinishRetire(retiring!);
-    expect(retiring!.finishRetired).toBe(false);
   });
 
   test('without the cap, quiesce acks retire immediately and the death counts', async () => {
@@ -492,35 +387,22 @@ describe('dc-stable-hold capability', () => {
     expect(h.unstableCalls).toEqual([]);
   });
 
-  test('remote measure keeps a stable DC relay until the 30s cap', async () => {
-    const h = makeHarness();
-    const link = installRelayThenDc(h, 'dc:measure');
-    markLiveDcProven(h.state.live.get(PEER)!);
-    h.state.remoteMeasureUntil.set(PEER, Date.now() + 60_000);
-    h.scheduler.advance(DC_MIN_STABLE_MS);
-    await flush();
-    expect(link.relayReason()).toBeUndefined();
-    h.scheduler.advance(PEER_RETIRE_MAX_MS - DC_MIN_STABLE_MS);
-    await flush();
-    expect(link.relayReason()).toBe('replaced');
-  });
-
   test('a beside relay dial does not replace the live DC', () => {
     const h = makeHarness();
     const [dc] = createInMemoryLinkPair();
-    h.registry.track(dc, PEER, 'dc', SELF, 0, false, null, 'dc:live');
+    track(h, dc, 'dc', 'dc:live');
     const [relay] = createInMemoryLinkPair();
-    h.registry.parkSide(PEER, relay);
+    track(h, relay, 'relay');
     expect(h.state.live.get(PEER)?.session).toBe(dc);
-    expect(h.state.sideRelays.get(PEER)).toBe(relay);
+    expect(standbySessions(h)).toEqual([relay]);
   });
 
   test('side relay dispatches inbound streams and answers one ping without becoming live', async () => {
     const h = makeHarness();
     const [dc] = createInMemoryLinkPair();
-    h.registry.track(dc, PEER, 'dc', SELF, 0, false, null, 'dc:live');
+    track(h, dc, 'dc', 'dc:live');
     const [relay, remote] = createInMemoryLinkPair();
-    h.registry.parkSide(PEER, relay);
+    track(h, relay, 'relay');
     const pong = waitForCtl(remote, 'pong');
     remote.ctl.send(encodeCtlMessage({ t: 'ping', sentAt: 7 }));
     expect(await pong).toBe('pong');
@@ -529,23 +411,23 @@ describe('dc-stable-hold capability', () => {
     expect(info.reason).toBe('rst');
     expect(info.message).toBe('http-not-configured');
     expect(h.state.live.get(PEER)?.session).toBe(dc);
-    expect(h.state.sideRelays.get(PEER)).toBe(relay);
+    expect(standbySessions(h)).toEqual([relay]);
   });
 
   test('DC death promotes the side relay to live instead of closing it', async () => {
     const h = makeHarness();
     const [dc] = createInMemoryLinkPair();
-    h.registry.track(dc, PEER, 'dc', SELF, 0, false, null, 'dc:live');
+    track(h, dc, 'dc', 'dc:live');
     const [relay, remote] = createInMemoryLinkPair();
     let closed = false;
     void relay.closed.then(() => {
       closed = true;
     });
-    h.registry.parkSide(PEER, relay);
+    track(h, relay, 'relay');
     dc.close('channel-closed');
     await flush();
     expect(closed).toBe(false);
-    expect(h.state.sideRelays.has(PEER)).toBe(false);
+    expect(standbySessions(h)).toEqual([]);
     expect(h.state.live.get(PEER)?.session).toBe(relay);
     expect(h.state.live.get(PEER)?.transport).toBe('relay');
     const pong = waitForCtl(remote, 'pong');
@@ -558,12 +440,12 @@ describe('dc-stable-hold capability', () => {
   test('revoking the peer closes the side relay instead of promoting it', async () => {
     const h = makeHarness();
     const [dc] = createInMemoryLinkPair();
-    h.registry.track(dc, PEER, 'dc', SELF, 0, false, null, 'dc:live');
+    track(h, dc, 'dc', 'dc:live');
     const [relay] = createInMemoryLinkPair();
-    h.registry.parkSide(PEER, relay);
+    track(h, relay, 'relay');
     h.registry.dropPeer(PEER, 'revoked');
     await flush();
-    expect(h.state.sideRelays.has(PEER)).toBe(false);
+    expect(standbySessions(h)).toEqual([]);
     expect(h.state.live.get(PEER)?.session).not.toBe(relay);
     expect((await relay.closed).reason).toBe('revoked');
   });
@@ -572,18 +454,18 @@ describe('dc-stable-hold capability', () => {
     const h = makeHarness();
     notePeerDcStableHold(PEER);
     const [first, firstPeer] = createInMemoryLinkPair();
-    h.registry.track(first, PEER, 'dc', SELF, 0, false, null, 'dc:first');
+    track(h, first, 'dc', 'dc:first');
     first.close('channel-closed');
     await flush();
     const [second, secondPeer] = createInMemoryLinkPair();
     answerPings(secondPeer);
-    h.registry.track(second, PEER, 'dc', SELF, 0, false, null, 'dc:second');
+    track(h, second, 'dc', 'dc:second');
     h.scheduler.advance(RTC_DIAL_BREAKER_HEALTHY_MS);
     await flush();
     second.close('channel-closed');
     await flush();
     const [third] = createInMemoryLinkPair();
-    h.registry.track(third, PEER, 'dc', SELF, 0, false, null, 'dc:third');
+    track(h, third, 'dc', 'dc:third');
     third.close('channel-closed');
     await flush();
     expect(h.unstableCalls.map((call) => call.cooldownMs)).toEqual([
@@ -607,11 +489,32 @@ function answerPings(remote: LinkSession): void {
   });
 }
 
+function track(
+  h: ReturnType<typeof makeHarness>,
+  session: LinkSession,
+  transport: PeerTransportKind,
+  attempt?: string,
+  quiesceCapable = false
+): LinkSession | null {
+  return h.registry.registerPath({
+    session,
+    peerNodeId: PEER,
+    transport,
+    initiatedBy: SELF,
+    gen: 0,
+    meta: { dcAttemptId: attempt, quiesceCapable },
+  });
+}
+
+function standbySessions(h: ReturnType<typeof makeHarness>): LinkSession[] {
+  return [...(h.state.standby.get(PEER) ?? [])].map((row) => row.session);
+}
+
 function trackDc(
   h: ReturnType<typeof makeHarness>,
   attempt: string
 ): [LinkSession, LinkSession, LinkSession] {
   const [dc, dcPeer] = createInMemoryLinkPair();
-  h.registry.track(dc, PEER, 'dc' as PeerTransportKind, SELF, 0, false, null, attempt);
+  track(h, dc, 'dc', attempt);
   return [dc, dcPeer, dc];
 }

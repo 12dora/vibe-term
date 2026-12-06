@@ -95,7 +95,6 @@
 | `VIBETERM_RTC_PORT_RANGE` | 非中继 `40000-40099`；中继主机 `40050-40099`（`init` / upgrade 写入；未设时 ICE 走临时口） | `begin-end`，限制 WebRTC 的 UDP 端口范围。格式非法或越界启动失败。自定义段原样保留 |
 | `VIBETERM_WS_DIAL_RACE` | `2`（夹紧 1..4） | 公网 WebSocket 开链竞速条数：peer ws-secure / 中继上行同时开 N 条，取最先 `open` 的一条。`1` = 关闭。回环 / RFC1918 / 链路本地恒为 1。import 时读一次，改完需重启。见 [路径优选](../architecture/path-selection.md) |
 | `VIBETERM_DC_REROLL` | 开（任意非 `off`） | `off` 关闭直连慢路径重掷（DC 与 ws-secure），且本端不报 `reroll` 能力位。采样不受影响 |
-| `VIBETERM_WS_RECHECK` | 开（任意非 `off`） | `off` 关闭 live DC 对 ws-secure 的复测：本端不起复测，也不持有对端发来的复测候选。每次判定读取 |
 | `VIBETERM_DC_FAST_PATH` | 开（任意非 `0` / `off` / `false` / `no`） | `0` 关闭 node↔node DataChannel 快路径：本端不在 DC hello 里报 `peer-rt` 能力位，对端因此不建 `peer-rt`，链路退回单条有序可靠 `peer` 通道。每次拨号读取 |
 | `VIBETERM_UPLINK_PATH_SAMPLING` | 开（任意非 `off`） | `off` 关闭中继上行的周期 TCP 采样与 `path-rerace` 劣化重连 |
 | `VIBETERM_EVENT_LOOP_LAG_WARN_MS` | `250` | event loop 采样滞后超过该值时打告警（10 s 至多一条）。主线程卡在同步 N-API 时采样器看不见，见 [事件循环看门狗](./gateway-loop-watchdog.md) |
@@ -186,19 +185,20 @@ CA 指纹从中继本机 `GET /api/tls` 的 `caFingerprint` 读取（64 位小�
 
 | 选项 | 落库值 | 行为 |
 |---|---|---|
-| 智能 | `auto`（默认） | 测直连与中继 RTT，连续样本过滞环后切换。终端 / 指令 / 端口映射跟低延迟路径；每对端一条 live，文件传输与交互共用 |
-| 直连 | `direct` | 尽量直连（dc > ws-secure > relay）；直连不可用才走中继。不因中继更快而降级 |
-| 中继 | `relay` | 所有连接经中继；拒收并忽略入站直连（对端熔断自行退避） |
+| 智能 | `auto`（默认） | 每对端同时保持 DC / ws-secure / 中继多条路径，按同一口径的 ping 评分，评分持续明显更优才切换。终端 / 指令 / 端口映射跟低延迟路径；每对端一条 live，文件传输与交互共用 |
+| 直连 | `direct` | 只在直连路径之间选；没有任何直连路径时才用中继兜底，已有直连时不拨中继 |
+| 中继 | `relay` | 所有连接经中继；拒收入站直连，已打开的直连路径通知对端后退役（对端熔断自行退避） |
 
-智能模式下 DC 替换已测 RTT 的 ws-secure 时不能慢于 ws（`≤ ws + max(10 ms, 10%)`），被拒后每对端退避 60 s 起翻倍、封顶 30 min（起步值 `VIBETERM_DC_PROMOTE_BACKOFF_MS`）；live DC 稳态 RTT ≥ 50 ms 时，每 5～30 min 复测一次 ws-secure，明显更快才换回（只由字典序较小的一端判定）。相关日志：
+智能模式下，新出站流走评分（近 60 s ping 中位数）最低的路径：备选路径快出 `max(5 ms, 5%)` 并连续 ≥ 3 次评估、跨度 ≥ 15 s、当前 live 已驻留 ≥ 30 s 才切换，切换不重置任何在途流。评分相同或都未测量时按 dc > ws-secure > relay 裁决。live 还没有评分时（刚建链）不讲驻留与连胜：按临时样本中位数在 `min + max(5 ms, 5%)` 同档内按 dc > ws-secure > relay 选，没有样本的路径不会抢占已有样本的 live。每次切换一行日志，`reason` 为 `faster` / `initial`（live 未测量时的初选）/ `live-lost` / `mode` / `dedupe`（owner 去重退役了 live）：
 
 ```
-[mesh][peer] dc_promote_reject peer=<id> dc_ms=<n> live_ms=<n> live=ws-secure|relay backoff_ms=<n>
-[mesh][peer] dc_promote_accept peer=<id> dc_ms=<n> live_ms=<n> live=ws-secure|relay
-[mesh][peer] direct_candidate_reject peer=<id> transport=dc|ws-secure ms=<n> live=<t> live_ms=<n>
-[mesh][peer] direct_recheck peer=<id> from=dc to=ws-secure dc_ms=<n> ws_ms=<n> result=install|reject
-[mesh][peer] direct_follower_install peer=<id> kind=recheck|promote-ws transport=<t> via=leader|proof|live-lost
+[mesh][path] switch peer=<id8> from=<transport>/<score> to=<transport>/<score> reason=faster|initial|live-lost|mode|dedupe
+[mesh][stream] migrate stream=<id> node=<id> from=<transport> to=<transport>
 ```
+
+切换时，入口上已完成握手的 pane ws 流会经 failover / 续流迁到新 live（日志 `migrate`，随后 `failover … resumed=1`，浏览器不重连；同一条流非紧迫迁移间隔 ≥ 10 s）；HTTP、exec、端口映射、文件传输留在旧路径。
+
+`vibeterm nodes show <node>` 的 `paths` 行列出该对端全部打开的路径及评分（live 标 `*`），`GET /api/mesh/nodes` 的 `paths` 字段同源。
 
 CLI：`vibeterm settings mesh route-mode get|set <auto|direct|relay>`（`--json` 与兄弟命令一致）。HTTP `GET/PUT /api/settings/mesh-route`，非法值 `400 INVALID_MESH_ROUTE_MODE`。进程内立刻生效，不经 `SETTINGS_EVENT`。阈值与重掷协议见 [路径优选](../architecture/path-selection.md)。
 
@@ -227,7 +227,7 @@ CLI：`vibeterm settings mesh proxy get|set <direct|system>`。HTTP `GET/PUT /ap
 
 本机卡「网络 → 端口」行按角色列出端口计划（`relay` / `relay,node` 含 443 与 TURN，其余为 peer + RTC），标签固定为「端口」，不再按角色换标题，也没有图例行；节点详情框仍用「入站端口」。三态灯：`open` 绿、`blocked` 红、`unknown` 或无 `MeshPortReach` 行灰点，灯的 `title` / `aria-label` 即「已开通 / 未开通 / 未探测」。探测中保持原灯 + 按钮 spinner。能解析到 self id（`mode.nodeId` 或 mesh `entryNodeId`）时行末显示「重新检测」，打 `POST /api/mesh/nodes/<self>/ports/probe`；standalone / 无 self 不画该按钮。灯表示「别人探本机 advertised peer endpoint」，不是安全组扫描。只有内网地址的云主机会额外广播 STUN mapped 多数派公网 IPv4（或 `VIBETERM_PEER_PUBLIC_HOST`），所以安全组已放行 39001 的云主机也能变绿；`refused` 一次即红，`timeout` 两击。「重新检测」让对端 30 s 内重探（经 `peer_reach_epoch`）。中继主机的 443 与 TURN 行由成员在线数与成员 TURN 统计派生。
 
-`GET /api/mesh/nodes` 除兼容字段 `reach`（`lan` / `relay` / `null`，`lan` 不区分 WS 与 DataChannel）外还有 `transport`：`ws-secure` | `relay` | `dc` | `null`，以及 `lastSeenAt`（毫秒，来自 `peer_cache.last_seen_at`；self 恒 `null`；旧入口不下发）。前端行模型优先 mesh `lastSeenAt`。要确认跨 NAT 直连是否真的建起来，看对端 `transport === "dc"`，不要只看 `reach=lan` 或 `direct_capable=true`（后者只表示允许尝试 DC）。CLI `vibeterm nodes ls` 的列为 NAME ID STATE LAST SEEN LOGIN REACH VERSION ADDRESS PAUSED RTT：STATE 为 `online` / `offline` / `pending`，LAST SEEN 在线为 `now`、离线为距最近在线的时间（`3h ago`），LOGIN 为本 CLI 持有的凭据（`session` / `token` / `-`，只表示本地凭据，不代表节点可用）；`--json` 带 `state`、`login`、`paused`、`lastSeenAt`、`address`；`nodes show` 打印 `state`、`last seen`、`login`、`address` 等。详见 [命令行使用手册](./cli-usage.md)。
+`GET /api/mesh/nodes` 除兼容字段 `reach`（`lan` / `relay` / `null`，`lan` 不区分 WS 与 DataChannel）外还有 `transport`：`ws-secure` | `relay` | `dc` | `null`，以及 `lastSeenAt`（毫秒，来自 `peer_cache.last_seen_at`；self 恒 `null`；旧入口不下发）。前端行模型优先 mesh `lastSeenAt`。`paths`（`[{ transport, rttMs, live }]`）列出该对端全部打开的路径及评分，live 在前。要确认跨 NAT 直连是否真的建起来，看对端 `transport === "dc"`，不要只看 `reach=lan` 或 `direct_capable=true`（后者只表示允许尝试 DC）。CLI `vibeterm nodes ls` 的列为 NAME ID STATE LAST SEEN LOGIN REACH VERSION ADDRESS PAUSED RTT：STATE 为 `online` / `offline` / `pending`，LAST SEEN 在线为 `now`、离线为距最近在线的时间（`3h ago`），LOGIN 为本 CLI 持有的凭据（`session` / `token` / `-`，只表示本地凭据，不代表节点可用）；`--json` 带 `state`、`login`、`paused`、`lastSeenAt`、`address`；`nodes show` 打印 `state`、`last seen`、`login`、`address` 等。详见 [命令行使用手册](./cli-usage.md)。
 
 node↔node WebRTC 由 **nodeId 字典序较小的一侧发 offer**。业务请求只发生在较大 id 一侧时，该侧会经已认证的中继 `rtc.signal` 通道发一条签名 wake（`sdp` 内 `type=rtc.wake`，对 `{domain:vibeterm-rtc-wake, from, to, rtcSession, nonce, issued_at}` 用发送方节点 Ed25519 私钥签名）唤醒较小 id 去 `getLink`；中继只转发、不解释、不验签。接收端用 `node_certs` 验签，拒绝坏签名、时钟偏差 > 60s、重放 nonce，以及自己并非该对 offerer 的 wake；每对端有接收冷却。发送侧 5s 冷却若挡住了仍需要的 wake，会在 `nextEligibleAt` 补发（DC 到达或本次拨号结束则取消）。已是 `dc` 的忽略。`node.list` / 对端 `direct_capable` 翻成 true 时两边都会 `maybeUpgrade()`。已打开的 node↔node stream 留在旧链路上，**不会**随 carrier-switch 迁到 DC（carrier-switch 只服务浏览器 `sess`）；新 stream 在 `waitForTransport(id, 'dc')` 成功后再开才会走 DC。
 
@@ -466,7 +466,7 @@ vibeterm mesh keylog status
 | 503 `DIRECT_BUSY` | 这次没协商出来：`reason=timeout` / `aborted` / `failed` / `capacity`，带 `retryAfterMs` | 不是「这台不能直连」。`capacity` 是名额满（每会话 2、每用户 8、全节点 64），等 `retryAfterMs` 或关掉多余标签。`timeout` 看目标日志有没有 `authorize failed`。老节点把这些原因塞进 `DIRECT_UNAVAILABLE` 时，新客户端仍按忙处理 |
 | 经入口打开终端正常，但直连徽标一直不亮，authorize 约 5–7 s 后 503 `NODE_UNREACHABLE` `reason=timeout` | 2.8.0 及更早的目标在空 PC 上等指纹，入口转发预算先到，目标日志是空的 | 把**目标**升到含探测通道授权的版本。升完后目标应有 `[mesh][rtc] authorize`，失败才有 `authorize failed … reason=`；仍异常时再看 `datachannel closed … initiator= lifetime_ms= proven=`、`dc drop`、`breaker rearm … level_before`、`signal dropped kind=sdp cause=fake-ip` |
 | 直连降级到 relay | ICE 失败、一端 `direct_capable=false`、或 `direct disable`、或 DC 存活超时 | 预期行为。功能应仍可用，徽标变为 `relay` / `turn`。UDP 被丢后 `transport` 应在约 10 s 内离开 `dc`（日志 `liveness timeout`）；若仍卡 ~35 s 才变，说明存活探测未生效 |
-| 终端卡顿、`failover from=dc to=dc`、中继 RTT 远小于 DC | 智能模式未过滞环，或模式为「直连」；旧版本没有慢 DC→中继 | 设置 → 多节点互联 → 延迟优化：智能会在 3 次 ping 且 ≥ 15 s、直连 > max(1.5×中继, 中继+40 ms) 后搬到中继；强制走中继选「中继」。日志 `[mesh][peer] route_switch … from=dc to=relay`。重掷 3/3 `no-remote-sdp` 是另一条线，见 [路径优选](../architecture/path-selection.md) |
+| 终端卡顿、`failover from=dc to=dc`、中继 RTT 远小于 DC | 备选路径还没满足切换条件（快出 `max(5 ms, 5%)`、连续 ≥ 3 次评估且跨 ≥ 15 s、live 驻留 ≥ 30 s），或对端是旧版本 / 闲置 / LAN 级而没有备选，或模式为「直连」且已有直连路径 | `vibeterm nodes show <node>` 看 `paths` 里各路径评分（`-` 为未测量）；日志 `[mesh][path] switch …` 看切换。强制走中继选「中继」。重掷 3/3 `no-remote-sdp` 是另一条线，见 [路径优选](../architecture/path-selection.md) |
 | 两边 `direct_capable=true` 但 `transport` 不是 `dc` | 只走了中继转发 / LAN WS，或升级尚未完成 | 日志前缀 `[mesh][rtc]`。应先有 `dial start role=offerer\|answerer`，较大 id 侧有 `kind=wake`，随后 `signal send/recv kind=sdp`。没有 `dial start` 说明没人拨号；只有 answerer 没有 wake/offer 是旧 bug。`ice failed … local_types=[host] remote_types=[…]` 且无 `srflx` → STUN 不可达；两边都有 `srflx` 仍失败 → 对称 NAT，需要一台**探测得通**的 TURN（中继角色自带，看 `[mesh][rtc] turn gate` 这行的 `reachable=`）。`datachannel open` 才算 DC 握手成功。不要把完整 SDP / ICE 密码打进日志 |
 | 设置页 / `relay list` 写「TURN 本机不可达 · N/M 节点可达」 | 本机 UDP 到该 TURN 不通，其它成员 Binding 成功 | 不是中继挂了。先查本机代理 TUN 是否丢境外 UDP（见 [KI-15](../known-issues.md)）。`N===0` 或无 members 才是舰队侧也探不通 |
 | 终端数秒停顿、日志有 `[mesh][stream] failover` | Forwarder 在重建 mux stream 并 replay | 行首 ISO 时间戳可对齐。`failover_start` 的 `cause=stream_close\|send_failed`、`close_reason`、`from`、`queued_input_bytes` 区分 RST/发送失败；`failover_attempt` 的 `getLink_ms` / `open_stream_ms` / `hello_wait_ms` / `resume_wait_ms` 区分建链慢还是 HELLO/snapshot 等待；`failover_summary` 的 `duration_ms`、`replay_bytes`、`event_loop_lag_ms` 给出总耗时。`[ws] backpressure enter\|skip\|drain` 与 `terminate reason=backpressure_gap` 带 `carrier=physical_browser_ws\|mesh_link_stream` 以及 session/cid/node，用来判断背压在浏览器 socket 还是 mesh carrier。`[mesh][mux] rst send/recv` 现含 `muxStreamId` 与 `nodeId`/`transport`。`[ws-metrics] gateway_activity` 的 `event_loop_lag_ms` / `max_lag_ms` 判断主线程是否卡住 |

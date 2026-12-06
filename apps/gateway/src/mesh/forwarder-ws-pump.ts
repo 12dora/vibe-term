@@ -20,8 +20,16 @@ import {
   STREAM_QUEUE_OVERFLOW_REASON,
   type StreamOpener,
 } from './mesh-deps';
+import type { PathSwitchEvent } from './path-switch-events';
 import { isTerminalStreamClose } from './stream-close-code';
 import { StreamReplayState, rejectStaleNodeStream } from './stream-replay-state';
+import { wsStreamLinkOf } from './ws-stream-link';
+
+/** 选路切换主动迁移转发流时关旧流的原因（对端节点按普通断开处理，会话留在续接窗口里）。 */
+export const PATH_SWITCH_CLOSE_REASON = 'path-switch';
+
+/** 同一条转发流两次非紧迫迁移的最小间隔：选路短时连切时不反复关流、续流。 */
+export const STREAM_MIGRATE_COOLDOWN_MS = 10_000;
 
 type ForwardPump = FailoverPump & {
   ws: MeshServerWebSocket;
@@ -30,6 +38,10 @@ type ForwardPump = FailoverPump & {
   inboundHold: Uint8Array[];
   inboundHoldBytes: number;
   tornDown: boolean;
+  lastMigrateAt: number;
+  /** 暂时迁不了（续流中 / 首次握手未完成 / 冷却中）的最新切换；之后若流仍不在其目标上再迁。 */
+  pendingSwitch: PathSwitchEvent | null;
+  pendingTimer: ReturnType<typeof setTimeout> | null;
 };
 
 export class ForwardWsPumps {
@@ -40,8 +52,11 @@ export class ForwardWsPumps {
       streams: StreamOpener;
       sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
       log: (line: string) => void;
+      now?: () => number;
     }
-  ) {}
+  ) {
+    deps.peers.onPathSwitch?.((event) => this.migrate(event));
+  }
   get log(): (line: string) => void {
     return this.deps.log;
   }
@@ -110,6 +125,9 @@ export class ForwardWsPumps {
       deadOpens: 0,
       sawInbound: false,
       tornDown: false,
+      lastMigrateAt: Number.NEGATIVE_INFINITY,
+      pendingSwitch: null,
+      pendingTimer: null,
     };
     this.pumps.set(ws, pump);
     if (stream instanceof PendingForwardOpen) {
@@ -123,6 +141,7 @@ export class ForwardWsPumps {
           pump.queuedAt.length = 0;
           pump.queueBytes = 0;
           for (const bytes of queued) this.sendToStream(pump, opened, bytes);
+          this.followPendingSwitch(pump);
         },
         (reason) => this.closePump(pump, { code: FORWARD_WS_LINK_FAILURE_CODE, reason })
       );
@@ -162,6 +181,76 @@ export class ForwardWsPumps {
     });
   }
 
+  /**
+   * A15：选路把对端 live 换了。开在旧 live 上、首次握手已完成的转发流主动走 failover/续流迁到新 live：
+   * 先作废旧流的 generation（它的 onClose 不再触发第二轮），以 `path-switch` 关掉旧流，再按游标续上。
+   * 浏览器侧连接不断。暂时迁不了的流记下最新目标，续流 / 握手 / 冷却结束后再迁。
+   */
+  migrate(event: PathSwitchEvent): void {
+    for (const pump of [...this.pumps.values()]) {
+      if (pump.nodeId !== event.nodeId || pump.tornDown) continue;
+      const link = pump.stream ? wsStreamLinkOf(pump.stream) : null;
+      if (pump.stream && !pump.failingOver && link !== event.from) {
+        if (link === event.to) this.clearPendingSwitch(pump);
+        continue;
+      }
+      pump.pendingSwitch = event;
+      this.followPendingSwitch(pump);
+    }
+  }
+
+  private followPendingSwitch(pump: ForwardPump): void {
+    const event = pump.pendingSwitch;
+    const stream = pump.stream;
+    if (!event || !stream || pump.failingOver || pump.tornDown) return;
+    if (wsStreamLinkOf(stream) === event.to || !this.stillLive(event)) {
+      this.clearPendingSwitch(pump);
+      return;
+    }
+    if (!migratable(pump)) return;
+    const wait = pump.lastMigrateAt + STREAM_MIGRATE_COOLDOWN_MS - this.now();
+    if (wait > 0 && event.urgent !== true) {
+      this.armPendingTimer(pump, wait);
+      return;
+    }
+    this.clearPendingSwitch(pump);
+    pump.lastMigrateAt = this.now();
+    this.log(
+      `[mesh][stream] migrate stream=${pump.id} node=${pump.nodeId} ` +
+        `from=${pump.boundTransport ?? event.fromTransport} to=${event.toTransport}`
+    );
+    pump.generation += 1;
+    pump.streamAlive = false;
+    try {
+      stream.close(1000, PATH_SWITCH_CLOSE_REASON);
+    } catch {}
+    void this.failover(pump, { reason: PATH_SWITCH_CLOSE_REASON });
+  }
+
+  private stillLive(event: PathSwitchEvent): boolean {
+    const live = this.deps.peers.liveLinkOf?.(event.nodeId);
+    return live === undefined || live === event.to;
+  }
+
+  private armPendingTimer(pump: ForwardPump, ms: number): void {
+    if (pump.pendingTimer) return;
+    pump.pendingTimer = setTimeout(() => {
+      pump.pendingTimer = null;
+      this.followPendingSwitch(pump);
+    }, ms);
+    (pump.pendingTimer as { unref?: () => void }).unref?.();
+  }
+
+  private clearPendingSwitch(pump: ForwardPump): void {
+    pump.pendingSwitch = null;
+    if (pump.pendingTimer) clearTimeout(pump.pendingTimer);
+    pump.pendingTimer = null;
+  }
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now();
+  }
+
   private handleRemoteBytes(pump: ForwardPump, bytes: Uint8Array): void {
     pump.sawInbound = true;
     pump.deadOpens = 0;
@@ -186,6 +275,7 @@ export class ForwardWsPumps {
       pump.replay.connectedForwarded.add(noted.deviceId);
     }
     this.sendToBrowser(pump, bytes);
+    if (noted.kind === wsBorsh.KIND_HELLO_S2C) this.followPendingSwitch(pump);
   }
 
   sendToBrowser(pump: ForwardPump, bytes: Uint8Array): void {
@@ -220,6 +310,14 @@ export class ForwardWsPumps {
   }
 
   private async failover(
+    pump: ForwardPump,
+    info: { code?: number; reason?: string }
+  ): Promise<void> {
+    await this.runFailover(pump, info);
+    this.followPendingSwitch(pump);
+  }
+
+  private async runFailover(
     pump: ForwardPump,
     info: { code?: number; reason?: string }
   ): Promise<void> {
@@ -286,6 +384,7 @@ export class ForwardWsPumps {
     if (pump.tornDown) return;
     pump.tornDown = true;
     pump.generation += 1;
+    this.clearPendingSwitch(pump);
     const closeSocket = !pump.browserClosed;
     pump.browserClosed = true;
     pump.failingOver = false;
@@ -328,6 +427,12 @@ export class ForwardWsPumps {
       stream.close();
     } catch {}
   }
+}
+
+/** 首次握手完成（HELLO 已回到浏览器、对端支持 canonical 续流）才迁：否则会打断握手或续不上。 */
+function migratable(pump: ForwardPump): boolean {
+  const { replay } = pump;
+  return Boolean(replay.hello) && replay.helloForwarded && replay.peerSupportsCanonical();
 }
 
 function holdInbound(pump: ForwardPump, bytes: Uint8Array): boolean {

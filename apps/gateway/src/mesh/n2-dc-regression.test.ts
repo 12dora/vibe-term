@@ -7,7 +7,6 @@ import {
   type DcUpgradePorts,
 } from './peer-dc-upgrade';
 import { runDirectDialRace } from './peer-dial-race';
-import { evaluateCanDialDirect } from './peer-direct-dial-policy';
 import { RtcWakeGate } from './peer-rtc-wake';
 import type { PeerConnectionLike } from './rtc/native';
 import { RtcDialBreaker } from './rtc/rtc-dial-breaker';
@@ -33,16 +32,13 @@ test('gated wake still sends while the breaker is cooling', () => {
     },
     sendRtcSignal: () => {},
     dcCapable: () => true,
-    maybeUpgrade: () => {},
+    startPeerInitiatedDc: () => {},
     stopSignal: () => new AbortController().signal,
     stopped: () => false,
     isTrusted: () => true,
-    live: () => new Map(),
+    ctlPathFor: () => undefined,
+    hasOpenDc: () => false,
     shouldTryDc: () => false,
-    pending: () => new Map(),
-    upgrading: () => new Map(),
-    wantsUpgrade: () => false,
-    getLink: async () => null,
     rtcListeners: () => new Map(),
     rtcInbox: () => new Map(),
     hasDcInflight: () => false,
@@ -82,21 +78,15 @@ test('uplink switch decays escalation instead of wiping it', () => {
       interval: () => ({ clear() {} }),
     },
     live: () => live,
-    dialDc: async () => {
-      throw new Error('no dial');
-    },
+    dcPaths: () => [],
+    ensureDc: () => {},
+    dcInflight: () => undefined,
     shouldTryDc: () => false,
     dcCapable: () => true,
     emitLinkInfo: () => {},
     log: () => {},
     stopped: () => false,
     stopSignal: () => new AbortController().signal,
-    isTrusted: () => true,
-    pending: () => new Map(),
-    upgrading: () => new Map(),
-    hasDcInflight: () => false,
-    probeQuiesce: () => {},
-    hasWsSecureCandidate: () => false,
     lostDirect: () => new Set(),
   };
   const coordinator = new DcUpgradeCoordinator(ports);
@@ -177,49 +167,6 @@ test('peer-initiated and trust failures do not open the breaker', () => {
   expect(breaker.snapshot(PEER).failures).toBe(0);
   breaker.noteRemoteRefusal(PEER, 30_000);
   expect(breaker.isDisabled(PEER)).toBe(false);
-});
-
-test('canDialDirect is false while paused, cooling, or the route refuses', () => {
-  expect(
-    evaluateCanDialDirect({
-      paused: true,
-      allowsUpgrade: true,
-      breakerAllows: true,
-      permanentHold: false,
-      upgradeCooling: false,
-      peerInitiated: false,
-    })
-  ).toBe(false);
-  expect(
-    evaluateCanDialDirect({
-      paused: false,
-      allowsUpgrade: false,
-      breakerAllows: true,
-      permanentHold: false,
-      upgradeCooling: false,
-      peerInitiated: false,
-    })
-  ).toBe(false);
-  expect(
-    evaluateCanDialDirect({
-      paused: false,
-      allowsUpgrade: true,
-      breakerAllows: false,
-      permanentHold: false,
-      upgradeCooling: false,
-      peerInitiated: false,
-    })
-  ).toBe(false);
-  expect(
-    evaluateCanDialDirect({
-      paused: false,
-      allowsUpgrade: true,
-      breakerAllows: false,
-      permanentHold: false,
-      upgradeCooling: true,
-      peerInitiated: true,
-    })
-  ).toBe(true);
 });
 
 function liveOf(nodeId: string, transport: PeerTransportKind = 'relay'): DcUpgradeLivePeer {

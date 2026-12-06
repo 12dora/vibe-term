@@ -9,7 +9,7 @@ import type {
 import type { WsSecureRaceResult } from './peer-ws-race';
 
 export function winningDialInitiator(selfNodeId: string, peerNodeId: string): string {
-  return selfNodeId < peerNodeId ? selfNodeId : peerNodeId;
+  return selfNodeId.toLowerCase() < peerNodeId.toLowerCase() ? selfNodeId : peerNodeId;
 }
 
 export type DirectAttemptRecord = {

@@ -3,7 +3,7 @@ import { nestedDialBudgetsMs } from '@vibeterm/shared/net';
 import {
   FOREGROUND_DC_BUDGET_MS,
   FOREGROUND_DIRECT_DEADLINE_MS,
-  runBackgroundDirect,
+  raceForegroundDial,
   runDirectDialRace,
 } from './peer-dial-race';
 import { PEER_CONNECT_TIMEOUT_MS } from './peer-manager-state';
@@ -207,6 +207,33 @@ describe('runDirectDialRace', () => {
     expect(discarded.map((row) => row.id)).toEqual(['dc-late']);
   });
 
+  test('foreground: a late loser already registered as a path (standby) is kept, not closed', async () => {
+    const clock = fakeClock();
+    const legs: Record<string, ((session: FakeSession) => void) | null> = { dc: null, ws: null };
+    const tracked = new Set<FakeSession>();
+    const closed: string[] = [];
+    const race = raceForegroundDial<FakeSession>({
+      dc: () =>
+        new Promise<FakeSession | null>((resolve) => {
+          legs.dc = resolve;
+        }),
+      ws: async () => ({ id: 'ws', closed: null }),
+      wsFirst: true,
+      signal: new AbortController().signal,
+      scheduler: { now: () => clock.now(), sleep: (ms, signal) => clock.sleep(ms, signal) },
+      isTracked: (session) => tracked.has(session),
+      close: (session, reason) => closed.push(`${session.id}:${reason}`),
+      log: () => {},
+    });
+    const outcome = await race;
+    expect(outcome.winner).toBe('ws');
+    const lateDc = { id: 'dc-late', closed: null };
+    tracked.add(lateDc);
+    legs.dc?.(lateDc);
+    await Bun.sleep(0);
+    expect(closed).toEqual([]);
+  });
+
   test('a zero-delay scheduler does not let the deadline pre-empt the legs', async () => {
     const outcome = await runDirectDialRace<FakeSession>({
       dc: async () => null,
@@ -249,38 +276,5 @@ describe('runDirectDialRace', () => {
     const outcome = await race;
     expect(outcome.winner).toBeNull();
     expect(dcLeg.signal?.aborted).toBe(true);
-  });
-});
-
-describe('runBackgroundDirect', () => {
-  test('ws-secure wins without waiting for a hanging DC leg', async () => {
-    let dcStarted = false;
-    const outcome = await runBackgroundDirect<FakeSession>({
-      dc: async () => {
-        dcStarted = true;
-        return new Promise(() => {});
-      },
-      ws: async () => ({ id: 'ws', closed: null }),
-      skipDcFirst: false,
-      signal: new AbortController().signal,
-      liveOf: async () => null,
-      throwIfStopped: () => undefined,
-    });
-    expect(dcStarted).toBe(true);
-    expect(outcome.session?.id).toBe('ws');
-    expect(outcome.pending).not.toBeNull();
-  });
-
-  test('awaits DC when ws-secure has no candidate', async () => {
-    const outcome = await runBackgroundDirect<FakeSession>({
-      dc: async () => ({ id: 'dc', closed: null }),
-      ws: async () => null,
-      skipDcFirst: false,
-      signal: new AbortController().signal,
-      liveOf: async () => null,
-      throwIfStopped: () => undefined,
-    });
-    expect(outcome.session?.id).toBe('dc');
-    expect(outcome.pending).toBeNull();
   });
 });

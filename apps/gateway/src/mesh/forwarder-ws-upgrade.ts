@@ -13,7 +13,7 @@ import {
   type WsStreamPop,
 } from './mesh-deps';
 import { sanitizeCid } from './mesh-session-registry';
-import { transportOfLink } from './pending-measure-hold';
+import { transportOfLink } from './session-binding';
 import { jsonError } from './session-middleware';
 import { shareWsParam } from './share-credential';
 

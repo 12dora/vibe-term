@@ -1,303 +1,151 @@
 import type { LinkSession, LinkStream } from '@vibeterm/shared/link';
 import { classifyPeerReach } from './address-class';
-import { releaseLiveHttpStream, trackLiveHttpStream } from './live-http-migratable';
+import { PATH_REFUSED_MS, isDirectTransport } from './path-policy';
 import {
   UnstableDcBackoff,
-  applyRouteCloseCooldown,
+  type UnstableHealthyTimers,
   armUnstableHealthyTimer,
-  bindLiveDcProof,
   clearUnstableHealthyTimer,
-  logDcDrop,
   noteLiveDcProof,
-  settleEstablishedDcDrop,
-  unbindLiveDcProof,
 } from './peer-dc-proof';
-import { attachLiveBinding, buildInstalledPeer } from './peer-live-bind';
+import { attachPathBinding, buildPath } from './peer-live-bind';
 import type { PeerInboundStreamHost } from './peer-live-inbound';
-import { armPeerPing, clearOutstandingPing, shouldEmitPeerRtt } from './peer-live-ping';
-import {
-  applyExistingLive,
-  bestRetiringPeer,
-  consumeForcedSession,
-  earlyTrackResult,
-  existingLiveDecision,
-  preparePromotedPeer,
-} from './peer-live-rank';
-import type { PeerLiveRegistryDeps, PeerLiveRegistryOptions } from './peer-live-types';
-export type { PeerLiveRegistryDeps, PeerLiveRegistryOptions } from './peer-live-types';
+import { armPeerPing, shouldEmitPeerRtt } from './peer-live-ping';
+import type {
+  PeerLiveRegistryDeps,
+  PeerLiveRegistryOptions,
+  RegisterPathInput,
+} from './peer-live-types';
+export type {
+  PeerLiveRegistryDeps,
+  PeerLiveRegistryOptions,
+  RegisterPath,
+  RegisterPathInput,
+} from './peer-live-types';
+import type { PathSwitchReason } from './path-selector';
 import {
   PEER_DC_IDLE_MS,
   PEER_PING_INTERVAL_MS,
   type PeerManagerState,
-  applyPeerRttSample,
   isPeerTrusted,
   lookupPeerRttMsForLink,
   measurePingRttMs,
   peerStale,
 } from './peer-manager-state';
-import { type LivePeer, peerDropPlan } from './peer-reconnect-wake';
-import { PEER_RTC_WAKE_COOLDOWN_MS } from './peer-rtc-wake';
-import * as sideRelay from './peer-side-relay';
+import { type PathLossHost, dropAllPaths, losePath } from './peer-path-loss';
+import {
+  addStandby,
+  allPathsOf,
+  hasOpenDcPath,
+  ownsPath,
+  peerMultiPathCapable,
+  peerStreamCount,
+} from './peer-paths';
+import type { LivePeer } from './peer-reconnect-wake';
 import { quiet } from './peer-ws-race';
-import { rememberLinkTransport, signalRoutePromoted } from './pending-measure-hold';
 import { getRelayDialBreaker } from './relay-dial-breaker';
 import { closeRouteSession } from './route-decline';
-import type { CandidateOffer } from './route-degrade-hold';
 import { flushDialFailed } from './rtc/rtc-log';
-import { setSessionRole, stampInstallMeta } from './session-binding';
-import type { PeerTransportKind } from './types';
+import { stampInstallMeta } from './session-binding';
 import { noteLiveRelayStream } from './uplink-relay-drain';
-type TrackOpenInput = {
-  session: LinkSession;
-  peerNodeId: string;
-  transport: PeerTransportKind;
-  initiatedBy: string;
-  gen: number;
-  quiesceCapable: boolean;
-  resolvedAddress: string | null;
-  dcAttemptId: string | null;
-  rtcEpoch?: number;
-  prev: LivePeer | undefined;
-  reject: (reason: string, keep?: LinkSession | null) => LinkSession | null;
-};
 
+/** 路径登记、心跳、评分与对端级空闲；选哪条做 live 由 PathSelector 决定。 */
 export class PeerLiveRegistry {
   private readonly state: PeerManagerState;
   private readonly deps: PeerLiveRegistryDeps;
   private readonly idleMs: number;
   private readonly maxConcurrentStreams: number;
-  private readonly sessionStore?: PeerLiveRegistryOptions['sessionStore'];
-  private readonly dispatchHttp: PeerLiveRegistryOptions['dispatchHttp'];
-  private readonly wsServer?: PeerLiveRegistryOptions['wsServer'];
-  private readonly onGatewaySession: PeerLiveRegistryOptions['onGatewaySession'];
-  private readonly onGatewaySessionClose: PeerLiveRegistryOptions['onGatewaySessionClose'];
   private readonly onLinkInfo: PeerLiveRegistryOptions['onLinkInfo'];
   private readonly inboundHost: PeerInboundStreamHost;
+  private readonly peerIdle = new Map<string, { clear(): void }>();
   private linkInfoHold = 0;
-  private readonly bypassRank = new WeakSet<LinkSession>();
   private readonly unstableDc = new UnstableDcBackoff();
-  private readonly unstableClear = new Map<string, { clear(): void }>();
+  private readonly unstableClear: UnstableHealthyTimers = new Map();
 
   constructor(state: PeerManagerState, opts: PeerLiveRegistryOptions) {
     this.state = state;
     this.deps = opts.deps;
     this.idleMs = opts.idleMs;
     this.maxConcurrentStreams = opts.maxConcurrentStreams;
-    this.sessionStore = opts.sessionStore;
-    this.dispatchHttp = opts.dispatchHttp;
-    this.wsServer = opts.wsServer;
-    this.onGatewaySession = opts.onGatewaySession;
-    this.onGatewaySessionClose = opts.onGatewaySessionClose;
     this.onLinkInfo = opts.onLinkInfo;
     this.inboundHost = {
       selfNodeId: state.identity.nodeId,
-      dispatchHttp: this.dispatchHttp,
-      sessionStore: this.sessionStore,
-      wsServer: this.wsServer,
+      dispatchHttp: opts.dispatchHttp,
+      sessionStore: opts.sessionStore,
+      wsServer: opts.wsServer,
       now: () => this.state.scheduler.now(),
-      onGatewaySession: this.onGatewaySession,
-      onGatewaySessionClose: this.onGatewaySessionClose,
+      onGatewaySession: opts.onGatewaySession,
+      onGatewaySessionClose: opts.onGatewaySessionClose,
     };
   }
 
-  track(
-    session: LinkSession,
-    peerNodeId: string,
-    transport: PeerTransportKind,
-    initiatedBy: string,
-    gen: number,
-    quiesceCapable = false,
-    remoteAddress: string | null = null,
-    dcAttemptId: string | null = null,
-    rtcEpoch?: number
-  ): LinkSession | null {
-    const reject = (reason: string, keep: LinkSession | null = null) => {
+  registerPath(input: RegisterPathInput): LinkSession | null {
+    const { session, peerNodeId, transport } = input;
+    const reject = (reason: string) => {
       quiet(() => session.close(reason));
-      return keep;
+      return null;
     };
-    if (peerStale(this.state, gen)) return reject('stale');
+    if (peerStale(this.state, input.gen)) return reject('stale');
     if (peerNodeId.toLowerCase() === this.state.identity.nodeId.toLowerCase()) {
       return reject('self');
     }
     if (!isPeerTrusted(this.state, peerNodeId)) return reject('not-trusted');
-    const prev = this.state.live.get(peerNodeId);
-    const resolvedAddress =
-      remoteAddress ?? (transport === 'dc' ? (prev?.remoteAddress ?? null) : null);
-    stampInstallMeta(session, {
-      remoteAddress: resolvedAddress,
-      dcAttemptId,
-      quiesceCapable,
-      rtcEpoch,
-    });
-    return this.trackOpen({
-      session,
-      peerNodeId,
-      transport,
-      initiatedBy,
-      gen,
-      quiesceCapable,
-      resolvedAddress,
-      dcAttemptId,
-      rtcEpoch,
-      prev,
-      reject,
-    });
-  }
-
-  private trackOpen(input: TrackOpenInput): LinkSession | null {
-    const {
-      session,
-      peerNodeId,
-      transport,
-      initiatedBy,
-      gen,
-      quiesceCapable,
-      resolvedAddress,
-      dcAttemptId,
-      rtcEpoch,
-      prev,
-      reject,
-    } = input;
-    if (consumeForcedSession(this.bypassRank, session)) {
-      return this.installForced(input);
-    }
-    const early = earlyTrackResult(
-      this.deps.interceptTrack?.({
+    if (isDirectTransport(transport) && !this.deps.allowsDirect()) {
+      closeRouteSession({
+        selfId: this.state.identity.nodeId,
+        peerId: peerNodeId,
         session,
-        peerNodeId,
-        transport,
-        initiatedBy,
-        gen,
-        rtcEpoch,
-        prev,
-        remoteAddress: resolvedAddress,
-        dcAttemptId,
-        quiesceCapable,
-      }),
-      prev,
-      (reason, retryAfterMs) =>
-        closeRouteSession({
-          selfId: this.state.identity.nodeId,
-          peerId: peerNodeId,
-          session,
-          also: prev?.session,
-          reason,
-          retryAfterMs,
-          epoch: rtcEpoch,
-        })
-    );
-    if (early) return early.result;
-    const applied = applyExistingLive(
-      existingLiveDecision(prev, session, transport, initiatedBy, this.state.identity.nodeId),
-      prev,
-      () => {
-        if (!prev) return;
-        this.deps.parkInbound(peerNodeId, session, transport, initiatedBy, gen, resolvedAddress);
-        this.deps.probeQuiesce(prev);
-      },
-      () => {
-        if (prev) this.deps.retirePeer(prev, 'replaced');
-      }
-    );
-    if ('reject' in applied) return reject(applied.reject, prev?.session ?? null);
-    if ('parked' in applied) return applied.parked;
-    return this.installLive(
-      session,
-      peerNodeId,
-      transport,
-      initiatedBy,
-      gen,
-      quiesceCapable,
-      resolvedAddress,
-      dcAttemptId,
-      rtcEpoch
-    );
-  }
-  forceInstall(
-    session: LinkSession,
-    peerNodeId: string,
-    transport: PeerTransportKind,
-    initiatedBy: string,
-    gen: number,
-    remoteAddress: string | null = null,
-    dcAttemptId: string | null = null
-  ): LinkSession | null {
-    this.bypassRank.add(session);
-    return this.track(
-      session,
-      peerNodeId,
-      transport,
-      initiatedBy,
-      gen,
-      false,
-      remoteAddress,
-      dcAttemptId
-    );
-  }
-  private installForced(input: TrackOpenInput): LinkSession {
-    const { session, prev } = input;
-    if (prev?.session === session || this.state.live.get(input.peerNodeId)?.session === session) {
-      return session;
+        reason: 'route-relay',
+      });
+      return null;
     }
-    if (prev) this.deps.retirePeer(prev, 'replaced');
-    return this.installLive(
-      session,
-      input.peerNodeId,
-      input.transport,
-      input.initiatedBy,
-      input.gen,
-      input.quiesceCapable,
-      input.resolvedAddress,
-      input.dcAttemptId,
-      input.rtcEpoch
-    );
+    stampInstallMeta(session, input.meta ?? {});
+    if (allPathsOf(this.state, peerNodeId).some((row) => row.session === session)) return session;
+    this.attachPath(input);
+    return session;
   }
 
-  private installLive(
-    session: LinkSession,
-    peerNodeId: string,
-    transport: PeerTransportKind,
-    initiatedBy: string,
-    gen: number,
-    quiesceCapable: boolean,
-    remoteAddress: string | null,
-    dcAttemptId: string | null = null,
-    rtcEpoch?: number
-  ): LinkSession {
-    if (peerNodeId.toLowerCase() === this.state.identity.nodeId.toLowerCase()) {
-      quiet(() => session.close('self'));
-      return session;
+  private attachPath(input: RegisterPathInput): LivePeer {
+    const { session, peerNodeId } = input;
+    const now = this.state.scheduler.now();
+    if (allPathsOf(this.state, peerNodeId).length === 0) {
+      this.state.peerActivity.set(peerNodeId, {
+        linkedAt: now,
+        streamAt: this.state.peerActivity.get(peerNodeId)?.streamAt ?? null,
+      });
     }
-    if (this.state.live.get(peerNodeId)?.session === session) return session;
     const keys = this.state.sessionKeys.get(session);
-    const live = buildInstalledPeer({
+    const hadOpenDc = hasOpenDcPath(this.state, peerNodeId);
+    const role = this.state.live.get(peerNodeId) ? 'standby' : 'live';
+    const path = buildPath({
       session,
       peerNodeId,
-      transport,
-      initiatedBy,
-      gen,
-      quiesceCapable,
-      remoteAddress,
-      dcAttemptId,
-      rtcEpoch,
-      now: this.state.scheduler.now(),
+      transport: input.transport,
+      initiatedBy: input.initiatedBy,
+      gen: input.gen,
+      role,
+      now,
       sendKey: keys?.sendKey,
       recvKey: keys?.recvKey,
       nextDcAttemptId: () => this.deps.nextDcAttemptId(),
     });
-    rememberLinkTransport(session, transport);
-    this.state.live.set(peerNodeId, live);
-    if (transport === 'dc') {
-      this.armDcProof(live);
-      this.deps.dcBreaker.noteChannelEstablished(peerNodeId, live.dcAttemptId ?? undefined);
-      flushDialFailed(peerNodeId, { cause: 'established' });
-      this.armDcHealth(live, peerNodeId);
+    if (role === 'live') this.state.live.set(peerNodeId, path);
+    else addStandby(this.state, path);
+    this.bindPath(path);
+    this.notePathOpened(path);
+    if (role === 'live' || peerMultiPathCapable(this.state, peerNodeId)) {
+      this.deps.sendLinkHello(path);
     }
-    if (transport === 'dc' || transport === 'ws-secure') {
-      this.deps.clearDirectFailure(peerNodeId);
-      signalRoutePromoted(session);
-    }
-    attachLiveBinding(
+    this.startPing(path);
+    if (role === 'live') this.onLiveChanged(peerNodeId, path);
+    else this.pathsChanged(peerNodeId, hadOpenDc);
+    this.deps.evaluate(peerNodeId);
+    this.armPeerIdle(peerNodeId);
+    return path;
+  }
+
+  private bindPath(path: LivePeer): void {
+    attachPathBinding(
       {
         state: this.state,
         maxConcurrentStreams: this.maxConcurrentStreams,
@@ -305,94 +153,148 @@ export class PeerLiveRegistry {
         handlePeerCtl: (row, bytes) => this.deps.handlePeerCtl(row, bytes),
         onStreamOpened: (row, stream) => this.onLocalStream(row, stream),
         onPong: (row, echoed) => this.onPeerPong(row, echoed),
-        onClosed: (row, reason) => this.onLiveClosed(row, reason),
+        onClosed: (row, reason) => this.losePath(row, reason),
+        onRefused: (row) => this.onRefused(row),
       },
-      live
+      path
     );
-    if (!live.quiesceCapable) this.deps.sendLinkHello(live);
-    this.armIdle(live);
-    this.startPing(live);
-    this.deps.sendPeerStatus(live);
-    this.deps.notifyTransport(peerNodeId);
-    this.deps.notifyLive(peerNodeId, session);
-    this.emitLinkInfo(live);
-    if (transport === 'dc') {
-      this.state.lostDirect.delete(peerNodeId);
-      this.deps.cancelDcUpgradeRetry(peerNodeId);
-    } else if (this.state.lostDirect.has(peerNodeId) && live.quiesceCapable) {
-      this.deps.armDcUpgradeRetry(peerNodeId);
-    }
-    return session;
   }
 
-  private onLiveClosed(live: LivePeer, reason: string): void {
-    if (this.state.live.get(live.peerNodeId)?.session === live.session) {
-      this.dropPeer(live.peerNodeId, reason);
+  /** 任一 DC / ws-secure 路径接通都说明直连可用；DC 建立即记熔断成功。 */
+  private notePathOpened(path: LivePeer): void {
+    const peerId = path.peerNodeId;
+    if (path.transport === 'relay') return;
+    this.deps.clearDirectFailure(peerId);
+    if (path.transport !== 'dc') return;
+    this.deps.dcBreaker.noteChannelEstablished(peerId, path.dcAttemptId ?? undefined);
+    flushDialFailed(peerId, { cause: 'established' });
+    armUnstableHealthyTimer(this.state, this.unstableDc, this.unstableClear, path);
+    this.state.lostDirect.delete(peerId);
+    this.deps.cancelDcUpgradeRetry(peerId);
+  }
+
+  /**
+   * live 换了（安装、切换、失去）：新 live 补发 link.hello（旧对端的 standby 没发过），
+   * 通知等待者、同步状态、上报链路信息；旧 live 仍开着时把可续传的长流迁到新 live（A15）。
+   */
+  onLiveChanged(
+    peerId: string,
+    next: LivePeer | null,
+    prev: LivePeer | null = null,
+    reason?: PathSwitchReason
+  ): void {
+    if (next) {
+      this.deps.sendLinkHello(next);
+      this.deps.sendPeerStatus(next);
+      this.deps.notifyLive(peerId, next.session);
     }
-    const set = this.state.retiring.get(live.peerNodeId);
-    if (!set) return;
-    for (const row of [...set]) {
-      if (row.session === live.session) this.deps.finishRetire(row, reason);
+    this.deps.notifyTransport(peerId);
+    if (next) this.emitLinkInfo(next);
+    else this.emitOfflineLinkInfo(peerId);
+    // 已收尾关闭的旧 live（断链）不迁：流自己走 failover，保留真实关闭原因与终止关闭码。
+    if (next && prev && prev !== next && reason && !prev.finishRetired) {
+      this.deps.onLiveSwitched?.(peerId, prev, next);
     }
   }
 
-  private onLocalStream(live: LivePeer, stream: LinkStream): void {
-    noteLiveRelayStream(live, stream);
-    trackLiveHttpStream(live, stream, this.state.scheduler.now());
-    this.clearIdle(live);
-    if (live.retiring) {
-      live.gotQuiesceAck = false;
-      live.gotPeerQuiesce = false;
-      this.deps.armRetireTimer(live);
-    }
-    void stream.closed.then(() => {
-      const now = this.state.scheduler.now();
-      const leftover = releaseLiveHttpStream(live, stream, now, (row, reason) =>
-        this.deps.finishRetire(row, reason)
-      );
-      if (leftover > 0) return;
-      if (live.retiring) {
-        this.deps.restartQuiesce(live);
-        this.deps.maybeFinishRetire(live);
-        if (live.retiring && !live.finishRetired) this.deps.armRetireTimer(live);
-        return;
-      }
-      if (this.state.live.get(live.peerNodeId) === live) this.armIdle(live);
-    });
+  /** standby 增减（不涉及 live）：唤醒等待者；打开的 DC 有无变了才上报链路信息（A13）。 */
+  pathsChanged(peerId: string, hadOpenDc: boolean): void {
+    this.deps.notifyTransport(peerId);
+    if (hasOpenDcPath(this.state, peerId) === hadOpenDc) return;
+    const live = this.state.live.get(peerId);
+    if (live) this.emitLinkInfo(live);
+    else this.emitOfflineLinkInfo(peerId);
   }
-  startPing(live: LivePeer): void {
+
+  private onRefused(path: LivePeer): void {
+    if (!ownsPath(this.state, path)) return;
+    path.refusedUntil = this.state.scheduler.now() + PATH_REFUSED_MS;
+    this.deps.evaluate(path.peerNodeId);
+  }
+
+  private onLocalStream(path: LivePeer, stream: LinkStream): void {
+    noteLiveRelayStream(path, stream);
+    const now = this.state.scheduler.now();
+    path.streams += 1;
+    path.lastStreamAt = now;
+    path.zeroStreamsSince = 0;
+    this.noteActivity(path.peerNodeId, now);
+    this.clearPeerIdle(path.peerNodeId);
+    if (path.retiring) {
+      path.gotQuiesceAck = false;
+      path.gotPeerQuiesce = false;
+      this.deps.armRetireTimer(path);
+    }
+    void stream.closed.then(() => this.onStreamClosed(path));
+  }
+
+  private onStreamClosed(path: LivePeer): void {
+    const now = this.state.scheduler.now();
+    path.streams = Math.max(0, path.streams - 1);
+    path.lastStreamAt = now;
+    this.noteActivity(path.peerNodeId, now);
+    if (path.streams > 0) return;
+    path.zeroStreamsSince = now;
+    if (path.retiring) {
+      this.deps.restartQuiesce(path);
+      this.deps.maybeFinishRetire(path);
+      if (path.retiring && !path.finishRetired) this.deps.armRetireTimer(path);
+    }
+    if (peerStreamCount(this.state, path.peerNodeId) === 0) this.armPeerIdle(path.peerNodeId);
+  }
+
+  private noteActivity(peerId: string, now: number): void {
+    const prev = this.state.peerActivity.get(peerId);
+    this.state.peerActivity.set(peerId, { linkedAt: prev?.linkedAt ?? now, streamAt: now });
+  }
+
+  startPing(path: LivePeer): void {
     armPeerPing({
-      live,
+      live: path,
       intervalMs: PEER_PING_INTERVAL_MS,
       schedule: (fn, ms) => this.state.scheduler.interval(fn, ms),
-      current: () => this.state.live.get(live.peerNodeId),
-      retiring: () => this.state.retiring.get(live.peerNodeId),
-      rttMs: () => lookupPeerRttMsForLink(live.session, this.state.scheduler),
-      sendCtl: (msg) => this.deps.sendPeerCtl(live, msg),
-      onDropLive: () => this.dropPeer(live.peerNodeId, 'missed-pong'),
-      onDropRetire: () => this.deps.finishRetire(live, 'missed-pong'),
+      owned: () => this.pingOwned(path),
+      rttMs: () => lookupPeerRttMsForLink(path.session, this.state.scheduler),
+      sendCtl: (msg) => this.deps.sendPeerCtl(path, msg),
+      onDrop: () => this.losePath(path, 'missed-pong'),
+      onMissedSlot: () => {
+        if (path.rtt.unhealthy()) this.deps.evaluate(path.peerNodeId);
+      },
     });
   }
-  onPeerPong(live: LivePeer, echoedSentAt?: number): void {
-    live.missedPongs = 0;
-    if (this.state.live.get(live.peerNodeId) !== live) clearOutstandingPing(live);
-    if (this.state.live.get(live.peerNodeId) !== live) return;
-    const answered = live.pingSentAt != null;
-    const sample = measurePingRttMs(performance.now(), echoedSentAt, live.pingSentAt);
-    live.pingSentAt = null;
-    if (sample == null) return;
-    if (answered) this.noteMuxProof(live);
-    applyPeerRttSample(live, sample);
-    this.deps.onRttSample(live, sample);
-    this.maybeEmitRtt(live);
+
+  private pingOwned(path: LivePeer): boolean {
+    if (!ownsPath(this.state, path)) return false;
+    return !path.retiring || path.transport === 'dc';
+  }
+
+  onPeerPong(path: LivePeer, echoedSentAt?: number): void {
+    path.missedPongs = 0;
+    const answered = path.pingSentAt != null;
+    const sample = measurePingRttMs(performance.now(), echoedSentAt, path.pingSentAt);
+    path.pingSentAt = null;
+    if (sample == null || !ownsPath(this.state, path)) return;
+    if (answered) noteLiveDcProof(path);
+    const now = this.state.scheduler.now();
+    path.rtt.record(sample, now, echoedSentAt);
+    path.rttMs = path.rtt.score(now);
+    if (path.rttMs != null) {
+      this.state.bestScores.note(path.peerNodeId, path.transport, path.rttMs, now);
+      this.deps.onPathScore(path);
+    }
+    if (path.retiring) return;
+    this.deps.evaluate(path.peerNodeId);
+    if (this.state.live.get(path.peerNodeId) === path) this.maybeEmitRtt(path);
   }
 
   emitLinkInfo(live: LivePeer): void {
     this.emitInfo(live.peerNodeId, live);
   }
+
   emitOfflineLinkInfo(nodeId: string): void {
     this.emitInfo(nodeId, null);
   }
+
   private emitInfo(nodeId: string, live: LivePeer | null): void {
     if (this.linkInfoHold > 0) return;
     const breaker = this.deps.relayBreaker ?? getRelayDialBreaker();
@@ -401,10 +303,12 @@ export class PeerLiveRegistry {
       reach: live ? classifyPeerReach(live.transport, live.remoteAddress) : null,
       transport: live?.transport ?? null,
       rttMs: live?.rttMs ?? null,
+      hasOpenDc: hasOpenDcPath(this.state, nodeId),
       dcBreaker: this.deps.dcBreaker.snapshot(nodeId),
       relayBreaker: breaker.snapshot(nodeId),
     });
   }
+
   private maybeEmitRtt(live: LivePeer): void {
     const now = this.state.scheduler.now();
     if (!shouldEmitPeerRtt(live, now)) return;
@@ -412,145 +316,33 @@ export class PeerLiveRegistry {
     live.lastEmittedRttMs = live.rttMs;
     this.emitLinkInfo(live);
   }
-  armIdle(live: LivePeer): void {
-    this.clearIdle(live);
-    if (this.state.live.get(live.peerNodeId) !== live) return;
-    if (live.streams > 0) return;
-    const idleMs = live.transport === 'dc' ? PEER_DC_IDLE_MS : this.idleMs;
-    const startedAt = this.state.scheduler.now();
-    live.idleTimer = this.state.scheduler.interval(
-      () => {
-        if (this.state.live.get(live.peerNodeId) !== live) return;
-        if (live.streams > 0) return;
-        if (
-          this.state.scheduler.now() - live.lastStreamAt >= idleMs &&
-          this.state.scheduler.now() - startedAt >= idleMs
-        ) {
-          this.dropPeer(live.peerNodeId, 'idle');
-        }
-      },
-      Math.max(1, idleMs)
+
+  /** 对端级空闲：所有路径上都没有用户流满 idle 时长才整对端拆链；有 DC 路径时用 30 min。 */
+  armPeerIdle(peerId: string): void {
+    this.clearPeerIdle(peerId);
+    if (peerStreamCount(this.state, peerId) > 0) return;
+    const handle = this.state.scheduler.interval(
+      () => this.checkPeerIdle(peerId),
+      Math.max(1, Math.min(this.idleMs, PEER_DC_IDLE_MS))
     );
+    this.peerIdle.set(peerId, handle);
   }
-  clearIdle(live: LivePeer): void {
-    live.idleTimer?.clear();
-    live.idleTimer = null;
-  }
-  dropPeer(nodeId: string, reason: string): void {
-    this.clearUnstableTimer(nodeId);
-    const live = this.state.live.get(nodeId);
-    logDcDrop(live, reason, this.state.scheduler.now());
-    unbindLiveDcProof(live);
-    const intentional = applyRouteCloseCooldown(this.deps.dcBreaker, live, nodeId, reason);
-    const plan = peerDropPlan(live, reason, this.state.stopped, intentional);
-    const drainLive = plan.drain ? live : null;
-    const dcAttemptId = live?.dcAttemptId ?? null;
-    if (plan.wasDc) this.deps.cancelDcHealthTimer(nodeId);
-    if (live) {
-      if (drainLive) this.deps.retirePeer(live, reason);
-      else {
-        this.state.live.delete(nodeId);
-        this.deps.finishRetire(live, reason);
-      }
-    }
-    sideRelay.releaseSideRelay(this.state, nodeId, plan, reason, (session) =>
-      this.adoptSideRelay(nodeId, session)
-    );
-    const incoming = this.deps.ensureIncomingWakeGate(nodeId);
-    incoming.nextEligibleAt = Math.max(
-      incoming.nextEligibleAt,
-      this.state.scheduler.now() + PEER_RTC_WAKE_COOLDOWN_MS
-    );
-    this.deps.notifyTransport(nodeId);
-    if (plan.terminal) {
-      this.deps.cancelDcUpgradeRetry(nodeId);
-      this.state.lostDirect.delete(nodeId);
-      if (plan.revoked) this.deps.dcBreaker.reset(nodeId);
-      this.deps.dropParked(nodeId, reason);
-      this.dropCandidates(nodeId, reason);
-      this.emitOfflineLinkInfo(nodeId);
+
+  private checkPeerIdle(peerId: string): void {
+    if (allPathsOf(this.state, peerId).length === 0) {
+      this.clearPeerIdle(peerId);
       return;
     }
-    if (plan.countDcFailure) {
-      settleEstablishedDcDrop({
-        breaker: this.deps.dcBreaker,
-        unstable: this.unstableDc,
-        peer: nodeId,
-        reason,
-        attemptId: dcAttemptId,
-        live,
-        now: this.state.scheduler.now(),
-      });
-    }
-    if (plan.wasDc) {
-      this.deps.dcBreaker.noteChannelLost?.(nodeId, dcAttemptId ?? undefined);
-      this.state.lostDirect.add(nodeId);
-      const gate = this.deps.ensureGate(nodeId);
-      gate.failures = 0;
-      gate.nextEligibleAt = 0;
-      gate.coalesced = false;
-    }
-    this.linkInfoHold += 1;
-    try {
-      this.promoteRetiring(nodeId, drainLive);
-      this.deps.activateParked(nodeId);
-      if (!this.state.live.get(nodeId)) this.deps.promoteHeldCandidate?.(nodeId);
-    } finally {
-      this.linkInfoHold -= 1;
-    }
-    if (plan.wasDc) this.deps.armDcUpgradeRetry(nodeId);
-    const next = this.state.live.get(nodeId);
-    if (next) this.emitLinkInfo(next);
-    else this.emitOfflineLinkInfo(nodeId);
-  }
-  private adoptSideRelay(nodeId: string, session: LinkSession): void {
-    this.state.sideRelays.delete(nodeId);
-    const id = this.state.identity.nodeId;
-    this.installLive(session, nodeId, 'relay', id, this.state.generation, false, null);
+    if (peerStreamCount(this.state, peerId) > 0) return;
+    const activity = this.state.peerActivity.get(peerId);
+    const since = Math.max(activity?.linkedAt ?? 0, activity?.streamAt ?? 0);
+    const idleMs = hasOpenDcPath(this.state, peerId) ? PEER_DC_IDLE_MS : this.idleMs;
+    if (this.state.scheduler.now() - since >= idleMs) this.dropPeer(peerId, 'idle');
   }
 
-  parkSide(peerId: string, session: LinkSession): void {
-    sideRelay.parkSideRelay(
-      this.state,
-      peerId,
-      session,
-      this.inboundHost,
-      this.maxConcurrentStreams
-    );
-  }
-
-  offerCandidate(offer: CandidateOffer): 'held' | 'installed' | 'rejected' {
-    return this.deps.offerCandidate?.(offer) ?? 'rejected';
-  }
-
-  dropCandidates(peerId: string, reason = 'paused'): void {
-    this.deps.dropCandidates?.(peerId, reason);
-  }
-
-  private promoteRetiring(nodeId: string, excluded?: LivePeer | null): boolean {
-    if (this.state.live.get(nodeId)) return false;
-    const set = this.state.retiring.get(nodeId);
-    if (!set || set.size === 0) return false;
-    const best = bestRetiringPeer(set, excluded);
-    if (!best) return false;
-    set.delete(best);
-    if (set.size === 0) this.state.retiring.delete(nodeId);
-    preparePromotedPeer(best);
-    setSessionRole(best.session, 'live');
-    this.state.live.set(nodeId, best);
-    this.armIdle(best);
-    this.startPing(best);
-    this.deps.sendPeerStatus(best);
-    this.deps.notifyTransport(nodeId);
-    this.deps.notifyLive(nodeId, best.session);
-    this.emitLinkInfo(best);
-    return true;
-  }
-
-  private armDcHealth(live: LivePeer, peerNodeId: string): void {
-    if (!live.dcAttemptId) return;
-    this.deps.armDcHealthTimer(peerNodeId, live.dcAttemptId);
-    this.armUnstableClear(live);
+  clearPeerIdle(peerId: string): void {
+    this.peerIdle.get(peerId)?.clear();
+    this.peerIdle.delete(peerId);
   }
 
   clearUnstableStreak(peer?: string): void {
@@ -558,28 +350,44 @@ export class PeerLiveRegistry {
     else this.unstableDc.clearAll();
   }
 
-  private armUnstableClear(live: LivePeer): void {
-    armUnstableHealthyTimer(this.state, this.unstableDc, this.unstableClear, live);
+  /** 单条路径失效（关闭、心跳判死）。live 失效时立即按评分改选。 */
+  losePath(path: LivePeer, reason: string): void {
+    losePath(this.lossHost(), path, reason);
   }
 
-  private clearUnstableTimer(peer: string): void {
-    clearUnstableHealthyTimer(this.unstableClear, peer);
+  /** 整对端拆链：空闲、撤销、暂停、停机。 */
+  dropPeer(nodeId: string, reason: string): void {
+    this.linkInfoHold += 1;
+    try {
+      dropAllPaths(this.lossHost(), nodeId, reason);
+    } finally {
+      this.linkInfoHold -= 1;
+    }
+    this.clearPeerIdle(nodeId);
+    clearUnstableHealthyTimer(this.unstableClear, nodeId);
+    const next = this.state.live.get(nodeId);
+    if (next) this.emitLinkInfo(next);
+    else this.emitOfflineLinkInfo(nodeId);
   }
 
-  private armDcProof(live: LivePeer): void {
-    bindLiveDcProof(live, () => {
-      if (this.state.live.get(live.peerNodeId) !== live) return;
-      this.releaseRetireHold(live.peerNodeId);
-    });
+  /** 停机：清掉所有对端级定时器（含已被动断光、不在 peerIdsWithPaths 里的对端）。 */
+  dispose(): void {
+    for (const handle of this.peerIdle.values()) handle.clear();
+    this.peerIdle.clear();
+    clearUnstableHealthyTimer(this.unstableClear);
+    this.unstableDc.clearAll();
   }
 
-  private noteMuxProof(live: LivePeer): void {
-    noteLiveDcProof(live, () => this.releaseRetireHold(live.peerNodeId));
-  }
-
-  private releaseRetireHold(nodeId: string): void {
-    const set = this.state.retiring.get(nodeId);
-    if (!set) return;
-    for (const row of set) this.deps.maybeFinishRetire(row);
+  private lossHost(): PathLossHost {
+    return {
+      state: this.state,
+      deps: this.deps,
+      unstableDc: this.unstableDc,
+      pathsChanged: (peerId, hadOpenDc) => this.pathsChanged(peerId, hadOpenDc),
+      onPeerGone: (peerId) => {
+        this.clearPeerIdle(peerId);
+        clearUnstableHealthyTimer(this.unstableClear, peerId);
+      },
+    };
   }
 }

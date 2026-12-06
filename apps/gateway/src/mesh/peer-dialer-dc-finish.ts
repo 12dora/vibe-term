@@ -1,45 +1,20 @@
 import type { LinkSession } from '@vibeterm/shared/link';
 import { noteDialDcFailure } from './peer-dialer-dc-gate';
-import { stashSessionRtcUnsub } from './session-binding';
+import type { RegisterPath } from './peer-live-types';
 
-type DcTrack = (
-  session: LinkSession,
-  peerNodeId: string,
-  transport: 'dc',
-  initiatedBy: string,
-  gen: number,
-  quiesceCapable: boolean,
-  remoteAddress: string | null,
-  dcAttemptId: string,
-  rtcEpoch?: number
-) => LinkSession | null;
-
+/** 重掷拨号：本端已有打开的 DC 路径且能拨；应答侧只认更大的 nodeId，offerer 还要熔断放行。 */
 export function dcRerollPermitted(input: {
   stopped: boolean;
-  liveTransport: string | undefined;
+  hasOpenDc: boolean;
   dcCapable: boolean;
   answer: boolean;
   selfLower: string;
   peerLower: string;
   breakerAllows: boolean;
-  degraded: boolean;
 }): boolean {
-  if (input.stopped || input.liveTransport !== 'dc' || !input.dcCapable || input.degraded) {
-    return false;
-  }
+  if (input.stopped || !input.hasOpenDc || !input.dcCapable) return false;
   if (input.answer) return input.selfLower > input.peerLower;
   return input.selfLower < input.peerLower && input.breakerAllows;
-}
-
-export function rerollSessionCurrent(input: {
-  reroll: boolean;
-  degraded: boolean;
-  expected: LinkSession | undefined;
-  live: LinkSession | undefined;
-}): boolean {
-  if (!input.reroll) return true;
-  if (input.degraded) return false;
-  return !input.expected || input.live === input.expected;
 }
 
 export function noteDcDialFailure(input: {
@@ -64,69 +39,31 @@ export function noteDcDialFailure(input: {
   });
 }
 
-type DcOffer = (input: {
-  session: LinkSession;
-  peerNodeId: string;
-  transport: 'dc';
-  initiatedBy: string;
-  gen: number;
-  remoteAddress: string | null;
-  dcAttemptId: string;
-  rtcEpoch?: number;
-}) => 'held' | 'installed' | 'rejected';
-
-export function installFinishedDc(input: {
-  reroll?: boolean;
-  offer?: DcOffer;
-  liveSession?: () => LinkSession | null;
-  track: DcTrack;
-  release: (unsub: (() => void) | null) => void;
-  attach: (unsub: (() => void) | null) => void;
+/** 建好的 DC 登记成路径：信令订阅与 DataChannelLink 一起交给路径；被拒就退订。 */
+export function registerFinishedDc(input: {
+  registerPath: RegisterPath;
   gen: number;
   unsub: (() => void) | null;
-  result: { peerNodeId: string; epoch?: number };
+  result: { peerNodeId: string; epoch?: number; link: { readonly proven?: boolean } };
   attemptId: string;
   session: LinkSession;
   initiatedBy: string;
   remoteAddress: string | null;
 }): LinkSession | null {
-  if (input.reroll && input.offer) {
-    const verdict = input.offer({
-      session: input.session,
-      peerNodeId: input.result.peerNodeId,
-      transport: 'dc',
-      initiatedBy: input.initiatedBy,
-      gen: input.gen,
+  const kept = input.registerPath({
+    session: input.session,
+    peerNodeId: input.result.peerNodeId,
+    transport: 'dc',
+    initiatedBy: input.initiatedBy,
+    gen: input.gen,
+    meta: {
       remoteAddress: input.remoteAddress,
       dcAttemptId: input.attemptId,
       rtcEpoch: input.result.epoch,
-    });
-    if (verdict === 'installed') {
-      input.attach(input.unsub);
-      return input.liveSession?.() ?? input.session;
-    }
-    if (verdict === 'held') {
-      if (input.unsub) stashSessionRtcUnsub(input.session, input.unsub);
-      return null;
-    }
-    input.release(input.unsub);
-    return null;
-  }
-  const kept = input.track(
-    input.session,
-    input.result.peerNodeId,
-    'dc',
-    input.initiatedBy,
-    input.gen,
-    false,
-    input.remoteAddress,
-    input.attemptId,
-    input.result.epoch
-  );
-  if (kept === input.session) {
-    input.attach(input.unsub);
-    return kept;
-  }
-  input.release(input.unsub);
+      unsubRtc: input.unsub,
+      dcLink: input.result.link,
+    },
+  });
+  if (kept !== input.session) input.unsub?.();
   return kept;
 }

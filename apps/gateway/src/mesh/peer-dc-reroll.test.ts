@@ -1,17 +1,13 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { type LinkSession, type LinkStream, createInMemoryLinkPair } from '@vibeterm/shared/link';
+import { type LinkSession, createInMemoryLinkPair } from '@vibeterm/shared/link';
 import {
   DC_REROLL_MAX_PER_HOUR,
   DC_REROLL_MIN_INTERVAL_MS,
-  DC_REROLL_RESULT_DEADLINE_MS,
+  DC_REROLL_REQUEST_WINDOW_MS,
   DC_REROLL_WINDOW_MS,
 } from './dc-reroll-policy';
-import {
-  noteHttpResponseHead,
-  releaseLiveHttpStream,
-  trackLiveHttpStream,
-} from './live-http-migratable';
 import type { RtcSignalMessage } from './mesh-deps';
+import { PathRtt } from './path-estimator';
 import {
   DC_REROLL_CANDIDATE_INBOX_CAP,
   DcRerollCoordinator,
@@ -55,17 +51,17 @@ function makeLive(
     transport: 'dc' as PeerTransportKind,
     initiatedBy: SELF,
     generation: 0,
+    role: 'live',
+    rtt: new PathRtt(),
     streams: 0,
-    nonMigratable: 0,
     rttMs: 200,
-    rttSamples: 2,
-    rttSpikeIgnored: false,
     pingSentAt: null,
     lastRttEmitAt: 0,
     lastEmittedRttMs: null,
     linkSinceAt: state.scheduler.now() - 60_000,
     quiesceCapable: true,
     rerollCapable: true,
+    multiPathCapable: true,
     retiring: false,
     finishRetired: false,
     ...patch,
@@ -74,19 +70,33 @@ function makeLive(
   return live;
 }
 
+/** 让路径评分正好是 ms（3 个同值样本的中位数），再交给 onPathScore。 */
+function scorePath(h: Harness, live: LivePeer, ms: number): void {
+  const now = h.scheduler.now();
+  live.rtt = new PathRtt();
+  for (let i = 0; i < 3; i += 1) live.rtt.record(ms, now);
+  live.rttMs = live.rtt.score(now);
+  h.coordinator.onPathScore(live);
+}
+
+/** 同传输近 30 min 最佳评分：dc 与 ws-secure 都记 ms。 */
+function noteBest(h: Harness, peerId = PEER, ms = 90): void {
+  for (const transport of ['dc', 'ws-secure'] as const) {
+    h.state.bestScores.note(peerId, transport, ms, h.scheduler.now());
+  }
+}
+
 type Harness = {
   state: PeerManagerState;
   scheduler: ImmediateScheduler;
   coordinator: DcRerollCoordinator;
   dials: Array<{ nodeId: string; answer: boolean; transport?: string }>;
   sentCtl: Record<string, unknown>[];
-  retired: Array<{ live: LivePeer; reason: string }>;
   settle: (session: LinkSession | null) => void;
   inflight: Set<string>;
   wsInflight: Set<string>;
   breaker: { allow: boolean };
   dcCapable: { value: boolean };
-  willAttempt: { value: boolean };
   answererAllows: { value: boolean };
   dialMode: { result: 'hang' | null };
 };
@@ -109,12 +119,10 @@ function harness(selfNodeId = SELF): Harness {
   const { state, scheduler } = makeState(selfNodeId);
   const dials: Harness['dials'] = [];
   const sentCtl: Harness['sentCtl'] = [];
-  const retired: Harness['retired'] = [];
   const inflight = new Set<string>();
   const wsInflight = new Set<string>();
   const breaker = { allow: true };
   const dcCapable = { value: false };
-  const willAttempt = { value: false };
   const answererAllows = { value: true };
   const dialMode: Harness['dialMode'] = { result: 'hang' };
   let settle: (session: LinkSession | null) => void = () => {};
@@ -123,8 +131,8 @@ function harness(selfNodeId = SELF): Harness {
     hasDcInflight: (nodeId) => inflight.has(nodeId),
     hasWsRerollInflight: (nodeId) => wsInflight.has(nodeId),
     dcCapable: () => dcCapable.value,
-    willAttemptUpgrade: () => willAttempt.value,
-    answererAllows: () => answererAllows.value,
+    answererAllows: (_nodeId: string, opts?: { respondsToOurRequest?: boolean }) =>
+      answererAllows.value || opts?.respondsToOurRequest === true,
     dialReroll: (nodeId, opts) => {
       dials.push({ nodeId, answer: opts.answer, transport: opts.transport });
       if (dialMode.result === null) return Promise.resolve(null);
@@ -132,7 +140,6 @@ function harness(selfNodeId = SELF): Harness {
         settle = resolve;
       });
     },
-    finishRetire: (live, reason) => retired.push({ live, reason }),
     sendPeerCtl: (_live, msg) => {
       sentCtl.push(msg);
     },
@@ -143,13 +150,11 @@ function harness(selfNodeId = SELF): Harness {
     coordinator,
     dials,
     sentCtl,
-    retired,
     settle: (session) => settle(session),
     inflight,
     wsInflight,
     breaker,
     dcCapable,
-    willAttempt,
     answererAllows,
     dialMode,
   };
@@ -171,58 +176,73 @@ describe('DcRerollCoordinator 采样与触发', () => {
     resetDcRerollEnvLogForTest();
   });
 
-  test('dc / ws-secure 的样本进记忆，relay 不进；样本计数逐条累加', () => {
+  test('onPathScore 只看本端 live 路径：standby 慢了也不重掷', () => {
     const h = harness();
-    const dc = makeLive(h.state, { rttSamples: 0 });
-    h.coordinator.onRttSample(dc, 90);
-    const ws = makeLive(h.state, {
-      peerNodeId: 'cd'.repeat(16),
-      transport: 'ws-secure',
-      rttSamples: 0,
-    });
-    h.coordinator.onRttSample(ws, 80);
-    const relay = makeLive(h.state, {
-      peerNodeId: 'ab'.repeat(16),
-      transport: 'relay',
-      rttSamples: 0,
-    });
-    h.coordinator.onRttSample(relay, 300);
-    expect(dc.rttSamples).toBe(1);
-    expect(ws.rttSamples).toBe(1);
-    expect(h.state.pathRtt.samplesOf(PEER).map((s) => s.kind)).toEqual(['dc']);
-    expect(h.state.pathRtt.samplesOf('cd'.repeat(16)).map((s) => s.kind)).toEqual(['ws-secure']);
-    expect(h.state.pathRtt.samplesOf('ab'.repeat(16))).toHaveLength(0);
+    noteBest(h, PEER, 100);
+    const live = makeLive(h.state);
+    const standby = { ...live, session: createInMemoryLinkPair()[0], role: 'standby' } as LivePeer;
+    h.state.standby.set(PEER, new Set([standby]));
+    scorePath(h, standby, 250);
+    expect(h.dials).toHaveLength(0);
+    expect(h.state.rerolls.get(PEER)).toBeUndefined();
+    scorePath(h, live, 250);
+    expect(h.dials).toEqual([{ nodeId: PEER, answer: false, transport: 'dc' }]);
+  });
+
+  test('只与同传输最佳评分比较：DC 140 ms 不因 ws-secure 最佳 94 ms 重掷', () => {
+    const h = harness();
+    h.state.bestScores.note(PEER, 'ws-secure', 94, h.scheduler.now());
+    h.state.bestScores.note(PEER, 'dc', 140, h.scheduler.now());
+    scorePath(h, makeLive(h.state), 140);
+    expect(h.dials).toHaveLength(0);
+    expect(h.sentCtl).toHaveLength(0);
+  });
+
+  test('同传输变慢才重掷：DC 自己的最佳 100 ms、现在 250 ms 时起拨', () => {
+    const h = harness();
+    h.state.bestScores.note(PEER, 'ws-secure', 94, h.scheduler.now());
+    h.state.bestScores.note(PEER, 'dc', 100, h.scheduler.now());
+    const lines = captureLogs(() => scorePath(h, makeLive(h.state), 250));
+    expect(h.dials).toEqual([{ nodeId: PEER, answer: false, transport: 'dc' }]);
+    const line = lines.find((row) => row.includes(' reroll '));
+    expect(line).toContain('cur_ms=250');
+    expect(line).toContain('best_ms=100');
+  });
+
+  test('同传输没有最佳评分记录时不重掷', () => {
+    const h = harness();
+    h.state.bestScores.note(PEER, 'ws-secure', 94, h.scheduler.now());
+    scorePath(h, makeLive(h.state), 250);
+    expect(h.dials).toHaveLength(0);
   });
 
   test('慢路径触发一次：记预算并起 offerer 拨号', () => {
     const h = harness();
-    h.state.pathRtt.record(PEER, { kind: 'tcp-connect', rttMs: 90 });
+    noteBest(h);
     const live = makeLive(h.state);
-    h.coordinator.onRttSample(live, 200);
+    scorePath(h, live, 200);
     expect(h.dials).toEqual([{ nodeId: PEER, answer: false, transport: 'dc' }]);
     expect(h.state.rerolls.get(PEER)?.count).toBe(1);
   });
 
   test('ws-secure 慢路径同样触发，走 ws-secure 拨号', () => {
     const h = harness();
-    h.state.pathRtt.record(PEER, { kind: 'tcp-connect', rttMs: 90 });
+    noteBest(h);
     const live = makeLive(h.state, { transport: 'ws-secure' });
-    h.coordinator.onRttSample(live, 200);
+    scorePath(h, live, 200);
     expect(h.dials).toEqual([{ nodeId: PEER, answer: false, transport: 'ws-secure' }]);
     expect(h.state.rerolls.get(PEER)?.count).toBe(1);
   });
 
   test('ws-secure 不要求对端 reroll 能力；非 initiator 不拨', () => {
     const h = harness();
-    h.state.pathRtt.record(PEER, { kind: 'tcp-connect', rttMs: 90 });
-    h.coordinator.onRttSample(
-      makeLive(h.state, { transport: 'ws-secure', rerollCapable: false }),
-      200
-    );
+    noteBest(h);
+    scorePath(h, makeLive(h.state, { transport: 'ws-secure', rerollCapable: false }), 200);
     expect(h.dials).toHaveLength(1);
     const answerer = harness('ff'.repeat(16));
-    answerer.state.pathRtt.record('11'.repeat(16), { kind: 'tcp-connect', rttMs: 90 });
-    answerer.coordinator.onRttSample(
+    noteBest(answerer, '11'.repeat(16));
+    scorePath(
+      answerer,
       makeLive(answerer.state, { peerNodeId: '11'.repeat(16), transport: 'ws-secure' }),
       200
     );
@@ -237,74 +257,51 @@ describe('DcRerollCoordinator 采样与触发', () => {
     h.dcCapable.value = true;
     makeLive(h.state, { transport: 'ws-secure' });
     expect(h.coordinator.forceReroll(PEER)).toBe(true);
-    h.state.upgrading.set(PEER, Promise.resolve(createInMemoryLinkPair()[0]));
-    expect(h.coordinator.forceReroll(PEER)).toBe(false);
   });
 
   test('DC 可拨且熔断健康、无升级活动时允许重赛 ws-secure', () => {
     const h = harness();
     h.dcCapable.value = true;
     h.breaker.allow = true;
-    h.state.pathRtt.record(PEER, { kind: 'tcp-connect', rttMs: 90 });
-    h.coordinator.onRttSample(makeLive(h.state, { transport: 'ws-secure' }), 200);
-    expect(h.dials).toEqual([{ nodeId: PEER, answer: false, transport: 'ws-secure' }]);
-  });
-
-  test('DC 升级在途或即将扫描拨号时不重赛 ws-secure', () => {
-    const h = harness();
-    h.dcCapable.value = true;
-    h.state.pathRtt.record(PEER, { kind: 'tcp-connect', rttMs: 90 });
-    h.inflight.add(PEER);
-    h.coordinator.onRttSample(makeLive(h.state, { transport: 'ws-secure' }), 200);
-    expect(h.dials).toHaveLength(0);
-    h.inflight.delete(PEER);
-    h.state.upgrading.set(PEER, Promise.resolve(createInMemoryLinkPair()[0]));
-    h.scheduler.nowMs += DC_REROLL_MIN_INTERVAL_MS;
-    h.coordinator.onRttSample(makeLive(h.state, { transport: 'ws-secure' }), 200);
-    expect(h.dials).toHaveLength(0);
-    h.state.upgrading.delete(PEER);
-    h.willAttempt.value = true;
-    h.coordinator.onRttSample(makeLive(h.state, { transport: 'ws-secure' }), 200);
-    expect(h.dials).toHaveLength(0);
-    h.willAttempt.value = false;
-    h.coordinator.onRttSample(makeLive(h.state, { transport: 'ws-secure' }), 200);
+    noteBest(h);
+    scorePath(h, makeLive(h.state, { transport: 'ws-secure' }), 200);
     expect(h.dials).toEqual([{ nodeId: PEER, answer: false, transport: 'ws-secure' }]);
   });
 
   test('DC 重掷与 ws 重赛共用每对端每小时 3 次预算', () => {
     const h = harness();
-    h.state.pathRtt.record(PEER, { kind: 'tcp-connect', rttMs: 90 });
-    h.coordinator.onRttSample(makeLive(h.state), 200);
+    noteBest(h);
+    scorePath(h, makeLive(h.state), 200);
     h.scheduler.nowMs += DC_REROLL_MIN_INTERVAL_MS;
-    h.coordinator.onRttSample(makeLive(h.state, { transport: 'ws-secure' }), 200);
+    scorePath(h, makeLive(h.state, { transport: 'ws-secure' }), 200);
     h.scheduler.nowMs += DC_REROLL_MIN_INTERVAL_MS;
-    h.coordinator.onRttSample(makeLive(h.state), 200);
+    scorePath(h, makeLive(h.state), 200);
     expect(h.dials.map((d) => d.transport)).toEqual(['dc', 'ws-secure', 'dc']);
     h.scheduler.nowMs += DC_REROLL_MIN_INTERVAL_MS;
-    h.coordinator.onRttSample(makeLive(h.state, { transport: 'ws-secure' }), 200);
+    scorePath(h, makeLive(h.state, { transport: 'ws-secure' }), 200);
     expect(h.dials).toHaveLength(DC_REROLL_MAX_PER_HOUR);
   });
 
   test('同一条链路上连续 pong 不会重复触发（cooldown 幂等）', () => {
     const h = harness();
-    h.state.pathRtt.record(PEER, { kind: 'tcp-connect', rttMs: 90 });
+    noteBest(h);
     const live = makeLive(h.state);
-    h.coordinator.onRttSample(live, 200);
-    h.coordinator.onRttSample(live, 200);
-    h.coordinator.onRttSample(live, 200);
+    scorePath(h, live, 200);
+    scorePath(h, live, 200);
+    scorePath(h, live, 200);
     expect(h.dials).toHaveLength(1);
     expect(h.state.rerolls.get(PEER)?.count).toBe(1);
     h.scheduler.nowMs += DC_REROLL_MIN_INTERVAL_MS;
-    h.coordinator.onRttSample(live, 200);
+    scorePath(h, live, 200);
     expect(h.dials).toHaveLength(2);
   });
 
   test('滚动小时预算耗尽后拦住，窗口过期自动重开（旧实现停在 windowStartedAt 不变而失效）', () => {
     const h = harness();
-    h.state.pathRtt.record(PEER, { kind: 'tcp-connect', rttMs: 90 });
+    noteBest(h);
     const live = makeLive(h.state);
     for (let i = 0; i < DC_REROLL_MAX_PER_HOUR + 2; i += 1) {
-      h.coordinator.onRttSample(live, 200);
+      scorePath(h, live, 200);
       h.scheduler.nowMs += DC_REROLL_MIN_INTERVAL_MS;
     }
     expect(h.dials).toHaveLength(DC_REROLL_MAX_PER_HOUR);
@@ -312,9 +309,9 @@ describe('DcRerollCoordinator 采样与触发', () => {
     expect(rec?.count).toBe(DC_REROLL_MAX_PER_HOUR);
     // 窗口起点自触发那刻算起：走满一小时后预算归零、窗口重开。
     h.scheduler.nowMs = (rec?.windowStartedAt ?? 0) + DC_REROLL_WINDOW_MS;
-    // 预算窗 1 h 长于路径 RTT 滑动窗 30 min：过期的 90 ms 样本要重新写入，否则 best 被 200 ms 顶掉。
-    h.state.pathRtt.record(PEER, { kind: 'tcp-connect', rttMs: 90 });
-    h.coordinator.onRttSample(live, 200);
+    // 预算窗 1 h 长于最佳评分窗 30 min：过期的 90 ms 最佳要重新写入。
+    noteBest(h);
+    scorePath(h, live, 200);
     expect(h.dials).toHaveLength(DC_REROLL_MAX_PER_HOUR + 1);
     expect(h.state.rerolls.get(PEER)?.count).toBe(1);
     expect(h.state.rerolls.get(PEER)?.windowStartedAt).toBe(h.scheduler.nowMs);
@@ -322,14 +319,14 @@ describe('DcRerollCoordinator 采样与触发', () => {
 
   test('对端没报 reroll 能力 / 本端不是 offerer 时不拨', () => {
     const h = harness();
-    h.state.pathRtt.record(PEER, { kind: 'tcp-connect', rttMs: 90 });
-    h.coordinator.onRttSample(makeLive(h.state, { rerollCapable: false }), 200);
+    noteBest(h);
+    scorePath(h, makeLive(h.state, { rerollCapable: false }), 200);
     expect(h.dials).toHaveLength(0);
     expect(h.sentCtl).toHaveLength(0);
     const answerer = harness('ff'.repeat(16));
-    answerer.state.pathRtt.record('11'.repeat(16), { kind: 'tcp-connect', rttMs: 90 });
+    noteBest(answerer, '11'.repeat(16));
     const live = makeLive(answerer.state, { peerNodeId: '11'.repeat(16) });
-    answerer.coordinator.onRttSample(live, 200);
+    scorePath(answerer, live, 200);
     expect(answerer.dials).toHaveLength(0);
     expect(answerer.sentCtl).toHaveLength(1);
   });
@@ -337,7 +334,7 @@ describe('DcRerollCoordinator 采样与触发', () => {
   test('应答侧慢路径发 reroll-request，冷却内只发一次', () => {
     const h = harness('ff'.repeat(16));
     const peerId = '11'.repeat(16);
-    h.state.pathRtt.record(peerId, { kind: 'tcp-connect', rttMs: 90 });
+    noteBest(h, peerId);
     const live = makeLive(h.state, { peerNodeId: peerId });
     const lines: string[] = [];
     const orig = console.log;
@@ -345,8 +342,8 @@ describe('DcRerollCoordinator 采样与触发', () => {
       lines.push(args.map(String).join(' '));
     };
     try {
-      h.coordinator.onRttSample(live, 200);
-      h.coordinator.onRttSample(live, 200);
+      scorePath(h, live, 200);
+      scorePath(h, live, 200);
     } finally {
       console.log = orig;
     }
@@ -356,7 +353,6 @@ describe('DcRerollCoordinator 采样与触发', () => {
     ]);
     expect(h.state.rerolls.get(peerId)?.count).toBe(1);
     expect(h.state.rerolls.get(peerId)?.pendingPeerRequest).toBe(true);
-    expect(h.state.rerolls.get(peerId)?.prevSession).toBeNull();
     const line = lines.find((row) => row.includes('reroll_request'));
     expect(line).toContain(`peer=${peerId.slice(0, 8)}`);
     expect(line).toContain('transport=dc');
@@ -364,7 +360,7 @@ describe('DcRerollCoordinator 采样与触发', () => {
     expect(line).toContain('best_ms=90');
     expect(line).toContain('try=1/3');
     h.scheduler.nowMs += DC_REROLL_MIN_INTERVAL_MS;
-    h.coordinator.onRttSample(live, 200);
+    scorePath(h, live, 200);
     expect(h.sentCtl).toHaveLength(2);
     expect(h.state.rerolls.get(peerId)?.count).toBe(2);
   });
@@ -372,22 +368,22 @@ describe('DcRerollCoordinator 采样与触发', () => {
   test('对端没报 reroll 能力时应答侧不发 request', () => {
     const h = harness('ff'.repeat(16));
     const peerId = '11'.repeat(16);
-    h.state.pathRtt.record(peerId, { kind: 'tcp-connect', rttMs: 90 });
-    h.coordinator.onRttSample(makeLive(h.state, { peerNodeId: peerId, rerollCapable: false }), 200);
+    noteBest(h, peerId);
+    scorePath(h, makeLive(h.state, { peerNodeId: peerId, rerollCapable: false }), 200);
     expect(h.sentCtl).toHaveLength(0);
     expect(h.dials).toHaveLength(0);
   });
 
   test('日志带 transport= 字段', () => {
     const h = harness();
-    h.state.pathRtt.record(PEER, { kind: 'tcp-connect', rttMs: 90 });
+    noteBest(h);
     const lines: string[] = [];
     const orig = console.log;
     console.log = (...args: unknown[]) => {
       lines.push(args.map(String).join(' '));
     };
     try {
-      h.coordinator.onRttSample(makeLive(h.state, { transport: 'ws-secure' }), 200);
+      scorePath(h, makeLive(h.state, { transport: 'ws-secure' }), 200);
     } finally {
       console.log = orig;
     }
@@ -397,199 +393,29 @@ describe('DcRerollCoordinator 采样与触发', () => {
     expect(line).toContain(`peer=${PEER.slice(0, 8)}`);
   });
 
-  test('VIBETERM_DC_REROLL=off 既不触发也不报能力位', () => {
-    process.env.VIBETERM_DC_REROLL = 'off';
-    const h = harness();
-    h.state.pathRtt.record(PEER, { kind: 'tcp-connect', rttMs: 90 });
-    const live = makeLive(h.state);
-    h.coordinator.onRttSample(live, 200);
-    expect(h.dials).toHaveLength(0);
-    expect(h.coordinator.helloCaps()).toEqual([]);
-    // 采样照常，关的只是重掷
-    expect(h.state.pathRtt.bestMs(PEER)).toBe(90);
-    process.env.VIBETERM_DC_REROLL = 'on';
-    expect(h.coordinator.helloCaps()).toEqual(['reroll']);
-  });
-});
-
-describe('DcRerollCoordinator 结算与搬流', () => {
-  afterEach(() => {
-    process.env.VIBETERM_DC_REROLL = undefined;
-    resetDcRerollEnvLogForTest();
-  });
-
-  function triggered(): { h: Harness; old: LivePeer } {
-    const h = harness();
-    h.state.pathRtt.record(PEER, { kind: 'tcp-connect', rttMs: 90 });
-    const old = makeLive(h.state);
-    h.coordinator.onRttSample(old, 200);
-    return { h, old };
-  }
-
   test('拨失败：旧链路原地不动，预算已消耗，不再等结算', async () => {
-    const { h, old } = triggered();
+    const h = harness();
+    noteBest(h);
+    const old = makeLive(h.state);
+    scorePath(h, old, 200);
     h.settle(null);
     await Promise.resolve();
     expect(h.state.live.get(PEER)).toBe(old);
     expect(h.state.rerolls.get(PEER)?.count).toBe(1);
-    expect(h.state.rerolls.get(PEER)?.prevSession).toBeNull();
-    // 换上一条新链路也不会补发结算
-    h.scheduler.nowMs += DC_REROLL_MIN_INTERVAL_MS;
-    const next = makeLive(h.state, {
-      rttSamples: 3,
-      rttMs: 90,
-      linkSinceAt: h.scheduler.nowMs,
-    });
-    h.coordinator.onRttSample(next, 90);
-    expect(h.retired).toHaveLength(0);
+    scorePath(h, old, 200);
+    expect(h.dials).toHaveLength(1);
   });
 
-  test('新链路攒够 3 个样本才结算；提升 ≥30% 时把旧链路在途流搬过去', () => {
-    const { h, old } = triggered();
-    old.streams = 2;
-    old.retiring = true;
-    h.state.retiring.set(PEER, new Set([old]));
-    const next = makeLive(h.state, {
-      rttSamples: 0,
-      rttMs: 90,
-      linkSinceAt: h.scheduler.nowMs,
-    });
-    h.coordinator.onRttSample(next, 90);
-    h.coordinator.onRttSample(next, 90);
-    expect(h.retired).toHaveLength(0);
-    h.coordinator.onRttSample(next, 90);
-    expect(h.retired).toEqual([{ live: old, reason: 'retired' }]);
-    expect(h.state.rerolls.get(PEER)?.prevSession).toBeNull();
-  });
-
-  test('超过结算时限还没换上新链路：放弃这一轮，不把后来的 dc 当成重掷成果', () => {
-    const { h, old } = triggered();
-    old.streams = 1;
-    old.retiring = true;
-    h.state.retiring.set(PEER, new Set([old]));
-    h.scheduler.nowMs += DC_REROLL_RESULT_DEADLINE_MS + 1;
-    const next = makeLive(h.state, {
-      rttSamples: 3,
-      rttMs: 10,
-      linkSinceAt: h.scheduler.nowMs,
-    });
-    h.coordinator.onRttSample(next, 10);
-    expect(h.retired).toHaveLength(0);
-    expect(h.state.rerolls.get(PEER)?.prevSession).toBeNull();
-  });
-
-  test('ws-secure 新链路攒够样本后同样结算并搬流', () => {
+  test('VIBETERM_DC_REROLL=off 既不触发也不报能力位', () => {
+    process.env.VIBETERM_DC_REROLL = 'off';
     const h = harness();
-    h.state.pathRtt.record(PEER, { kind: 'tcp-connect', rttMs: 90 });
-    const old = makeLive(h.state, { transport: 'ws-secure' });
-    h.coordinator.onRttSample(old, 200);
-    old.streams = 1;
-    old.retiring = true;
-    h.state.retiring.set(PEER, new Set([old]));
-    const lines: string[] = [];
-    const orig = console.log;
-    console.log = (...args: unknown[]) => {
-      lines.push(args.map(String).join(' '));
-    };
-    try {
-      const next = makeLive(h.state, {
-        transport: 'ws-secure',
-        rttSamples: 0,
-        rttMs: 90,
-        linkSinceAt: h.scheduler.nowMs,
-      });
-      h.coordinator.onRttSample(next, 90);
-      h.coordinator.onRttSample(next, 90);
-      h.coordinator.onRttSample(next, 90);
-    } finally {
-      console.log = orig;
-    }
-    expect(h.retired).toEqual([{ live: old, reason: 'retired' }]);
-    expect(
-      lines.some((row) => row.includes('reroll_result') && row.includes('transport=ws-secure'))
-    ).toBe(true);
-    expect(
-      lines.some((row) => row.includes('reroll_rehome') && row.includes('transport=ws-secure'))
-    ).toBe(true);
-  });
-
-  test('不可迁移流 > 0 时 rehome 不立刻 retired，留给 drain', () => {
-    const { h, old } = triggered();
-    old.streams = 2;
-    old.nonMigratable = 1;
-    old.retiring = true;
-    h.state.retiring.set(PEER, new Set([old]));
-    const next = makeLive(h.state, {
-      rttSamples: 0,
-      rttMs: 90,
-      linkSinceAt: h.scheduler.nowMs,
-    });
-    h.coordinator.onRttSample(next, 90);
-    h.coordinator.onRttSample(next, 90);
-    h.coordinator.onRttSample(next, 90);
-    expect(h.retired).toHaveLength(0);
-    expect(h.state.retiring.get(PEER)?.has(old)).toBe(true);
-    expect(old.pendingOptimisationRetire).toBe(true);
-  });
-
-  test('远端写入不可续传头后，非入口侧 rehome 也推迟', () => {
-    const { h, old } = triggered();
-    old.retiring = true;
-    h.state.retiring.set(PEER, new Set([old]));
-    const stream = { id: 7 } as LinkStream;
-    trackLiveHttpStream(old, stream, 1);
-    noteHttpResponseHead(stream, 'GET', 200, { 'content-type': 'application/zip' });
-    expect(old.nonMigratable).toBe(1);
-    const next = makeLive(h.state, {
-      rttSamples: 0,
-      rttMs: 90,
-      linkSinceAt: h.scheduler.nowMs,
-    });
-    h.coordinator.onRttSample(next, 90);
-    h.coordinator.onRttSample(next, 90);
-    h.coordinator.onRttSample(next, 90);
-    expect(h.retired).toHaveLength(0);
-    expect(old.pendingOptimisationRetire).toBe(true);
-  });
-
-  test('不可迁移计数归零后立刻 retired 剩下的可迁移流', () => {
-    const { h, old } = triggered();
-    old.retiring = true;
-    h.state.retiring.set(PEER, new Set([old]));
-    const archive = { id: 1 } as LinkStream;
-    const other = { id: 2 } as LinkStream;
-    trackLiveHttpStream(old, archive, 1);
-    trackLiveHttpStream(old, other, 1);
-    noteHttpResponseHead(archive, 'GET', 200, { 'content-type': 'application/json' });
-    const next = makeLive(h.state, {
-      rttSamples: 0,
-      rttMs: 90,
-      linkSinceAt: h.scheduler.nowMs,
-    });
-    h.coordinator.onRttSample(next, 90);
-    h.coordinator.onRttSample(next, 90);
-    h.coordinator.onRttSample(next, 90);
-    expect(h.retired).toHaveLength(0);
-    expect(old.pendingOptimisationRetire).toBe(true);
-    releaseLiveHttpStream(old, archive, 2, (live, reason) => h.retired.push({ live, reason }));
-    expect(old.nonMigratable).toBe(0);
-    expect(old.streams).toBe(1);
-    expect(h.retired).toEqual([{ live: old, reason: 'retired' }]);
-  });
-
-  test('新链路没快多少就只记结果，不动在途流', () => {
-    const { h, old } = triggered();
-    old.streams = 1;
-    old.retiring = true;
-    h.state.retiring.set(PEER, new Set([old]));
-    const next = makeLive(h.state, {
-      rttSamples: 2,
-      rttMs: 190,
-      linkSinceAt: h.scheduler.nowMs,
-    });
-    h.coordinator.onRttSample(next, 190);
-    expect(h.retired).toHaveLength(0);
-    expect(h.state.rerolls.get(PEER)?.prevSession).toBeNull();
+    noteBest(h);
+    const live = makeLive(h.state);
+    scorePath(h, live, 200);
+    expect(h.dials).toHaveLength(0);
+    expect(h.coordinator.helloCaps()).toEqual([]);
+    process.env.VIBETERM_DC_REROLL = 'on';
+    expect(h.coordinator.helloCaps()).toEqual(['reroll']);
   });
 });
 
@@ -651,9 +477,9 @@ describe('DcRerollCoordinator 应答侧', () => {
   test('发出 request 后对端 offer 不二次记预算，满预算仍接管', () => {
     const h = harness('ff'.repeat(16));
     const peerId = '11'.repeat(16);
-    h.state.pathRtt.record(peerId, { kind: 'tcp-connect', rttMs: 90 });
+    noteBest(h, peerId);
     const live = makeLive(h.state, { peerNodeId: peerId });
-    h.coordinator.onRttSample(live, 200);
+    scorePath(h, live, 200);
     const rec = h.state.rerolls.get(peerId);
     expect(rec?.count).toBe(1);
     rec!.count = DC_REROLL_MAX_PER_HOUR;
@@ -667,9 +493,9 @@ describe('DcRerollCoordinator 应答侧', () => {
     const h = harness('ff'.repeat(16));
     const peerId = '11'.repeat(16);
     h.answererAllows.value = false;
-    h.state.pathRtt.record(peerId, { kind: 'tcp-connect', rttMs: 90 });
+    noteBest(h, peerId);
     const live = makeLive(h.state, { peerNodeId: peerId, rtcEpoch: 9 });
-    h.coordinator.onRttSample(live, 200);
+    scorePath(h, live, 200);
     expect(h.sentCtl.some((row) => row.t === 'link.reroll-request')).toBe(true);
     expect(h.state.rerolls.get(peerId)?.pendingPeerRequest).toBe(true);
     expect(h.coordinator.interceptOffer(peerId, offer(10))).toBe(true);
@@ -688,12 +514,9 @@ describe('DcRerollCoordinator 应答侧', () => {
       count: 1,
       windowStartedAt: h.scheduler.nowMs,
       lastAt: h.scheduler.nowMs,
-      oldMs: null,
-      prevSession: null,
-      transport: 'dc',
       pendingPeerRequest: true,
     });
-    h.scheduler.nowMs += DC_REROLL_RESULT_DEADLINE_MS + 1;
+    h.scheduler.nowMs += DC_REROLL_REQUEST_WINDOW_MS + 1;
     expect(h.coordinator.interceptOffer(peerId, offer(10))).toBe(true);
     expect(h.dials).toHaveLength(0);
   });
@@ -706,12 +529,9 @@ describe('DcRerollCoordinator 应答侧', () => {
       count: DC_REROLL_MAX_PER_HOUR,
       windowStartedAt: h.scheduler.nowMs,
       lastAt: h.scheduler.nowMs,
-      oldMs: null,
-      prevSession: null,
-      transport: 'dc',
       pendingPeerRequest: false,
     });
-    h.scheduler.nowMs += DC_REROLL_RESULT_DEADLINE_MS + 1;
+    h.scheduler.nowMs += DC_REROLL_REQUEST_WINDOW_MS + 1;
     expect(h.coordinator.interceptOffer(peerId, offer())).toBe(true);
     expect(h.dials).toEqual([{ nodeId: peerId, answer: true, transport: 'dc' }]);
   });
@@ -735,10 +555,7 @@ describe('DcRerollCoordinator 应答侧', () => {
     answerer.state.rerolls.set(from, {
       count: DC_REROLL_MAX_PER_HOUR,
       windowStartedAt: answerer.scheduler.nowMs,
-      lastAt: answerer.scheduler.nowMs - DC_REROLL_RESULT_DEADLINE_MS - 1,
-      oldMs: null,
-      prevSession: null,
-      transport: 'dc',
+      lastAt: answerer.scheduler.nowMs - DC_REROLL_REQUEST_WINDOW_MS - 1,
       pendingPeerRequest: true,
     });
     expect(answerer.coordinator.interceptOffer(from, offer())).toBe(true);
@@ -806,7 +623,7 @@ describe('DcRerollCoordinator 应答侧', () => {
     }
   });
 
-  test('dialReroll 返回 null 时丢掉刚入队的 offer 并打日志', async () => {
+  test('dialReroll 返回 null 时丢掉刚入队的 offer，不再补打 reroll_offer_ignored', async () => {
     const h = harness('ff'.repeat(16));
     const peerId = '11'.repeat(16);
     makeLive(h.state, { peerNodeId: peerId });
@@ -823,11 +640,7 @@ describe('DcRerollCoordinator 应答侧', () => {
       console.log = orig;
     }
     expect(h.state.rtcInbox.get(peerId)).toBeUndefined();
-    expect(
-      lines.some(
-        (row) => row.includes('reroll_offer_ignored') && row.includes('reason=not-capable')
-      )
-    ).toBe(true);
+    expect(lines.some((row) => row.includes('reroll_offer_ignored'))).toBe(false);
   });
 });
 
@@ -841,7 +654,7 @@ describe('DcRerollCoordinator 入站 reroll-request', () => {
     resetDcRerollEnvLogForTest();
   });
 
-  test('合法请求按 forceReroll 路径拨号，reason=peer-request，oldMs 取对端 currentMs', () => {
+  test('合法请求按 forceReroll 路径拨号，reason=peer-request，日志带对端 currentMs', () => {
     const h = harness();
     makeLive(h.state);
     const lines: string[] = [];
@@ -856,7 +669,6 @@ describe('DcRerollCoordinator 入站 reroll-request', () => {
     }
     expect(h.dials).toEqual([{ nodeId: PEER, answer: false, transport: 'dc' }]);
     expect(h.state.rerolls.get(PEER)?.count).toBe(1);
-    expect(h.state.rerolls.get(PEER)?.oldMs).toBe(190);
     const line = lines.find((row) => row.includes(' reroll '));
     expect(line).toContain('reason=peer-request');
     expect(line).toContain('cur_ms=190');
@@ -912,9 +724,6 @@ describe('DcRerollCoordinator 入站 reroll-request', () => {
       count: DC_REROLL_MAX_PER_HOUR,
       windowStartedAt: h.scheduler.nowMs,
       lastAt: null,
-      oldMs: null,
-      prevSession: null,
-      transport: null,
     });
     h.coordinator.handlePeerRequest(live, rerollRequest());
     expect(h.dials).toHaveLength(0);
@@ -922,9 +731,6 @@ describe('DcRerollCoordinator 入站 reroll-request', () => {
       count: 1,
       windowStartedAt: h.scheduler.nowMs,
       lastAt: h.scheduler.nowMs,
-      oldMs: null,
-      prevSession: null,
-      transport: null,
     });
     h.scheduler.nowMs += DC_REROLL_MIN_INTERVAL_MS;
     h.coordinator.handlePeerRequest(live, rerollRequest());

@@ -1,4 +1,5 @@
 import type { LinkSession } from '@vibeterm/shared/link';
+import type { PathRtt } from './path-estimator';
 import { RELAY_PRESENCE_STALE_MS } from './relay-presence';
 import type { PeerTransportKind } from './types';
 
@@ -37,19 +38,21 @@ export class RelayPresenceGap {
   }
 }
 
+export type PathRole = 'live' | 'standby' | 'retiring';
+
+/** 一条打开的对端路径（session）。live / standby 都派发入站流、都心跳；retiring 只排空。 */
 export type LivePeer = {
   session: LinkSession;
   peerNodeId: string;
   transport: PeerTransportKind;
   initiatedBy: string;
   generation: number;
+  role: PathRole;
+  rtt: PathRtt;
+  /** 旧对端 RST pending-measure / parked 后暂停使用的截止时间（scheduler 时钟）。 */
+  refusedUntil: number;
   streams: number;
-  /** 正在转发、无法 Range 续传的 HTTP 体。rehome 见此 > 0 就留给 replaced 排空。 */
-  nonMigratable: number;
-  /** 优化换链因不可迁移流推迟；计数归零后立刻 retired。 */
-  pendingOptimisationRetire?: boolean;
   lastStreamAt: number;
-  idleTimer: { clear: () => void } | null;
   pingTimer: { clear: () => void } | null;
   missedPongs: number;
   lastInboundFrameAt: number;
@@ -68,64 +71,30 @@ export type LivePeer = {
   quiesceCapable: boolean;
   /** transport=relay 时实际经过的中继公网 URL；直连/ws-secure 为 undefined。 */
   viaRelay?: string;
-  helloReplied: boolean;
-  probeSent: boolean;
+  /** 本端已在这条 session 上发过 link.hello：每个方向只发一条。 */
+  helloSent: boolean;
   remoteAddress: string | null;
+  /** 路径评分（PathRtt 中位数）；未测量为 null。 */
   rttMs: number | null;
   pingSentAt: number | null;
-  rttSpikeIgnored?: boolean;
   lastRttEmitAt: number;
   lastEmittedRttMs: number | null;
   linkSinceAt: number;
+  /** 最近一次成为本端 live 的时间；dwell 用。 */
+  liveSinceAt: number;
   dcAttemptId: string | null;
-  /** 本条链路安装以来收到的 pong 样本数；DC 重掷判定用。 */
-  rttSamples: number;
-  /** 本条链路安装以来的最小 pong RTT；重掷结算用它而不是 EWMA，避免搬流回放冲高误判。 */
-  rttMinMs?: number;
+  /** DC 路径底层的 DataChannelLink；按实例判断是否已证明。 */
+  dcLink?: { readonly proven?: boolean };
   /** 对端在 link.hello 里报过 reroll 能力。 */
   rerollCapable?: boolean;
+  /** 对端在 link.hello 里报过 multi-path 能力。 */
+  multiPathCapable?: boolean;
   /** 产出本条 DC 的 ICE epoch；ws-secure / relay 或旧路径未带回时缺省。 */
   rtcEpoch?: number;
 };
-
-export function isLivePeer(value: unknown): value is LivePeer {
-  if (!value || typeof value !== 'object') return false;
-  const row = value as LivePeer;
-  return (
-    typeof row.peerNodeId === 'string' &&
-    typeof row.streams === 'number' &&
-    typeof row.nonMigratable === 'number' &&
-    typeof row.retiring === 'boolean'
-  );
-}
 
 const DRAIN_DROP_REASONS = new Set(['missed-pong', 'idle']);
 
 export function isDrainRetireReason(reason: string): boolean {
   return DRAIN_DROP_REASONS.has(reason);
-}
-
-export type PeerDropPlan = {
-  drain: boolean;
-  terminal: boolean;
-  revoked: boolean;
-  wasDc: boolean;
-  countDcFailure: boolean;
-};
-
-export function peerDropPlan(
-  live: LivePeer | undefined,
-  reason: string,
-  stopped: boolean,
-  intentionalDcLoss: boolean
-): PeerDropPlan {
-  const wasDc = live?.transport === 'dc';
-  const revoked = reason === 'revoked';
-  return {
-    drain: Boolean(live && live.streams > 0 && DRAIN_DROP_REASONS.has(reason)),
-    terminal: stopped || revoked,
-    revoked,
-    wasDc,
-    countDcFailure: wasDc && !intentionalDcLoss,
-  };
 }

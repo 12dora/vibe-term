@@ -1,21 +1,15 @@
 import { describe, expect, test } from 'bun:test';
-import { dropInboxMessage, rerollOfferIgnoreReason } from './peer-dc-reroll-offer';
-import type { LivePeer } from './peer-reconnect-wake';
+import { type OpenDcView, dropInboxMessage, rerollOfferIgnoreReason } from './peer-dc-reroll-offer';
 
-function live(patch: Partial<LivePeer> = {}): LivePeer {
-  return {
-    transport: 'dc',
-    rerollCapable: true,
-    rtcEpoch: 5,
-    ...patch,
-  } as LivePeer;
+function dcView(patch: Partial<OpenDcView> = {}): OpenDcView {
+  return { rerollCapable: true, rtcEpoch: 5, ...patch };
 }
 
 describe('rerollOfferIgnoreReason', () => {
-  test('非 dc / 无 live 静默 skip；能力、epoch、inflight、角色、冷却分别给出 reason', () => {
+  test('没有打开的 DC 路径静默 skip；能力、epoch、inflight、角色、冷却分别给出 reason', () => {
     expect(
       rerollOfferIgnoreReason({
-        live: undefined,
+        dc: undefined,
         offerEpoch: 6,
         inflight: false,
         isAnswerer: true,
@@ -24,16 +18,16 @@ describe('rerollOfferIgnoreReason', () => {
     ).toBe('skip');
     expect(
       rerollOfferIgnoreReason({
-        live: live({ transport: 'relay' }),
+        dc: dcView({ rtcEpoch: undefined }),
         offerEpoch: 6,
         inflight: false,
         isAnswerer: true,
         answererAllows: true,
       })
-    ).toBe('skip');
+    ).toBeNull();
     expect(
       rerollOfferIgnoreReason({
-        live: live({ rerollCapable: false }),
+        dc: dcView({ rerollCapable: false }),
         offerEpoch: 6,
         inflight: false,
         isAnswerer: true,
@@ -42,7 +36,7 @@ describe('rerollOfferIgnoreReason', () => {
     ).toBe('not-capable');
     expect(
       rerollOfferIgnoreReason({
-        live: live(),
+        dc: dcView(),
         offerEpoch: 5,
         inflight: false,
         isAnswerer: true,
@@ -51,7 +45,7 @@ describe('rerollOfferIgnoreReason', () => {
     ).toBe('epoch');
     expect(
       rerollOfferIgnoreReason({
-        live: live(),
+        dc: dcView(),
         offerEpoch: 6,
         inflight: true,
         isAnswerer: true,
@@ -60,7 +54,7 @@ describe('rerollOfferIgnoreReason', () => {
     ).toBe('inflight');
     expect(
       rerollOfferIgnoreReason({
-        live: live(),
+        dc: dcView(),
         offerEpoch: 6,
         inflight: false,
         isAnswerer: false,
@@ -69,7 +63,7 @@ describe('rerollOfferIgnoreReason', () => {
     ).toBe('role');
     expect(
       rerollOfferIgnoreReason({
-        live: live(),
+        dc: dcView(),
         offerEpoch: 6,
         inflight: false,
         isAnswerer: true,
@@ -78,17 +72,7 @@ describe('rerollOfferIgnoreReason', () => {
     ).toBe('cooldown');
     expect(
       rerollOfferIgnoreReason({
-        live: live(),
-        offerEpoch: 6,
-        inflight: false,
-        isAnswerer: true,
-        answererAllows: false,
-        respondsToOurRequest: true,
-      })
-    ).toBeNull();
-    expect(
-      rerollOfferIgnoreReason({
-        live: live(),
+        dc: dcView(),
         offerEpoch: 6,
         inflight: false,
         isAnswerer: true,

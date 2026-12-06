@@ -68,6 +68,7 @@ import { pickSelfDisplayName } from './node-list-projection';
 import { buildMeshNotificationBridge } from './notification-bridge-wiring';
 import { setMeshNotificationBridge } from './notification-mesh-bridge';
 import { listNotificationSinkNodeIds } from './notification-sink-records';
+import type { PathSwitchListener } from './path-switch-events';
 import {
   type PublicPeerAdvertisePick,
   enumeratePeerEndpoints,
@@ -718,7 +719,7 @@ function createPeerWiring(d: MeshDeps, uplink: UplinkPool) {
       d.startBrowserAcceptHolder.fn(signal.rtcSession);
     },
     onLinkInfo: (info) => {
-      notePeerTransport(info.nodeId, info.transport);
+      notePeerTransport(info.nodeId, info.transport, info.hasOpenDc);
       const listed = state.lastNodeList?.nodes.find((node) => node.id === info.nodeId);
       const peer = userStore.listPeers().find((row) => row.nodeId === info.nodeId);
       const listedOnline = listed?.online === true;
@@ -966,6 +967,8 @@ function wireMeshHttp(
     rttForLink: (link: LinkSession) => peerManager.rttForLink(link),
     linkSinceAtOf: (nodeId: string) => peerManager.linkDetailOf(nodeId).linkSinceAt,
     linkDetailOf: (nodeId: string) => peerManager.linkDetailOf(nodeId),
+    onPathSwitch: (cb: PathSwitchListener) => peerManager.onPathSwitch(cb),
+    liveLinkOf: (nodeId: string) => peerManager.liveLinkOf(nodeId),
     listUplinkOnline: () =>
       relayMultiAttachOf(d.relay)?.listUplinkOnline(d.scheduler.now()) ?? new Set<string>(),
     onNodeEvent: (cb: (event: NodeEventPayload) => void) => {
@@ -1083,7 +1086,6 @@ function bootSelfPortReach(
     listenPort: peerManager.listenPort,
     selfNodeId: d.identity.nodeIdHex,
     userStore: d.userStore,
-    pathRttMemory: peerManager.pathRttMemory,
     now: () => d.scheduler.now(),
     previous,
     onSelfEpochBump: () => {

@@ -21,12 +21,7 @@ import {
   encodeDcOfferDecline,
 } from './rtc/rtc-offer-decline';
 
-type RemoteRefusalNote = (
-  peer: string,
-  until: number | null,
-  now?: number,
-  opts?: { promote?: boolean }
-) => void;
+type RemoteRefusalNote = (peer: string, until: number | null) => void;
 
 export async function ensureRtcReady(rtc: RtcPeerManager): Promise<void> {
   if ((await rtc.ready?.()) === false) throw new Error('node-datachannel is not available');
@@ -57,11 +52,10 @@ export function planInboundOffer(decision: RtcDialBreakerDecision): InboundOffer
 export function gateDcDial(input: {
   peer: string;
   capable: boolean;
-  aboveDc: boolean;
   peerInitiated: boolean;
   decision: RtcDialBreakerDecision;
 }): DcDialGate {
-  if (!input.aboveDc || !input.capable) return { allow: false };
+  if (!input.capable) return { allow: false };
   const declined = declinePeerOffer(input);
   if (declined) return declined;
   if (input.decision.allow) return { allow: true };
@@ -119,10 +113,6 @@ export function finishDirectAttemptRecord(
   }
 }
 
-export function classifyDialFailureKind(reason: string): string {
-  return classifyRtcDialFailure(reason);
-}
-
 export function noteDialDcFailure(input: {
   stopped: boolean;
   nodeId: string;
@@ -173,5 +163,5 @@ function applyRemoteDecline(
   const detail = dcDeclineNoticeOf(failure);
   if (!detail || !input.dcBreaker.noteRemoteRefusal) return;
   const until = declineBackoffUntil(detail, Date.now());
-  input.dcBreaker.noteRemoteRefusal(input.nodeId, until, undefined, { promote: detail.promote });
+  input.dcBreaker.noteRemoteRefusal(input.nodeId, until);
 }

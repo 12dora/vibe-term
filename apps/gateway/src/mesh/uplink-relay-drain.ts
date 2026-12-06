@@ -10,6 +10,28 @@ const ownersByUrl = new Map<string, object[]>();
 const streamsByUrl = new Map<string, Set<LinkStream>>();
 const streamClient = new WeakMap<object, object>();
 const sessionClient = new WeakMap<object, object>();
+const retiringListeners = new Set<(client: object) => void>();
+
+/**
+ * 上行开始排空（换了主中继，旧连接 30 s 内会被 stop）：骑在它上面的中继 peer 路径要先退役改选，
+ * 否则新流继续打到将关的旧上行上，空闲的 live 则会被瞬间掐断（A7）。
+ */
+export function onRelayClientRetiring(listener: (client: object) => void): () => void {
+  retiringListeners.add(listener);
+  return () => {
+    retiringListeners.delete(listener);
+  };
+}
+
+function emitRelayClientRetiring(client: object): void {
+  for (const listener of [...retiringListeners]) {
+    try {
+      listener(client);
+    } catch {
+      // a listener must not break the uplink switch
+    }
+  }
+}
 
 /** 记一条骑在某条中继 peer session 里的用户流。按客户端实例计，不按 URL 合并。 */
 export function noteRelayCarriedStream(owner: object | string, stream: LinkStream): void {
@@ -117,7 +139,8 @@ function latestOwner(url: string): object | null {
   return list[list.length - 1] ?? null;
 }
 
-function carriedCountFor(client: PooledUplink): number {
+/** 这条上行上骑着的内层用户流数（不含外层中继 peer session 本身）。 */
+export function relayCarriedStreamCountFor(client: { readonly uplinkUrl: string }): number {
   const own = streamsByOwner.get(client)?.size ?? 0;
   const list = ownersByUrl.get(client.uplinkUrl);
   if (list && list.length > 0) return own;
@@ -220,6 +243,7 @@ export class UplinkRelayDrain {
     bindRelayDrainOwner(client, client.uplinkUrl);
     this.retiringClients.add(client);
     this.begin(client);
+    emitRelayClientRetiring(client);
     const task = this.stopAfterDrain(client, signal);
     this.retiringTasks.add(task);
     void task.finally(() => {
@@ -259,7 +283,7 @@ export class UplinkRelayDrain {
   }
 
   private count(client: PooledUplink): number {
-    return carriedCountFor(client);
+    return relayCarriedStreamCountFor(client);
   }
 
   private closures(clients: ReadonlySet<PooledUplink>): Promise<unknown>[] {

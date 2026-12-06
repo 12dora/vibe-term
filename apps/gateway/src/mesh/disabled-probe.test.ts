@@ -5,6 +5,10 @@ import {
   type DcUpgradeLivePeer,
   type DcUpgradePorts,
 } from './peer-dc-upgrade';
+import {
+  isBackgroundDcUpgradeBlocked,
+  noteBackgroundDcUpgradeAttempt,
+} from './peer-dc-upgrade-gate';
 import type { RtcDialBreaker } from './rtc/rtc-dial-breaker';
 import type { MeshScheduler, PeerTransportKind } from './types';
 
@@ -81,35 +85,33 @@ type ProbeHooks = {
   onDial: (breaker: RtcDialBreaker) => 'decline' | 'recover';
 };
 
+/** ensureDc 端口按生产 DC 门（canDialPath + dialPath）复刻；扫描 = ensurePaths 的 DC 腿。 */
 function makeSide(scheduler: ManualScheduler, peerId: string, hooks: ProbeHooks) {
   const live = new Map<string, DcUpgradeLivePeer>();
-  const pending = new Map<string, Promise<LinkSession>>();
-  const upgrading = new Map<string, Promise<LinkSession>>();
   const stop = new AbortController();
   let probes = 0;
+  const ensureDc = (nodeId: string) => {
+    if (!live.has(nodeId)) return;
+    const breaker = coordinator.dcBreaker;
+    if (!breaker.shouldTry(nodeId).allow) return;
+    if (isBackgroundDcUpgradeBlocked(breaker, nodeId, scheduler.now())) return;
+    noteBackgroundDcUpgradeAttempt(breaker, nodeId, scheduler.now());
+    probes += 1;
+    breaker.beginAttempt(peerId, `p${probes}`);
+    hooks.onDial(breaker);
+  };
   const ports: DcUpgradePorts = {
     scheduler,
     live: () => live,
-    dialDc: async () => {
-      probes += 1;
-      const breaker = coordinator.dcBreaker;
-      const id = `p${probes}`;
-      breaker.beginAttempt(peerId, id);
-      if (hooks.onDial(breaker) === 'decline') throw new Error('dc-declined');
-      return fakeSession();
-    },
+    dcPaths: () => [],
+    ensureDc: (nodeId) => ensureDc(nodeId),
+    dcInflight: () => undefined,
     shouldTryDc: (nodeId) => coordinator.dcBreaker.shouldTry(nodeId).allow,
     dcCapable: () => true,
     emitLinkInfo: () => {},
     log: () => {},
     stopped: () => stop.signal.aborted,
     stopSignal: () => stop.signal,
-    isTrusted: () => true,
-    pending: () => pending,
-    upgrading: () => upgrading,
-    hasDcInflight: () => false,
-    probeQuiesce: () => {},
-    hasWsSecureCandidate: () => true,
     lostDirect: () => new Set(),
   };
   const coordinator = new DcUpgradeCoordinator(ports);
@@ -118,6 +120,7 @@ function makeSide(scheduler: ManualScheduler, peerId: string, hooks: ProbeHooks)
     coordinator,
     live,
     probes: () => probes,
+    scan: () => ensureDc(peerId),
     dispose: () => coordinator.dispose(),
   };
 }
@@ -174,8 +177,8 @@ async function runMutual(offsetSec: number): Promise<number | null> {
     scheduler,
     () => recovered,
     () => {
-      offer.coordinator.scanPeers();
-      wake.coordinator.scanPeers();
+      offer.scan();
+      wake.scan();
     }
   );
   expect(offer.probes() + wake.probes()).toBeLessThan(12);
@@ -227,8 +230,8 @@ test('disabled offerer declines a level-5 wake instead of letting it time out', 
     scheduler,
     () => recovered,
     () => {
-      offer.coordinator.scanPeers();
-      wake.coordinator.scanPeers();
+      offer.scan();
+      wake.scan();
     }
   );
   expect(elapsed).not.toBeNull();
@@ -269,7 +272,7 @@ test('a hopeless disabled peer is probed at 10 then 20 minutes, not every scan',
   const start = scheduler.now();
   for (let i = 0; i < 360; i += 1) {
     await scheduler.advance(30_000);
-    side.coordinator.scanPeers();
+    side.scan();
   }
   side.dispose();
   expect(times.length).toBeGreaterThanOrEqual(2);

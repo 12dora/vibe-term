@@ -4,7 +4,9 @@ import type { NodeSessionStore } from '../auth/node-session-store';
 import { createMigratedAuthDb } from '../auth/test-db';
 import { UserStore } from '../auth/user-store';
 import { DC_REROLL_MAX_PER_HOUR } from './dc-reroll-policy';
+import { PathRtt } from './path-estimator';
 import type { DcRerollCoordinator } from './peer-dc-reroll';
+import type { RegisterPathInput } from './peer-live-registry';
 import { PeerManager } from './peer-manager';
 import type { LivePeer } from './peer-reconnect-wake';
 import { dummyUplink } from './peer-test-fixtures';
@@ -178,11 +180,35 @@ function meshInternals(manager: PeerManager) {
   return manager as unknown as {
     state: {
       live: Map<string, LivePeer>;
-      parked: Map<string, { session: LinkSession }>;
       retiring: Map<string, Set<LivePeer>>;
+      bestScores: { note(peer: string, transport: string, score: number, now: number): void };
     };
-    dialer: { hasWsRerollInflight: (nodeId: string) => boolean };
+    dialer: {
+      hasWsRerollInflight: (nodeId: string) => boolean;
+      hasDcInflight: (nodeId: string) => boolean;
+    };
+    registry: { registerPath: (input: RegisterPathInput) => LinkSession | null };
   };
+}
+
+/** 记下之后登记成路径的 session：重掷出来的新五元组只是同传输的另一条路径。 */
+function recordRegistered(manager: PeerManager): RegisterPathInput[] {
+  const registry = meshInternals(manager).registry;
+  const orig = registry.registerPath.bind(registry);
+  const rows: RegisterPathInput[] = [];
+  registry.registerPath = (input) => {
+    rows.push(input);
+    return orig(input);
+  };
+  return rows;
+}
+
+/** live 路径评分正好是 ms，链路足够老，可以参与重掷判定。 */
+function scoreLive(live: LivePeer, ms: number): void {
+  live.rtt = new PathRtt();
+  for (let i = 0; i < 3; i += 1) live.rtt.record(ms, Date.now());
+  live.rttMs = ms;
+  live.linkSinceAt = Date.now() - 90_000;
 }
 
 async function establishDc(
@@ -207,7 +233,7 @@ describe('DC 重掷（make-before-break）', () => {
     }
   });
 
-  test('重掷换上新 DC：旧 session 退役但不关，在途流继续跑，应答侧不掉线', async () => {
+  test('重掷新建一条 DC 路径：两端登记、live 不断、在途流继续跑，应答侧不掉线', async () => {
     const pair = await setupRerollPair(fixtures);
     await establishDc(pair);
     const oldSmall = pair.managerSmall.getLive(pair.large.nodeId);
@@ -224,18 +250,23 @@ describe('DC 重掷（make-before-break）', () => {
 
     const pcsBefore = pair.connections.length;
     pair.transportsLarge.length = 0;
+    const smallRows = recordRegistered(pair.managerSmall);
+    const largeRows = recordRegistered(pair.managerLarge);
     expect(pair.managerSmall.rerollDc(pair.large.nodeId)).toBe(true);
-    await waitUntil(() => pair.managerSmall.getLive(pair.large.nodeId) !== oldSmall, 5_000);
-    await waitUntil(() => pair.managerLarge.getLive(pair.small.nodeId) !== oldLarge, 5_000);
+    await waitUntil(() => smallRows.some((row) => row.transport === 'dc'), 5_000);
+    await waitUntil(() => largeRows.some((row) => row.transport === 'dc'), 5_000);
 
     // 新建了一对 PC（新端口对），两端仍是 dc。
     expect(pair.connections.length).toBeGreaterThan(pcsBefore);
     expect(pair.managerSmall.transportOf(pair.large.nodeId)).toBe('dc');
     expect(pair.managerLarge.transportOf(pair.small.nodeId)).toBe('dc');
-    // 应答侧从头到尾没有报过离线：更高 epoch 的 offer 只淘汰在途 attempt，不动 live。
+    // 应答侧从头到尾没有报过离线：新 DC 只是另一条路径。
     expect(pair.transportsLarge).not.toContain(null);
+    // 两条都没测出明显差距：lifecycle owner 去重留旧的，live 不动。
+    expect(pair.managerSmall.getLive(pair.large.nodeId)).toBe(oldSmall);
+    expect(pair.managerLarge.getLive(pair.small.nodeId)).toBe(oldLarge);
 
-    // 旧 session 退役中而不是被关掉，在途流照旧。
+    // 旧 session 没被关掉，在途流照旧。
     expect(inflightClosed).toBe(false);
     const raced = await Promise.race([
       (oldSmall as LinkSession).closed.then(() => 'closed' as const),
@@ -251,21 +282,22 @@ describe('DC 重掷（make-before-break）', () => {
     await establishDc(pair);
     const oldSmall = pair.managerSmall.getLive(pair.large.nodeId);
     const before = pair.connections.length;
+    const rows = recordRegistered(pair.managerSmall);
     expect(pair.managerSmall.rerollDc(pair.large.nodeId)).toBe(true);
     expect(pair.managerSmall.rerollDc(pair.large.nodeId)).toBe(false);
-    await waitUntil(() => pair.managerSmall.getLive(pair.large.nodeId) !== oldSmall, 5_000);
+    await waitUntil(() => rows.some((row) => row.transport === 'dc'), 5_000);
     await waitUntil(() => pair.managerLarge.transportOf(pair.small.nodeId) === 'dc', 5_000);
     expect(pair.connections.length - before).toBe(2);
+    expect(pair.managerSmall.getLive(pair.large.nodeId)).toBe(oldSmall);
   }, 20_000);
 
   test('每对端每小时最多 3 次', async () => {
     const pair = await setupRerollPair(fixtures);
     await establishDc(pair);
+    const dialer = meshInternals(pair.managerSmall).dialer;
     for (let i = 0; i < DC_REROLL_MAX_PER_HOUR; i += 1) {
-      const prev = pair.managerSmall.getLive(pair.large.nodeId);
       expect(pair.managerSmall.rerollDc(pair.large.nodeId)).toBe(true);
-      await waitUntil(() => pair.managerSmall.getLive(pair.large.nodeId) !== prev, 5_000);
-      await waitUntil(() => pair.managerSmall.quiesceCapableOf(pair.large.nodeId), 5_000);
+      await waitUntil(() => !dialer.hasDcInflight(pair.large.nodeId), 5_000);
     }
     expect(pair.managerSmall.rerollDc(pair.large.nodeId)).toBe(false);
   }, 30_000);
@@ -287,12 +319,12 @@ describe('DC 重掷（make-before-break）', () => {
     expect(oldEpochLarge).toBe(oldEpochSmall);
 
     pair.reorder.offerAfterCandidate = true;
+    const largeRows = recordRegistered(pair.managerLarge);
     expect(pair.managerSmall.rerollDc(pair.large.nodeId)).toBe(true);
-    await waitUntil(() => pair.managerSmall.getLive(pair.large.nodeId) !== oldSmall, 5_000);
-    await waitUntil(() => pair.managerLarge.getLive(pair.small.nodeId) !== oldLarge, 5_000);
-    expect(pair.managerSmall.transportOf(pair.large.nodeId)).toBe('dc');
-    expect(pair.managerLarge.transportOf(pair.small.nodeId)).toBe('dc');
-    const nextEpoch = livePeerOf(pair.managerLarge, pair.small.nodeId)?.rtcEpoch;
+    await waitUntil(() => largeRows.some((row) => row.transport === 'dc'), 5_000);
+    expect(pair.managerSmall.getLive(pair.large.nodeId)).toBe(oldSmall);
+    expect(pair.managerLarge.getLive(pair.small.nodeId)).toBe(oldLarge);
+    const nextEpoch = largeRows.find((row) => row.transport === 'dc')?.meta?.rtcEpoch;
     expect(nextEpoch).toBeGreaterThan(oldEpochLarge as number);
   }, 20_000);
 
@@ -322,23 +354,19 @@ describe('DC 重掷（make-before-break）', () => {
       count: DC_REROLL_MAX_PER_HOUR,
       windowStartedAt: Date.now(),
       lastAt: Date.now() - 91_000,
-      oldMs: null,
-      prevSession: null,
-      transport: null,
       pendingPeerRequest: false,
     } as never);
-    const oldLarge = pair.managerLarge.getLive(pair.small.nodeId);
+    const largeRows = recordRegistered(pair.managerLarge);
     expect(pair.managerSmall.rerollDc(pair.large.nodeId)).toBe(true);
-    await waitUntil(() => pair.managerLarge.getLive(pair.small.nodeId) !== oldLarge, 5_000);
+    await waitUntil(() => largeRows.some((row) => row.transport === 'dc'), 5_000);
     expect(seen).toEqual([]);
     expect(pair.managerLarge.transportOf(pair.small.nodeId)).toBe('dc');
   }, 20_000);
 
-  test('NAT 应答侧仅有 TCP 样本时请求 offerer 重掷：新 DC、旧链退役、搬流', async () => {
+  test('NAT 应答侧 DC 比自身最佳慢时请求 offerer 重掷：新 DC 作为另一条路径登记', async () => {
     const pair = await setupRerollPair(fixtures);
     await establishDc(pair);
     const oldSmall = pair.managerSmall.getLive(pair.large.nodeId);
-    const oldLarge = pair.managerLarge.getLive(pair.small.nodeId);
     const inflight = await (oldSmall as LinkSession).openStream(HTTP_OPEN);
     await waitUntil(() => pair.httpStreamsOf() === 1, 2_000);
     let inflightClosed = false;
@@ -346,39 +374,27 @@ describe('DC 重掷（make-before-break）', () => {
       inflightClosed = true;
     });
     const pcsBefore = pair.connections.length;
-    pair.managerLarge.pathRttMemory.record(pair.small.nodeId, { kind: 'tcp-connect', rttMs: 90 });
+    const smallRows = recordRegistered(pair.managerSmall);
+    meshInternals(pair.managerLarge).state.bestScores.note(pair.small.nodeId, 'dc', 90, Date.now());
     const live = livePeerOf(pair.managerLarge, pair.small.nodeId);
     expect(live).toBeTruthy();
-    live!.rttMs = 190;
-    live!.rttSamples = 3;
-    live!.linkSinceAt = Date.now() - 90_000;
-    rerollOf(pair.managerLarge).onRttSample(live as LivePeer, 190);
-    await waitUntil(() => pair.managerSmall.getLive(pair.large.nodeId) !== oldSmall, 5_000);
-    await waitUntil(() => pair.managerLarge.getLive(pair.small.nodeId) !== oldLarge, 5_000);
+    scoreLive(live as LivePeer, 190);
+    rerollOf(pair.managerLarge).onPathScore(live as LivePeer);
+    await waitUntil(() => smallRows.some((row) => row.transport === 'dc'), 5_000);
     expect(pair.connections.length).toBeGreaterThan(pcsBefore);
     expect(pair.managerSmall.transportOf(pair.large.nodeId)).toBe('dc');
     expect(pair.managerLarge.transportOf(pair.small.nodeId)).toBe('dc');
-    const next = livePeerOf(pair.managerSmall, pair.large.nodeId);
-    expect(next).toBeTruthy();
-    next!.rttMs = 90;
-    const offerer = rerollOf(pair.managerSmall);
-    offerer.onRttSample(next as LivePeer, 90);
-    offerer.onRttSample(next as LivePeer, 90);
-    offerer.onRttSample(next as LivePeer, 90);
-    await waitUntil(() => inflightClosed, 5_000);
-    const raced = await Promise.race([
-      (oldSmall as LinkSession).closed.then(() => 'closed' as const),
-      new Promise<'open'>((resolve) => setTimeout(() => resolve('open'), 50)),
-    ]);
-    expect(raced).toBe('closed');
+    expect(inflightClosed).toBe(false);
   }, 20_000);
 
   test('2.3.1 对端（无 reroll 能力）收不到 reroll-request', async () => {
     const pair = await setupRerollPair(fixtures);
+    // 2.3.1 对端的每条 link.hello（含两端各自补发的那条）都不带 reroll 能力。
+    rerollOf(pair.managerSmall).helloCaps = () => [];
     await establishDc(pair);
     const live = livePeerOf(pair.managerLarge, pair.small.nodeId);
     expect(live).toBeTruthy();
-    live!.rerollCapable = false;
+    expect(live!.rerollCapable).not.toBe(true);
     const sent: string[] = [];
     const orig = live!.session.ctl.send.bind(live!.session.ctl);
     live!.session.ctl.send = (bytes: Uint8Array) => {
@@ -387,11 +403,9 @@ describe('DC 重掷（make-before-break）', () => {
     };
     const oldSmall = pair.managerSmall.getLive(pair.large.nodeId);
     const pcs = pair.connections.length;
-    pair.managerLarge.pathRttMemory.record(pair.small.nodeId, { kind: 'tcp-connect', rttMs: 90 });
-    live!.rttMs = 190;
-    live!.rttSamples = 3;
-    live!.linkSinceAt = Date.now() - 90_000;
-    rerollOf(pair.managerLarge).onRttSample(live as LivePeer, 190);
+    meshInternals(pair.managerLarge).state.bestScores.note(pair.small.nodeId, 'dc', 90, Date.now());
+    scoreLive(live as LivePeer, 190);
+    rerollOf(pair.managerLarge).onPathScore(live as LivePeer);
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(sent.some((row) => row.includes('link.reroll-request'))).toBe(false);
     expect(pair.connections.length).toBe(pcs);
@@ -465,7 +479,7 @@ describe('ws-secure 重赛（make-before-break）', () => {
     }
   });
 
-  test('重赛换上新 ws-secure：旧 session 退役但不关，在途流继续跑', async () => {
+  test('重赛新建一条 ws-secure 路径：live 不断，在途流继续跑', async () => {
     const pair = await setupWsRerollPair(fixtures);
     const link = await pair.managerSmall.getLink(pair.large.nodeId);
     await waitUntil(() => pair.managerSmall.transportOf(pair.large.nodeId) === 'ws-secure', 5_000);
@@ -483,9 +497,13 @@ describe('ws-secure 重赛（make-before-break）', () => {
       inflightClosed = true;
     });
 
+    const smallRows = recordRegistered(pair.managerSmall);
+    const largeRows = recordRegistered(pair.managerLarge);
     expect(pair.managerSmall.rerollDc(pair.large.nodeId)).toBe(true);
-    await waitUntil(() => pair.managerSmall.getLive(pair.large.nodeId) !== oldSmall, 5_000);
-    await waitUntil(() => pair.managerLarge.getLive(pair.small.nodeId) !== oldLarge, 5_000);
+    await waitUntil(() => smallRows.some((row) => row.transport === 'ws-secure'), 5_000);
+    await waitUntil(() => largeRows.some((row) => row.transport === 'ws-secure'), 5_000);
+    expect(pair.managerSmall.getLive(pair.large.nodeId)).toBe(oldSmall);
+    expect(pair.managerLarge.getLive(pair.small.nodeId)).toBe(oldLarge);
     expect(pair.managerSmall.transportOf(pair.large.nodeId)).toBe('ws-secure');
     expect(pair.managerLarge.transportOf(pair.small.nodeId)).toBe('ws-secure');
     expect(inflightClosed).toBe(false);
@@ -504,7 +522,7 @@ describe('ws-secure 重赛（make-before-break）', () => {
     expect(pair.managerLarge.rerollDc(pair.small.nodeId)).toBe(false);
   }, 20_000);
 
-  test('foreground ws dial 与重赛竞速：一条 live、无 parked', async () => {
+  test('foreground ws dial 与重赛竞速：共享一次拨号、live 仍是 ws-secure', async () => {
     const pair = await setupWsRerollPair(fixtures);
     await pair.managerSmall.getLink(pair.large.nodeId);
     await waitUntil(() => pair.managerSmall.quiesceCapableOf(pair.large.nodeId), 5_000);
@@ -518,26 +536,17 @@ describe('ws-secure 重赛（make-before-break）', () => {
     );
     const probe = pair.managerSmall.forceProbe(pair.large.nodeId);
     const probed = await probe;
-    await waitUntil(() => {
-      const live = pair.managerSmall.getLive(pair.large.nodeId);
-      return live != null && (live !== oldSmall || probed === live);
-    }, 5_000);
+    expect(probed).toBeTruthy();
+    expect(meshInternals(pair.managerSmall).dialer.hasWsRerollInflight(pair.large.nodeId)).toBe(
+      false
+    );
     await waitUntil(() => pair.managerLarge.transportOf(pair.small.nodeId) === 'ws-secure', 5_000);
-
-    const liveSmall = pair.managerSmall.getLive(pair.large.nodeId);
-    expect(liveSmall).toBeTruthy();
-    expect(probed).toBe(liveSmall);
-    expect(meshInternals(pair.managerSmall).state.parked.size).toBe(0);
-    expect(meshInternals(pair.managerLarge).state.parked.size).toBe(0);
     expect(pair.managerSmall.transportOf(pair.large.nodeId)).toBe('ws-secure');
-    const retired = meshInternals(pair.managerSmall).state.retiring.get(pair.large.nodeId);
-    const oldRetired = Boolean(retired && [...retired].some((row) => row.session === oldSmall));
-    const rerollDropped = liveSmall === oldSmall;
-    expect(oldRetired || rerollDropped || liveSmall !== oldSmall).toBe(true);
+    expect(pair.managerSmall.getLive(pair.large.nodeId)).toBe(oldSmall);
     expect(oldLarge).toBeTruthy();
   }, 20_000);
 
-  test('已有 foreground ws 在途时 rerollDc 放弃，无 parked', async () => {
+  test('已有 foreground ws 在途时 rerollDc 放弃', async () => {
     const pair = await setupWsRerollPair(fixtures);
     await pair.managerSmall.getLink(pair.large.nodeId);
     await waitUntil(() => pair.managerSmall.quiesceCapableOf(pair.large.nodeId), 5_000);
@@ -549,8 +558,6 @@ describe('ws-secure 重赛（make-before-break）', () => {
     expect(pair.managerSmall.rerollDc(pair.large.nodeId)).toBe(false);
     const probed = await probe;
     expect(probed).toBeTruthy();
-    expect(meshInternals(pair.managerSmall).state.parked.size).toBe(0);
-    expect(meshInternals(pair.managerLarge).state.parked.size).toBe(0);
     expect(pair.managerSmall.getLive(pair.large.nodeId)).toBeTruthy();
     expect(oldSmall).toBeTruthy();
   }, 20_000);

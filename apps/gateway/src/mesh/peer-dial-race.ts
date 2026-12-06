@@ -258,7 +258,8 @@ export type ForegroundDialPorts<T> = {
   wsFirst: boolean;
   signal: AbortSignal;
   scheduler: { now(): number; sleep(ms: number, signal?: AbortSignal): Promise<void> };
-  live: () => T | null;
+  /** 已登记成路径（live / standby / 退役中）的晚到会话保留，不当竞速输家关掉。 */
+  isTracked: (session: T) => boolean;
   close: (session: T, reason: string) => void;
   log: (event: string, fields: Record<string, unknown>) => void;
   dcSdpApplied?: () => boolean;
@@ -298,49 +299,8 @@ export function raceForegroundDial<T>(
     log: ports.log,
     dcSdpApplied: ports.dcSdpApplied,
     discard: (_kind, session, winner) => {
-      if (session === winner || ports.live() === session) return;
+      if (session === winner || ports.isTracked(session)) return;
       ports.close(session, 'dial-race-lost');
     },
   });
-}
-
-export type BackgroundDirectPorts<T> = {
-  dc: DialRaceLeg<T>;
-  ws: DialRaceLeg<T>;
-  skipDcFirst: boolean;
-  signal: AbortSignal;
-  liveOf: DialRaceLeg<T>;
-  throwIfStopped: () => void;
-};
-
-/**
- * 后台升级：DC 与 ws-secure 并行。DC 可以继续跑（晚到由 track / pending 收），
- * 但 ws-secure 不再等 DC 的 15 s 超时。
- */
-export async function runBackgroundDirect<T>(
-  opts: BackgroundDirectPorts<T>
-): Promise<{ session: T | null; pending: Promise<T | null> | null }> {
-  const step = async (run: DialRaceLeg<T>): Promise<T | null> => {
-    const got = await run(opts.signal);
-    if (got) return got;
-    opts.throwIfStopped();
-    return null;
-  };
-  if (opts.skipDcFirst) {
-    for (const run of [opts.ws, opts.liveOf, opts.dc, opts.liveOf]) {
-      const got = await step(run);
-      if (got) return { session: got, pending: null };
-    }
-    return { session: null, pending: null };
-  }
-  const dcP = opts.dc(opts.signal).then(
-    (session) => session,
-    () => null
-  );
-  const ws = await step(opts.ws);
-  if (ws) return { session: ws, pending: dcP };
-  const dc = await dcP;
-  if (dc) return { session: dc, pending: null };
-  opts.throwIfStopped();
-  return { session: await opts.liveOf(opts.signal), pending: null };
 }

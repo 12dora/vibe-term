@@ -37,7 +37,6 @@ function fakeHost(overrides: Partial<PeerCtlHost> = {}): PeerCtlHost & {
     state: {
       rtcInbox: new Map(),
       pending: new Map(),
-      upgrading: new Map(),
       live: new Map(),
       scheduler: { now: () => 1 },
     } as unknown as PeerManagerState,
@@ -59,16 +58,25 @@ function fakeHost(overrides: Partial<PeerCtlHost> = {}): PeerCtlHost & {
     dialer: { hasDcInflight: () => false, dcCapable: () => false },
     reroll: { interceptRtc: () => false },
     dcUpgrade: {
-      dcBreaker: { shouldAcceptAnswer: () => false, inboundBlock: () => null },
+      dcBreaker: {
+        shouldAcceptAnswer: () => false,
+        inboundBlock: () => null,
+        noteRemoteRefusal: (_peer: string, _until: number | null) => undefined,
+      } as {
+        shouldAcceptAnswer: () => boolean;
+        inboundBlock: () => null;
+        noteRemoteRefusal: (peer: string, until: number | null) => void;
+      },
     },
     rtcListeners: new Map(),
     onBrowserSignal: (_msg: unknown, from?: string) => {
       browser.push({ from });
     },
     isTrusted: () => true,
-    maybeUpgrade: (nodeId: string) => {
+    startPeerInitiatedDc: (nodeId: string) => {
       upgrades.push(nodeId);
     },
+    hasOpenDc: () => false,
     handleIncomingRtcWake: (fromNodeId: string) => {
       wakes.push(fromNodeId);
     },
@@ -84,13 +92,17 @@ function fakeHost(overrides: Partial<PeerCtlHost> = {}): PeerCtlHost & {
   return host;
 }
 
-function fakeLive(peerNodeId = 'bb'.repeat(16)): LivePeer {
-  return { peerNodeId, session: { sendCtl: () => undefined } } as unknown as LivePeer;
+function fakeLive(peerNodeId = 'bb'.repeat(16), transport = 'dc'): LivePeer {
+  return { peerNodeId, transport, session: { sendCtl: () => undefined } } as unknown as LivePeer;
 }
 
 describe('handlePeerCtl', () => {
   test('link.route-close marks the live row and is not forwarded', () => {
+    const noted: Array<number | null> = [];
     const host = fakeHost();
+    host.dcUpgrade.dcBreaker.noteRemoteRefusal = (_peer: string, until: number | null) => {
+      noted.push(until);
+    };
     const live = fakeLive();
     handlePeerCtl(
       host,
@@ -98,27 +110,14 @@ describe('handlePeerCtl', () => {
       encodeCtl({ t: 'link.route-close', reason: 'route-measure-reject', retryAfterMs: 60_000 })
     );
     expect(host.link).toEqual([]);
-    const noted: Array<number | null> = [];
-    const intentional = applyRouteCloseCooldown(
-      {
-        noteRemoteRefusal: (_peer, until) => {
-          noted.push(until);
-        },
-      },
-      live,
-      live.peerNodeId,
-      'channel-closed'
-    );
-    expect(intentional).toBe(true);
+    // 冷却在收到通知时立即生效，不依赖路径随后经哪条关闭路径收尾。
     expect(noted).toEqual([60_001]);
-    expect(
-      applyRouteCloseCooldown(
-        { noteRemoteRefusal: () => undefined },
-        live,
-        live.peerNodeId,
-        'channel-closed'
-      )
-    ).toBe(false);
+    expect(applyRouteCloseCooldown(live, 'channel-closed')).toBe(true);
+    expect(applyRouteCloseCooldown(live, 'channel-closed')).toBe(false);
+    const ws = fakeLive(undefined, 'ws-secure');
+    handlePeerCtl(host, ws, encodeCtl({ t: 'link.route-close', reason: 'route-relay' }));
+    expect(noted).toEqual([60_001]);
+    expect(applyRouteCloseCooldown(ws, 'channel-closed')).toBe(false);
   });
 
   test('ignores malformed payloads', () => {
@@ -373,68 +372,6 @@ describe('receiveRtcSignal', () => {
   });
 });
 
-test('DC 晋升退避中的入站 offer：回 cooling + 剩余退避，不进 inbox 不起 PC；退避清零后照常应答', () => {
-  const peer = 'bb'.repeat(16);
-  const sent: Array<{ sdp?: string }> = [];
-  let coolingMs = 45_000;
-  const host = fakeHost({
-    dialer: { hasDcInflight: () => false, dcCapable: () => true },
-    dcUpgrade: {
-      dcBreaker: { shouldAcceptAnswer: () => true, inboundBlock: () => null },
-    },
-    sendRtcSignal: (_p: string, message: unknown) => {
-      sent.push(message as { sdp?: string });
-    },
-    promoteCoolingMs: () => coolingMs,
-  });
-  const offer = (epoch: number) => ({
-    rtcSession: 'dc:a:b',
-    from: 'node' as const,
-    to: host.identity.nodeId,
-    sdp: encodeSdpSignal({ type: 'offer', sdp: 'v=0', epoch }),
-    candidate: null,
-  });
-  receiveRtcSignal(host, peer, offer(3));
-  expect(sent).toHaveLength(1);
-  expect(readDcOfferDeclineDetail(sent[0]?.sdp)).toEqual({
-    reason: 'cooling',
-    until: null,
-    retryAfterMs: 45_000,
-    epoch: 3,
-    promote: true,
-  });
-  expect(host.state.rtcInbox.has(peer)).toBe(false);
-  expect(host.upgrades).toEqual([]);
-
-  coolingMs = 0;
-  receiveRtcSignal(host, peer, offer(4));
-  expect(sent).toHaveLength(1);
-  expect(host.state.rtcInbox.get(peer)).toHaveLength(1);
-  expect(host.upgrades).toEqual([peer]);
-});
-
-test('dc-promote-* 的 link.route-close 记成可随 live 变化撤掉的冷却', () => {
-  const host = fakeHost();
-  const live = fakeLive();
-  handlePeerCtl(
-    host,
-    live,
-    encodeCtl({ t: 'link.route-close', reason: 'dc-promote-reject', retryAfterMs: 120_000 })
-  );
-  const noted: Array<{ until: number | null; promote?: boolean }> = [];
-  applyRouteCloseCooldown(
-    {
-      noteRemoteRefusal: (_peer, until, _now, opts) => {
-        noted.push({ until, promote: opts?.promote });
-      },
-    },
-    live,
-    live.peerNodeId,
-    'channel-closed'
-  );
-  expect(noted).toEqual([{ until: 120_001, promote: true }]);
-});
-
 test('recording an accept does not block answering that same offer', () => {
   const peer = 'bb'.repeat(16);
   const upgrades: string[] = [];
@@ -445,7 +382,6 @@ test('recording an accept does not block answering that same offer', () => {
     state: {
       rtcInbox: new Map(),
       pending: new Map(),
-      upgrading: new Map(),
       live: new Map(),
       scheduler: { now: () => 1_000_000 },
     } as unknown as PeerManagerState,
@@ -454,7 +390,7 @@ test('recording an accept does not block answering that same offer', () => {
     sendRtcSignal: (_p: string, message: unknown) => {
       sent.push(message);
     },
-    maybeUpgrade: (id: string) => {
+    startPeerInitiatedDc: (id: string) => {
       upgrades.push(id);
     },
   });

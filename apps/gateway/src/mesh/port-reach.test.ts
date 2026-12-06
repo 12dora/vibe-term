@@ -69,7 +69,6 @@ describe('port reach aggregation', () => {
   test('peer signaling: success is open; one fail keeps previous; two fails become blocked', async () => {
     let verdict: 'ok' | 'refused' | 'timeout' = 'ok';
     resetPortReachForTest({
-      trust: async () => true,
       probeFn: async () => ({ verdict, connectMs: verdict === 'ok' ? 90 : null }),
     });
     expect((await probePeerEndpoints(PEER, [PUBLIC_EP], { force: true })).status).toBe('open');
@@ -89,7 +88,6 @@ describe('port reach aggregation', () => {
   test('peer signaling: refused is blocked on the first hit; cadence skips', async () => {
     let now = 1_000;
     resetPortReachForTest({
-      trust: async () => true,
       now: () => now,
       probeFn: async () => ({ verdict: 'refused', connectMs: null }),
     });
@@ -146,7 +144,6 @@ describe('port reach aggregation', () => {
   test('self peer-signaling: stale member reports expire after the TTL', () => {
     let now = 1_000;
     resetPortReachForTest({
-      trust: async () => true,
       now: () => now,
     });
     ingestPeerReachMap(PEER, { [SELF.slice(0, 8)]: 'refused' }, SELF);
@@ -176,6 +173,17 @@ describe('port reach aggregation', () => {
     noteRtcGather({ srflx: 0 });
     expect(rtc(SELF)?.status).toBe('blocked');
     expect(rtc(SELF)?.code).toBe('no_srflx');
+  });
+
+  test('rtc-ice peer: live 换到 ws-secure 但 standby DC 仍开着时保持 up', () => {
+    let now = 1_000;
+    resetPortReachForTest({ now: () => now });
+    notePeerTransport(PEER, 'dc');
+    notePeerTransport(PEER, 'ws-secure', true);
+    now += 24 * 60 * 60 * 1000 + 1;
+    expect(rtc(PEER)?.status).toBe('open');
+    notePeerTransport(PEER, 'ws-secure', false);
+    expect(rtc(PEER)?.status).toBe('unknown');
   });
 
   test('membersProbe counts turn_ok reports; absence is not ok', () => {

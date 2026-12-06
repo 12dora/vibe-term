@@ -3,18 +3,12 @@ import type { PeerManagerState } from './peer-manager-state';
 import type { LiveWaiter, TransportWaiter } from './peer-manager-types';
 import type { PeerTransportKind } from './types';
 
-export type PeerLinkWaitersDeps = {
-  maybeUpgrade: (nodeId: string, opts: { cooldown: boolean; userPath?: boolean }) => void;
-};
-
-/** 链路就绪与传输类型的等待者登记：谁在等 live、谁在等升到指定 transport。 */
+/** 链路就绪与传输类型的等待者登记：谁在等 live、谁在等 live 换到指定 transport。 */
 export class PeerLinkWaiters {
   private readonly state: PeerManagerState;
-  private readonly deps: PeerLinkWaitersDeps;
 
-  constructor(state: PeerManagerState, deps: PeerLinkWaitersDeps) {
+  constructor(state: PeerManagerState) {
     this.state = state;
-    this.deps = deps;
   }
 
   async waitForTransport(
@@ -116,10 +110,7 @@ export class PeerLinkWaiters {
         liveWait.promise.then((session) => ({ ok: true as const, session })),
       ]);
       const live = this.state.live.get(nodeId);
-      if (live) {
-        this.deps.maybeUpgrade(nodeId, { cooldown: true, userPath: true });
-        return live.session;
-      }
+      if (live) return live.session;
       if (!winner.ok) throw winner.err;
       return winner.session;
     } finally {

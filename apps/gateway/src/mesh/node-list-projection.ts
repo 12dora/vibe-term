@@ -3,6 +3,7 @@ import type {
   MeshNodeDcBreaker,
   MeshNodeDcFastPath,
   MeshNodeDirectFailure,
+  MeshNodePath,
   MeshNodeReach,
   MeshNodeTransport,
 } from '@vibeterm/shared';
@@ -32,6 +33,7 @@ export type MeshNodeLinkDetail = {
   viaRelay?: string | null;
   relayPresence?: string[];
   dcFastPath?: Readonly<Record<string, number>> | null;
+  paths?: MeshNodePath[];
 };
 
 export type MeshNodeDto = MeshNode & {
@@ -158,6 +160,7 @@ function meshLinkFields(
   | 'dcBreaker'
   | 'relayBreaker'
   | 'dcFastPath'
+  | 'paths'
 > {
   if (isSelf) {
     return {
@@ -178,6 +181,7 @@ function meshLinkFields(
     dcBreaker: detail?.dcBreaker ?? null,
     relayBreaker: detail?.relayBreaker ?? relayBreakerDto(nodeId),
     dcFastPath: dcFastPathDto(detail?.dcFastPath),
+    ...(detail?.paths ? { paths: detail.paths } : {}),
   };
 }
 

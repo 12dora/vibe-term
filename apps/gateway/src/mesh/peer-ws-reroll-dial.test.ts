@@ -8,7 +8,7 @@ import { createPeerManagerState } from './peer-manager-state';
 import type { LivePeer } from './peer-reconnect-wake';
 import { dummyUplink } from './peer-test-fixtures';
 import { DirectDialLimiter } from './peer-ws-race';
-import { dropStaleWsReroll, sharePeerDialInflight } from './peer-ws-reroll-dial';
+import { sharePeerDialInflight } from './peer-ws-reroll-dial';
 import type { RtcDialBreaker } from './rtc/rtc-dial-breaker';
 import { ImmediateScheduler, seedNodeIdentity, seedUser } from './test-support';
 
@@ -43,18 +43,6 @@ describe('sharePeerDialInflight', () => {
     await expect(first).rejects.toThrow('dial failed');
     await expect(foreground).rejects.toThrow('dial failed');
     expect(map.has(PEER)).toBe(false);
-  });
-});
-
-describe('dropStaleWsReroll', () => {
-  test('live 仍是预期 session 时放行；否则以 reroll-stale 关掉', async () => {
-    const expected = createInMemoryLinkPair()[0];
-    const stale = createInMemoryLinkPair()[0];
-    const other = createInMemoryLinkPair()[0];
-    const state = { live: new Map([[PEER, { session: expected }]]) } as never;
-    expect(dropStaleWsReroll(state, PEER, stale, expected)).toBe(false);
-    expect(dropStaleWsReroll(state, PEER, stale, other)).toBe(true);
-    expect((await stale.closed).reason).toBe('reroll-stale');
   });
 });
 
@@ -121,7 +109,7 @@ describe('PeerDialer ws re-roll inflight / stale', () => {
       refreshLocalInterfaces: null,
       deps: {
         dcBreaker: breaker,
-        track: (session) => {
+        registerPath: ({ session }) => {
           tracked.push(session);
           return session;
         },
@@ -129,7 +117,9 @@ describe('PeerDialer ws re-roll inflight / stale', () => {
         getLink: async () => {
           throw new Error('unused');
         },
-        maybeUpgrade: () => undefined,
+        ensureDc: () => undefined,
+        hasOpenDc: () => false,
+        hasOpenTransport: (nodeId, transport) => state.live.get(nodeId)?.transport === transport,
         nextDcAttemptId: () => 'dc:1',
         signalingFor: () => ({ send: () => undefined, onMessage: () => () => undefined }),
         dispatchRtcWake: () => undefined,
@@ -186,22 +176,11 @@ describe('PeerDialer ws re-roll inflight / stale', () => {
     expect(tracked).toEqual([next]);
   });
 
-  test('live 已换人时 reroll 以 reroll-stale 关掉且不 track', async () => {
-    const [next] = createInMemoryLinkPair();
-    const [intruder] = createInMemoryLinkPair();
-    const { dialer, state, peer, tracked, old } = setup(async () => {
-      state.live.set(peer.nodeId, {
-        session: intruder,
-        transport: 'ws-secure',
-        peerNodeId: peer.nodeId,
-        quiesceCapable: false,
-      } as unknown as LivePeer);
-      return next;
-    });
+  test('没有打开的 ws-secure 路径时不重掷', async () => {
+    const { dialer, state, peer, tracked } = setup(async () => createInMemoryLinkPair()[0]);
+    state.live.delete(peer.nodeId);
     expect(await dialer.dialWsReroll(peer.nodeId)).toBeNull();
+    expect(dialer.hasWsRerollInflight(peer.nodeId)).toBe(false);
     expect(tracked).toEqual([]);
-    expect((await next.closed).reason).toBe('reroll-stale');
-    expect(state.live.get(peer.nodeId)?.session).toBe(intruder);
-    expect(old).toBeTruthy();
   });
 });

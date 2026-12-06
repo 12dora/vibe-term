@@ -108,6 +108,30 @@ describe('createRtcSignalApplier', () => {
     expect(state.epoch).toBe(3);
   });
 
+  test('signals an established PC does not consume report false (they fall back to the inbox)', () => {
+    const { pc } = fakePc();
+    const state = createSignalingAttemptState(3);
+    state.ignoreNewerOffers = true;
+    state.remoteDescriptionApplied = true;
+    const declined: unknown[] = [];
+    state.onDeclined = (detail) => declined.push(detail);
+    const apply = createRtcSignalApplier(pc, 'peer', 'offer', state, createIceCandidateTrace());
+    const base = { rtcSession: 'dc:a:b', from: 'node' as const, to: 'peer' };
+    expect(apply({ ...base, sdp: encodeSdpSignal({ type: 'offer', sdp: 'v=1', epoch: 4 }) })).toBe(
+      false
+    );
+    const candidate = encodeCandidateSignal(
+      'candidate:1 1 udp 1 192.168.1.2 4000 typ host',
+      '0',
+      4
+    );
+    expect(apply({ ...base, candidate })).toBe(false);
+    expect(apply({ ...base, sdp: encodeDcOfferDecline('cooling') })).toBe(false);
+    expect(declined).toEqual([]);
+    const own = encodeCandidateSignal('candidate:2 1 udp 1 192.168.1.3 4000 typ host', '0', 3);
+    expect(apply({ ...base, candidate: own })).toBe(true);
+  });
+
   test('duplicate answers are dropped', () => {
     const { pc, remote } = fakePc();
     const state = createSignalingAttemptState(1);

@@ -49,6 +49,7 @@ export {
 } from './fragmenter';
 export {
   type CandidateSignal,
+  type RtcSignalListener,
   type RtcSignaling,
   type RtcWakeFields,
   type SdpSignal,

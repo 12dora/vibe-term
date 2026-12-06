@@ -7,10 +7,9 @@ import {
   RtcWakeGate,
   type RtcWakePorts,
   deliverRtcSignal,
-  peerInitiatedRtcAttemptInput,
-  shouldStartRtcAttempt,
+  shouldStartPeerInitiatedDc,
 } from './peer-rtc-wake';
-import { encodeRtcWakeSdp, peerRtcSession } from './rtc/ice';
+import { type RtcSignalListener, encodeRtcWakeSdp, peerRtcSession } from './rtc/ice';
 
 function setupReplay(entries: RtcSignalInboxEntry[]) {
   const peer = 'peer';
@@ -37,7 +36,9 @@ describe('RtcWakeGate signaling inbox', () => {
       { message: message('fresh'), receivedAt: 100_000 - RTC_SIGNAL_INBOX_TTL_MS },
     ]);
     const seen: string[] = [];
-    const unsubscribe = gate.signalingFor(peer).onMessage((signal) => seen.push(signal.to));
+    const unsubscribe = gate.signalingFor(peer).onMessage((signal) => {
+      seen.push(signal.to);
+    });
 
     expect(typeof unsubscribe).toBe('function');
     expect(listeners.get(peer)?.size).toBe(1);
@@ -92,60 +93,18 @@ describe('RtcWakeGate signaling inbox', () => {
 });
 
 describe('shouldStartRtcAttempt', () => {
-  const base = {
-    allow: true,
-    pending: false,
-    upgrading: false,
-    inflight: false,
-    live: false,
-    wantsUpgrade: false,
-  };
+  const base = { dcCapable: true, dcInflight: false, hasOpenDc: false };
 
   test('blocks a new attempt while a DC dial is in flight', () => {
-    expect(shouldStartRtcAttempt(base)).toBe(true);
-    expect(shouldStartRtcAttempt({ ...base, inflight: true })).toBe(false);
-    expect(shouldStartRtcAttempt({ ...base, pending: true })).toBe(false);
-    expect(shouldStartRtcAttempt({ ...base, live: true, wantsUpgrade: false })).toBe(false);
-    expect(shouldStartRtcAttempt({ ...base, live: true, wantsUpgrade: true })).toBe(true);
+    expect(shouldStartPeerInitiatedDc(base)).toBe(true);
+    expect(shouldStartPeerInitiatedDc({ ...base, dcInflight: true })).toBe(false);
+    expect(shouldStartPeerInitiatedDc({ ...base, hasOpenDc: true })).toBe(false);
+    expect(shouldStartPeerInitiatedDc({ ...base, dcCapable: false })).toBe(false);
   });
 
   test('peer-initiated input ignores a cooling self-dial and still wants DC', () => {
-    expect(
-      shouldStartRtcAttempt(
-        peerInitiatedRtcAttemptInput({
-          dcCapable: true,
-          dcInflight: false,
-          upgrading: false,
-          live: undefined,
-        })
-      )
-    ).toBe(true);
-    expect(
-      shouldStartRtcAttempt(
-        peerInitiatedRtcAttemptInput({
-          dcCapable: true,
-          dcInflight: true,
-          upgrading: false,
-          live: undefined,
-        })
-      )
-    ).toBe(false);
-    expect(
-      peerInitiatedRtcAttemptInput({
-        dcCapable: true,
-        dcInflight: false,
-        upgrading: false,
-        live: { transport: 'relay' },
-      })
-    ).toMatchObject({ allow: true, wantsUpgrade: true, pending: false });
-    expect(
-      peerInitiatedRtcAttemptInput({
-        dcCapable: true,
-        dcInflight: false,
-        upgrading: false,
-        live: { transport: 'dc' },
-      }).wantsUpgrade
-    ).toBe(false);
+    expect(shouldStartPeerInitiatedDc(base)).toBe(true);
+    expect(shouldStartPeerInitiatedDc({ ...base, dcInflight: true })).toBe(false);
   });
 });
 
@@ -167,11 +126,28 @@ describe('deliverRtcSignal', () => {
   });
 });
 
+describe('deliverRtcSignal consumption', () => {
+  test('a listener that reports false does not consume; void or true does', () => {
+    const message: RtcSignalMessage = {
+      rtcSession: 'dc:a:b',
+      from: 'node',
+      to: 'peer',
+      candidate: 'c',
+    };
+    const refusing = new Set<RtcSignalListener>([() => false]);
+    expect(deliverRtcSignal(refusing, message)).toBe(false);
+    const mixed = new Set<RtcSignalListener>([() => false, () => undefined]);
+    expect(deliverRtcSignal(mixed, message)).toBe(true);
+    const accepting = new Set<RtcSignalListener>([() => true]);
+    expect(deliverRtcSignal(accepting, message)).toBe(true);
+  });
+});
+
 describe('RtcWakeGate peerInitiated flag', () => {
   test('incoming wake calls maybeUpgrade with peerInitiated even while cooling', () => {
     const self = 'aa'.repeat(16);
     const from = 'bb'.repeat(16);
-    const upgrades: Array<{ nodeId: string; peerInitiated?: boolean }> = [];
+    const upgrades: string[] = [];
     const ports = {
       identity: { nodeId: self, edSecretKey: new Uint8Array(64) },
       userStore: {},
@@ -182,18 +158,15 @@ describe('RtcWakeGate peerInitiated flag', () => {
       },
       sendRtcSignal: () => undefined,
       dcCapable: () => true,
-      maybeUpgrade: (nodeId: string, opts: { peerInitiated?: boolean }) => {
-        upgrades.push({ nodeId, peerInitiated: opts.peerInitiated });
+      startPeerInitiatedDc: (nodeId: string) => {
+        upgrades.push(nodeId);
       },
       stopSignal: () => new AbortController().signal,
       stopped: () => false,
       isTrusted: () => true,
-      live: () => new Map(),
+      ctlPathFor: () => undefined,
+      hasOpenDc: () => false,
       shouldTryDc: () => false,
-      pending: () => new Map(),
-      upgrading: () => new Map(),
-      wantsUpgrade: () => false,
-      getLink: async () => undefined,
       rtcListeners: () => new Map(),
       rtcInbox: () => new Map(),
       hasDcInflight: () => false,
@@ -214,6 +187,6 @@ describe('RtcWakeGate peerInitiated flag', () => {
         secretKey: generateEd25519KeyPair().secretKey,
       }),
     });
-    expect(upgrades).toEqual([{ nodeId: from, peerInitiated: true }]);
+    expect(upgrades).toEqual([from]);
   });
 });

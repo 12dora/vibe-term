@@ -53,16 +53,14 @@ export function dropPausedPeerLink(nodeId: string): void {
 }
 
 export type PeerDialRetire = {
-  dropParked(id: string, reason: string): void;
   dropPeer(id: string, reason: string): void;
   forceCloseRetiring(id: string, reason: string): void;
   deleteCachedPeer(id: string): void;
-  deleteUpgradeGate(id: string): void;
+  forgetPathState(id: string): void;
   forgetRtcWake(id: string): void;
   cancelDcUpgradeRetry(id: string): void;
   lostDirect: { delete(id: string): boolean };
   lastDirectAttempt: { delete(id: string): boolean };
-  upgrading: { delete(id: string): boolean };
   pending: { delete(id: string): boolean };
   liveWaiters: { delete(id: string): boolean };
   failTransportWaiters(id: string): void;
@@ -70,47 +68,39 @@ export type PeerDialRetire = {
   advertisedEndpointSet: { delete(id: string): boolean };
   resetDcBreaker(id: string): void;
   abortDcInflight?(id: string): void;
-  dropHeldCandidates?(id: string): void;
 };
 
 type PeerManagerDialHost = {
-  drain: {
-    dropParked: PeerDialRetire['dropParked'];
-    forceCloseRetiring: PeerDialRetire['forceCloseRetiring'];
-  };
+  drain: { forceCloseRetiring: PeerDialRetire['forceCloseRetiring'] };
   registry: { dropPeer: PeerDialRetire['dropPeer'] };
   state: {
     userStore: { deletePeer(id: string): void };
     lostDirect: PeerDialRetire['lostDirect'];
     lastDirectAttempt: PeerDialRetire['lastDirectAttempt'];
-    upgrading: PeerDialRetire['upgrading'];
     pending: PeerDialRetire['pending'];
     liveWaiters: PeerDialRetire['liveWaiters'];
     endpointBackoff: { resetNode(id: string): void };
     advertisedEndpointSet: PeerDialRetire['advertisedEndpointSet'];
   };
-  dcUpgrade: { upgradeGate: { delete(id: string): void } };
+  forgetPathState(id: string): void;
   rtcWake: { forgetPeer(id: string): void };
   cancelDcUpgradeRetry: PeerDialRetire['cancelDcUpgradeRetry'];
   waiters: { failTransportWaiters: PeerDialRetire['failTransportWaiters'] };
   dcBreaker: { reset: PeerDialRetire['resetDcBreaker'] };
   dialer?: { abortDcInflight(id: string): void };
-  routes?: { dropCandidates(id: string, reason?: string): void };
 };
 
 export function peerDialRetireOf(manager: object): PeerDialRetire {
   const p = manager as PeerManagerDialHost;
   return {
-    dropParked: (id, reason) => p.drain.dropParked(id, reason),
     dropPeer: (id, reason) => p.registry.dropPeer(id, reason),
     forceCloseRetiring: (id, reason) => p.drain.forceCloseRetiring(id, reason),
     deleteCachedPeer: (id) => p.state.userStore.deletePeer(id),
-    deleteUpgradeGate: (id) => p.dcUpgrade.upgradeGate.delete(id),
+    forgetPathState: (id) => p.forgetPathState(id),
     forgetRtcWake: (id) => p.rtcWake.forgetPeer(id),
     cancelDcUpgradeRetry: (id) => p.cancelDcUpgradeRetry(id),
     lostDirect: p.state.lostDirect,
     lastDirectAttempt: p.state.lastDirectAttempt,
-    upgrading: p.state.upgrading,
     pending: p.state.pending,
     liveWaiters: p.state.liveWaiters,
     failTransportWaiters: (id) => p.waiters.failTransportWaiters(id),
@@ -118,36 +108,30 @@ export function peerDialRetireOf(manager: object): PeerDialRetire {
     advertisedEndpointSet: p.state.advertisedEndpointSet,
     resetDcBreaker: (id) => p.dcBreaker.reset(id),
     abortDcInflight: (id) => p.dialer?.abortDcInflight(id),
-    dropHeldCandidates: (id) => p.routes?.dropCandidates(id, 'paused'),
   };
 }
 
+/** 暂停 / 撤销：对端全部路径（live、standby、退役中）一起拆，拨号与选路状态清零。 */
 export function retirePeerDialState(
   r: PeerDialRetire,
   nodeId: string,
   reason: 'paused' | 'revoked'
 ): void {
-  r.dropParked(nodeId, reason);
-  // dropPeer 只把 revoked/stopped 当终态；pause 走 revoked 以免 promote/重拨。
-  r.dropPeer(nodeId, reason === 'paused' ? 'revoked' : reason);
+  r.dropPeer(nodeId, reason);
   r.forceCloseRetiring(nodeId, reason);
   if (reason === 'revoked') r.deleteCachedPeer(nodeId);
-  r.deleteUpgradeGate(nodeId);
+  r.forgetPathState(nodeId);
   r.forgetRtcWake(nodeId);
   r.cancelDcUpgradeRetry(nodeId);
   r.lostDirect.delete(nodeId);
   r.lastDirectAttempt.delete(nodeId);
-  r.upgrading.delete(nodeId);
   r.liveWaiters.delete(nodeId);
   r.failTransportWaiters(nodeId);
   r.resetEndpointBackoff(nodeId);
   r.advertisedEndpointSet.delete(nodeId);
-  if (reason === 'paused') {
-    r.pending.delete(nodeId);
-    r.resetDcBreaker(nodeId);
-    r.abortDcInflight?.(nodeId);
-    r.dropHeldCandidates?.(nodeId);
-  }
+  r.pending.delete(nodeId);
+  r.abortDcInflight?.(nodeId);
+  if (reason === 'paused') r.resetDcBreaker(nodeId);
 }
 
 export function resetNodePauseForTests(): void {

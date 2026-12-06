@@ -20,7 +20,6 @@ describe('gateDcDial inbound offers', () => {
     const allowed = gateDcDial({
       peer: 'aa',
       capable: true,
-      aboveDc: true,
       peerInitiated: true,
       decision: decision({ level: 4, disabled: false }),
     });
@@ -38,7 +37,6 @@ describe('gateDcDial inbound offers', () => {
       const disabled = gateDcDial({
         peer: 'ec42f364',
         capable: true,
-        aboveDc: true,
         peerInitiated: true,
         decision: decision({ level: 5, disabled: true, allow: true }),
       });
@@ -52,7 +50,6 @@ describe('gateDcDial inbound offers', () => {
       const ceiling = gateDcDial({
         peer: 'ec42f364',
         capable: true,
-        aboveDc: true,
         peerInitiated: true,
         decision: decision({ level: 5, disabled: false }),
       });
@@ -61,7 +58,6 @@ describe('gateDcDial inbound offers', () => {
       const outboundProbe = gateDcDial({
         peer: 'ec42f364',
         capable: true,
-        aboveDc: true,
         peerInitiated: false,
         decision: decision({ level: 5, disabled: true, allow: true }),
       });
@@ -80,7 +76,6 @@ describe('gateDcDial inbound offers', () => {
     const allowed = gateDcDial({
       peer: 'aa',
       capable: true,
-      aboveDc: true,
       peerInitiated: true,
       decision: decision({ level: 5, disabled: true, allow: false, acceptInbound: true }),
     });

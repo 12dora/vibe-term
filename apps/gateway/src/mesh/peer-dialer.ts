@@ -7,41 +7,29 @@ import {
 } from '@vibeterm/shared/link';
 import { type RankableIfaceAddr, addressFromIceCandidate } from './address-class';
 import { parseEndpoints } from './peer-dc-upgrade';
-import { peerKnownRelayOnline, settleDialWithRelay } from './peer-dial-plan';
-import { type DialRaceLeg, raceForegroundDial, runBackgroundDirect } from './peer-dial-race';
+import { noteBackgroundDcUpgradeAttempt } from './peer-dc-upgrade-gate';
+import { type ForegroundDialHost, dialForeground } from './peer-dial-foreground';
 import { type AcceptDeps, acceptDirectSession, acceptRelaySession } from './peer-dialer-accept';
-import {
-  dcRerollPermitted,
-  installFinishedDc,
-  noteDcDialFailure,
-  rerollSessionCurrent,
-} from './peer-dialer-dc-finish';
+import { dcRerollPermitted, noteDcDialFailure, registerFinishedDc } from './peer-dialer-dc-finish';
 import { ensureRtcReady, finishDirectAttemptRecord, gateDcDial } from './peer-dialer-dc-gate';
 import {
-  dialRelayOnlySession,
-  dialRelayUntrackedSession,
+  dialRelayPathSession,
   forceProbeDirect,
   syncDialerFingerprint,
   syncDialerPeerEndpoints,
 } from './peer-dialer-probe';
-import { openPeerRelaySession } from './peer-dialer-relay';
 import type { PeerDialerDeps, PeerDialerOptions } from './peer-dialer-types';
 import {
   type DirectAttemptRecord,
   clearedDirectAttempt,
-  dcRecentlyFailed,
   emptyDirectAttempt,
   winningDialInitiator,
 } from './peer-direct-attempt';
-import {
-  PEER_TRANSPORT_RANK,
-  type PeerManagerState,
-  peerStale,
-  throwIfPeerStopped,
-} from './peer-manager-state';
+import { type PeerManagerState, peerStale, throwIfPeerStopped } from './peer-manager-state';
 import type { PeerLinkFactory } from './peer-manager-types';
 import { type DirectDialLimiter, abortable, quiet } from './peer-ws-race';
 import {
+  type PeerDialInflightMode,
   type WsSecureDialHost,
   type WsSecureDialOpts,
   connectWsSecure,
@@ -72,7 +60,6 @@ export class PeerDialer {
   private readonly dcInflight = new Map<string, Promise<LinkSession | null>>();
   private readonly dcAbort = new Map<string, AbortController>();
   private readonly dcRerollPeers = new Set<string>();
-  private readonly dcExpectedLive = new Map<string, LinkSession>();
   private readonly dcRemoteSdp = new Set<string>();
   private readonly wsInflight = new Map<string, Promise<LinkSession | null>>();
 
@@ -109,13 +96,16 @@ export class PeerDialer {
   forceDcProbe(nodeId: string): void {
     if (this.state.stopped) return;
     this.deps.dcBreaker.forceProbe(nodeId);
-    const live = this.state.live.get(nodeId);
-    if (live) this.deps.maybeUpgrade(nodeId, { cooldown: false });
+    if (this.state.live.get(nodeId)) this.deps.ensureDc(nodeId);
     else void this.deps.getLink(nodeId).catch(() => undefined);
   }
 
   hasDcInflight(nodeId: string): boolean {
     return this.dcInflight.has(nodeId);
+  }
+
+  dcInflightOf(nodeId: string): Promise<LinkSession | null> | undefined {
+    return this.dcInflight.get(nodeId);
   }
 
   abortDcInflight(nodeId: string): void {
@@ -126,7 +116,58 @@ export class PeerDialer {
     return this.wsInflight.has(nodeId);
   }
 
-  /** 直连重掷：DC 绕过 wantsUpgrade；ws-secure 走 raced factory。answer 仅 DC 应答侧。 */
+  /** 后台补路径的单传输原语：成功的 session 已登记为路径（有 live 时进 standby）。 */
+  dialPath(
+    nodeId: string,
+    transport: PeerTransportKind,
+    opts?: { secondRelay?: boolean }
+  ): Promise<LinkSession | null> {
+    if (this.state.stopped) return Promise.resolve(null);
+    const { generation, stopAbort } = this.state;
+    if (transport === 'relay') {
+      const relayOpts = { background: true, allowSecond: opts?.secondRelay === true };
+      return this.dialRelayOnly(nodeId, relayOpts).catch(() => null);
+    }
+    if (transport === 'ws-secure') return this.dialWsPath(nodeId);
+    const gate = gateDcDial({
+      peer: nodeId,
+      capable: this.dcCapable(nodeId),
+      peerInitiated: false,
+      decision: this.deps.dcBreaker.shouldTry(nodeId),
+    });
+    if (!gate.allow) return Promise.resolve(null);
+    noteBackgroundDcUpgradeAttempt(this.deps.dcBreaker, nodeId, this.state.scheduler.now());
+    return this.dialDc(nodeId, generation, stopAbort.signal, 'upgrade', false).catch(() => null);
+  }
+
+  /** 后台 ws-secure 路径：失败照样记进 directFailure，`nodes show` 能看到端点为何不通。 */
+  private async dialWsPath(nodeId: string): Promise<LinkSession | null> {
+    const attempt = emptyDirectAttempt(this.state.scheduler.now());
+    const { generation, stopAbort } = this.state;
+    const session = await this.dialWsSecure(nodeId, generation, stopAbort.signal, attempt, {
+      mode: 'background',
+    }).catch(() => null);
+    if (session) return session;
+    const rtcOn = this.rtc?.available === true;
+    finishDirectAttemptRecord(this.state, nodeId, attempt, null, null, undefined, rtcOn);
+    return null;
+  }
+
+  /** 对端发起的 DC（wake / 未绑定 offer）：冷却中照样应答，disabled 才拒。 */
+  answerDc(nodeId: string): void {
+    if (this.state.stopped || this.deps.allowsInboundDirect?.() === false) return;
+    const gate = gateDcDial({
+      peer: nodeId,
+      capable: this.dcCapable(nodeId),
+      peerInitiated: true,
+      decision: this.deps.dcBreaker.shouldTry(nodeId),
+    });
+    if (!gate.allow) return;
+    const { generation, stopAbort } = this.state;
+    void this.dialDc(nodeId, generation, stopAbort.signal, 'upgrade', true).catch(() => null);
+  }
+
+  /** 直连重掷：同传输再拨一条新五元组，作为另一条路径登记。answer 仅 DC 应答侧。 */
   dialDcReroll(
     nodeId: string,
     opts?: { answer?: boolean; transport?: 'dc' | 'ws-secure' }
@@ -137,40 +178,34 @@ export class PeerDialer {
     if (
       !dcRerollPermitted({
         stopped: this.state.stopped,
-        liveTransport: this.state.live.get(nodeId)?.transport,
+        hasOpenDc: this.deps.hasOpenDc(nodeId),
         dcCapable: this.dcCapable(nodeId),
         answer,
         selfLower: this.state.identity.nodeId.toLowerCase(),
         peerLower: nodeId.toLowerCase(),
         breakerAllows: this.deps.dcBreaker.shouldTry(nodeId).allow,
-        degraded: this.deps.isDegraded?.(nodeId) === true,
       })
     ) {
       return Promise.resolve(null);
     }
     if (this.dcInflight.has(nodeId)) return this.dcInflight.get(nodeId) ?? Promise.resolve(null);
     this.dcRerollPeers.add(nodeId);
-    const live = this.state.live.get(nodeId);
-    if (live) this.dcExpectedLive.set(nodeId, live.session);
     const { generation, stopAbort } = this.state;
     return this.dialDc(nodeId, generation, stopAbort.signal, 'upgrade', answer).finally(() => {
       this.dcRerollPeers.delete(nodeId);
-      this.dcExpectedLive.delete(nodeId);
     });
   }
 
-  /** `from='dc'`：live DC 时只拨 ws-secure 复测，绕过 dial() 的 rank 地板。 */
-  dialWsReroll(nodeId: string, from: PeerTransportKind = 'ws-secure'): Promise<LinkSession | null> {
-    const live = this.state.live.get(nodeId);
+  /** ws-secure 重掷：只由 dial-initiator 发起，已有 ws-secure 路径时再拨一条。 */
+  dialWsReroll(nodeId: string): Promise<LinkSession | null> {
     const blocked =
       this.state.stopped ||
-      live?.transport !== from ||
+      !this.deps.hasOpenTransport(nodeId, 'ws-secure') ||
       winningDialInitiator(this.state.identity.nodeId, nodeId) !== this.state.identity.nodeId;
-    if (blocked || !live) return Promise.resolve(null);
+    if (blocked) return Promise.resolve(null);
     const attempt = emptyDirectAttempt(this.state.scheduler.now());
     return this.dialWsSecure(nodeId, this.state.generation, this.state.stopAbort.signal, attempt, {
-      mode: 'reroll',
-      expectedLive: live.session,
+      mode: 'background',
     }).catch(() => null);
   }
 
@@ -204,39 +239,6 @@ export class PeerDialer {
   private rememberKeys(session: LinkSession, sendKey?: Uint8Array, recvKey?: Uint8Array): void {
     if (!sendKey || !recvKey) return;
     this.state.sessionKeys.set(session, { sendKey, recvKey });
-  }
-
-  private rerollStillCurrent(nodeId: string): boolean {
-    return rerollSessionCurrent({
-      reroll: this.dcRerollPeers.has(nodeId),
-      degraded: this.deps.isDegraded?.(nodeId) === true,
-      expected: this.dcExpectedLive.get(nodeId),
-      live: this.state.live.get(nodeId)?.session,
-    });
-  }
-
-  private finishDcDial(input: {
-    gen: number;
-    unsub: (() => void) | null;
-    result: { peerNodeId: string; epoch?: number };
-    attemptId: string;
-    session: LinkSession;
-    initiatedBy: string;
-    remoteAddress: string | null;
-  }): LinkSession | null {
-    const id = input.result.peerNodeId;
-    return installFinishedDc({
-      ...input,
-      reroll: this.dcRerollPeers.has(id),
-      offer: this.deps.offerCandidate,
-      liveSession: () => this.state.live.get(id)?.session ?? null,
-      track: this.deps.track,
-      release: (sub) => this.releaseRtcAttempt(id, sub),
-      attach: (sub) => {
-        const live = this.state.live.get(id);
-        if (live) live.unsubRtc = sub;
-      },
-    });
   }
 
   private releaseRtcAttempt(_peerNodeId: string, unsub: (() => void) | null): void {
@@ -309,7 +311,6 @@ export class PeerDialer {
       });
       this.deps.dispatchRtcWake(nodeId, { gated: true });
       const result = await abortable(connectP, signal);
-      if (!this.rerollStillCurrent(nodeId)) throw new Error('reroll-stale');
       if (peerStale(this.state, gen)) {
         this.releaseRtcAttempt(nodeId, unsub);
         unsub = null;
@@ -325,7 +326,8 @@ export class PeerDialer {
       const pair = result.pc.getSelectedCandidatePair?.();
       const remoteAddress =
         pair?.remote?.address ?? addressFromIceCandidate(pair?.remote?.candidate) ?? null;
-      return this.finishDcDial({
+      return registerFinishedDc({
+        registerPath: this.deps.registerPath,
         gen,
         unsub,
         result,
@@ -357,12 +359,11 @@ export class PeerDialer {
     }
   }
 
-  async dialRelayUntracked(nodeId: string): Promise<LinkSession> {
-    return dialRelayUntrackedSession(this.state, (s, a, b) => this.rememberKeys(s, a, b), nodeId);
-  }
-
-  async dialRelayOnly(nodeId: string, opts?: { background?: boolean }): Promise<LinkSession> {
-    return dialRelayOnlySession(
+  async dialRelayOnly(
+    nodeId: string,
+    opts?: { background?: boolean; allowSecond?: boolean }
+  ): Promise<LinkSession> {
+    return dialRelayPathSession(
       this.state,
       this.deps,
       (s, a, b) => this.rememberKeys(s, a, b),
@@ -371,141 +372,25 @@ export class PeerDialer {
     );
   }
 
-  async dial(
-    nodeId: string,
-    opts?: { foreground?: boolean; peerInitiated?: boolean; skipDc?: boolean }
-  ): Promise<LinkSession> {
-    const peerInitiated = opts?.peerInitiated === true;
-    const allowDirect = peerInitiated
-      ? this.deps.allowsInboundDirect?.() !== false
-      : this.deps.allowsOutboundDirect?.(nodeId) !== false;
-    if (!allowDirect) return this.dialRelayOnly(nodeId);
-    const existingLive = this.state.live.get(nodeId);
-    const floor = existingLive ? PEER_TRANSPORT_RANK[existingLive.transport] : 0;
+  /** 前台取链（没有 live）：DC 与 ws-secure 竞速，已知中继在线时中继并行。 */
+  async dial(nodeId: string, opts?: { skipDc?: boolean }): Promise<LinkSession> {
+    if (this.deps.allowsOutboundDirect?.(nodeId) === false) return this.dialRelayOnly(nodeId);
     await Promise.resolve();
-    const gen = this.state.generation;
-    const signal = this.state.stopAbort.signal;
-    const skipDcFirst = !peerInitiated && !existingLive && this.state.lostDirect.has(nodeId);
-    let dcError: unknown = null;
-    let dcCoolingUntil: number | null | undefined;
-    const attempt = emptyDirectAttempt(this.state.scheduler.now());
-    const above = (kind: PeerTransportKind) => PEER_TRANSPORT_RANK[kind] > floor;
-    const tryDc = async (dcSignal: AbortSignal): Promise<LinkSession | null> => {
-      const gate = gateDcDial({
-        peer: nodeId,
-        capable: opts?.skipDc === true ? false : this.dcCapable(nodeId),
-        aboveDc: above('dc'),
-        peerInitiated,
-        decision: this.deps.dcBreaker.shouldTry(nodeId),
-      });
-      if (!gate.allow) {
-        dcCoolingUntil = gate.coolingUntil;
-        return null;
-      }
-      try {
-        return await this.dialDc(
-          nodeId,
-          gen,
-          dcSignal,
-          opts?.foreground ? 'foreground' : 'upgrade',
-          peerInitiated
-        );
-      } catch (err) {
-        dcError = err;
-        throwIfPeerStopped(this.state, nodeId, gen, err);
-        return null;
-      }
-    };
-    const tryWs = async (wsSignal: AbortSignal) =>
-      above('ws-secure') ? await this.dialWsSecure(nodeId, gen, wsSignal, attempt) : null;
-    const directP = this.dialDirect(nodeId, gen, signal, {
-      tryDc,
-      tryWs,
-      wsFirst:
-        skipDcFirst ||
-        dcRecentlyFailed(
-          this.state.lastDirectAttempt.get(nodeId),
-          this.state.scheduler.now(),
-          this.deps.dcBreaker.snapshot(nodeId).failures
-        ),
-      skipDcFirst,
-      foreground: opts?.foreground === true,
-    });
-    const rtcOn = this.rtc?.available === true;
-    return settleDialWithRelay({
-      nodeId,
-      raceRelay:
-        opts?.foreground === true &&
-        !existingLive &&
-        peerKnownRelayOnline({
-          nodeId,
-          relaysFor: (id) => this.state.relayPresence?.relaysFor(id) ?? [],
-          onlineUnion: () => this.state.relayPresence?.onlineUnion() ?? new Set(),
-        }),
-      direct: directP,
-      startRelay: (sig) =>
-        openPeerRelaySession({
-          host: this.state,
-          nodeId,
-          gen,
-          rememberKeys: (session, sendKey, recvKey) => this.rememberKeys(session, sendKey, recvKey),
-          track: (session, id, g) =>
-            this.deps.track(session, id, 'relay', this.state.identity.nodeId, g),
-          signal: sig,
-        }),
-      onDirectSettled: (direct) =>
-        finishDirectAttemptRecord(
-          this.state,
-          nodeId,
-          attempt,
-          direct.session,
-          dcError,
-          dcCoolingUntil,
-          rtcOn
-        ),
-    });
+    return dialForeground(this.foregroundHost(), nodeId, opts?.skipDc === true);
   }
 
-  /** 直连阶段：前台走 DC/ws-secure 竞速；后台升级两条腿并行，ws-secure 不等 DC 超时。 */
-  private async dialDirect(
-    nodeId: string,
-    gen: number,
-    signal: AbortSignal,
-    legs: {
-      tryDc: DialRaceLeg<LinkSession>;
-      tryWs: DialRaceLeg<LinkSession>;
-      wsFirst: boolean;
-      skipDcFirst: boolean;
-      foreground: boolean;
-    }
-  ): Promise<{ session: LinkSession | null; pending: Promise<LinkSession | null> | null }> {
-    const liveOf = async () => this.state.live.get(nodeId)?.session ?? null;
-    if (legs.foreground) {
-      const raced = await raceForegroundDial<LinkSession>({
-        dc: legs.tryDc,
-        ws: legs.tryWs,
-        wsFirst: legs.wsFirst,
-        signal,
-        scheduler: this.state.scheduler,
-        nodeId,
-        live: () => this.state.live.get(nodeId)?.session ?? null,
-        close: (session, reason) => quiet(() => session.close(reason)),
-        log: (event, fields) => rtcLog(event, { peer: nodeId, ...fields }),
-        dcSdpApplied: () => this.dcRemoteSdp.has(nodeId),
-        connectTimeoutMs: this.connectTimeoutMs,
-      });
-      if (raced.session) return { session: raced.session, pending: null };
-      throwIfPeerStopped(this.state, nodeId, gen);
-      return { session: await liveOf(), pending: raced.pending };
-    }
-    return runBackgroundDirect({
-      dc: legs.tryDc,
-      ws: legs.tryWs,
-      skipDcFirst: legs.skipDcFirst,
-      signal,
-      liveOf,
-      throwIfStopped: () => throwIfPeerStopped(this.state, nodeId, gen),
-    });
+  private foregroundHost(): ForegroundDialHost {
+    return {
+      state: this.state,
+      deps: this.deps,
+      rtcAvailable: this.rtc?.available === true,
+      connectTimeoutMs: this.connectTimeoutMs,
+      dcCapable: (nodeId) => this.dcCapable(nodeId),
+      dcSdpApplied: (nodeId) => this.dcRemoteSdp.has(nodeId),
+      dialDc: (nodeId, gen, signal) => this.dialDc(nodeId, gen, signal, 'foreground', false),
+      dialWs: (nodeId, gen, signal, attempt) => this.dialWsSecure(nodeId, gen, signal, attempt),
+      rememberKeys: (session, sendKey, recvKey) => this.rememberKeys(session, sendKey, recvKey),
+    };
   }
 
   private wsHost(): WsSecureDialHost {
@@ -518,7 +403,7 @@ export class PeerDialer {
       interfacesFn: this.interfacesFn,
       listenPort: this.deps.listenPort,
       rememberKeys: (session, sendKey, recvKey) => this.rememberKeys(session, sendKey, recvKey),
-      track: this.deps.track,
+      registerPath: this.deps.registerPath,
     };
   }
 
@@ -529,11 +414,9 @@ export class PeerDialer {
     attempt: DirectAttemptRecord,
     opts?: WsSecureDialOpts
   ): Promise<LinkSession | null> {
-    return sharePeerDialInflight(
-      this.wsInflight,
-      nodeId,
-      opts?.mode === 'reroll' ? 'background' : 'foreground',
-      () => connectWsSecure(this.wsHost(), nodeId, gen, signal, attempt, opts)
+    const mode: PeerDialInflightMode = opts?.mode ?? 'foreground';
+    return sharePeerDialInflight(this.wsInflight, nodeId, mode, () =>
+      connectWsSecure(this.wsHost(), nodeId, gen, signal, attempt, opts)
     );
   }
 
@@ -548,7 +431,7 @@ export class PeerDialer {
   private acceptDeps(): AcceptDeps {
     return {
       state: this.state,
-      track: this.deps.track,
+      registerPath: this.deps.registerPath,
       rememberKeys: (session, sendKey, recvKey) => this.rememberKeys(session, sendKey, recvKey),
     };
   }

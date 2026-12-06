@@ -373,6 +373,53 @@ describe('node-list-projection', () => {
     expect(selfDto?.lastSeenAt).toBeNull();
   });
 
+  test('paths 来自 linkDetailOf：有则原样下发，没有则缺省', () => {
+    const selfId = 'aa'.repeat(16);
+    const peerId = 'cc'.repeat(16);
+    const cert = {
+      certificateBytes: encodeCertificate({
+        domain: DOMAIN_CERTIFICATE,
+        uid: 'user-1',
+        node_id: hexToBytes(peerId),
+        ed_pk: new Uint8Array(32).fill(4),
+        x25519_pk: new Uint8Array(32).fill(5),
+        enroll_pk: new Uint8Array(32).fill(6),
+        issued_at: 1n,
+      }),
+    };
+    const paths = [
+      { transport: 'ws-secure' as const, rttMs: 94, live: true },
+      { transport: 'relay' as const, rttMs: 101, live: false },
+      { transport: 'dc' as const, rttMs: null, live: false },
+    ];
+    const project = (withPaths: boolean) =>
+      projectMeshListNode(
+        peerId,
+        selfId,
+        new Uint8Array(32).fill(1),
+        new Map(),
+        new Map([[peerId, 'wan']]),
+        new Set(),
+        new Map([[peerId, cert]]),
+        new Map([[peerId, { inventoryJson: '{}', directCapable: true, endpointsJson: '[]' }]]),
+        new Map([[peerId, 'studio']]),
+        new Map(),
+        null,
+        undefined,
+        () => 'ws-secure',
+        () => 94,
+        () => ({
+          peerAddress: '10.255.88.1',
+          linkSinceAt: 1,
+          endpoints: [],
+          directFailure: null,
+          ...(withPaths ? { paths } : {}),
+        })
+      );
+    expect(project(true)?.paths).toEqual(paths);
+    expect(project(false)?.paths).toBeUndefined();
+  });
+
   test('lastSeenAt 来自 peer_cache；self 恒为 null', () => {
     const selfId = 'aa'.repeat(16);
     const peerId = 'cc'.repeat(16);

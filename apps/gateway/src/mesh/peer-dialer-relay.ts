@@ -117,9 +117,15 @@ export async function openRelayStreamForPeer(input: {
   exclude?: readonly string[];
 }): Promise<{ stream: LinkStream; viaRelay?: string }> {
   const { nodeId, presence, opener, openFallback } = input;
-  if (!presence || !opener) return { stream: await openFallback(nodeId) };
+  // 带 exclude 是「换一个中继」：回退到主上行很可能又落在被排除的那个中继上。
+  const strict = (input.exclude?.length ?? 0) > 0;
+  if (!presence || !opener) {
+    if (strict) throw new NodeUnreachableError(nodeId, 'no-other-relay');
+    return { stream: await openFallback(nodeId) };
+  }
   const opened = await openChosenRelay(input, presence, opener);
   if (opened) return opened;
+  if (strict) throw new NodeUnreachableError(nodeId, 'no-other-relay');
   return { stream: await openFallback(nodeId) };
 }
 
@@ -175,7 +181,12 @@ function alreadyTried(tried: readonly string[], url: string): boolean {
 }
 
 async function handshakeWithPrimaryRetry(
-  opened: { stream: LinkStream; viaRelay?: string; timeoutMs?: number },
+  opened: {
+    stream: LinkStream;
+    viaRelay?: string;
+    timeoutMs?: number;
+    exclude?: readonly string[];
+  },
   nodeId: string,
   identity: MeshIdentity,
   userStore: UserStore,
@@ -204,7 +215,7 @@ async function handshakeWithPrimaryRetry(
       openFallback: async () => {
         throw err;
       },
-      exclude: opened.viaRelay ? [opened.viaRelay] : [],
+      exclude: [...(opened.exclude ?? []), ...(opened.viaRelay ? [opened.viaRelay] : [])],
     });
     return { result: await handshake(next.stream), viaRelay: next.viaRelay };
   }
@@ -264,7 +275,6 @@ export type PeerRelayDialHost = {
   relayPresence?: RelayPresenceIndex;
   relayOpener?: RelayStreamOpener;
   uplink: { openRelay(nodeId: string): Promise<LinkStream> };
-  live: { get(nodeId: string): { transport: string; viaRelay?: string } | undefined };
   relayBreaker?: RelayDialBreaker;
 };
 
@@ -273,9 +283,11 @@ export function openPeerRelaySession(input: {
   nodeId: string;
   gen: number;
   rememberKeys: (session: LinkSession, sendKey?: Uint8Array, recvKey?: Uint8Array) => void;
-  track: (session: LinkSession, peerNodeId: string, gen: number) => LinkSession | null;
+  register: RelayRegister;
   signal?: AbortSignal;
   background?: boolean;
+  /** 不走这些中继 URL（已有中继路径时换中继再拨一条）。 */
+  excludeRelays?: readonly string[];
 }): Promise<LinkSession> {
   const { host } = input;
   return completeRelayDial({
@@ -287,13 +299,21 @@ export function openPeerRelaySession(input: {
     opener: host.relayOpener,
     openFallback: (id) => host.uplink.openRelay(id),
     rememberKeys: input.rememberKeys,
-    track: input.track,
-    liveOf: (peerNodeId) => host.live.get(peerNodeId),
+    register: input.register,
     signal: input.signal,
     breaker: host.relayBreaker,
     bypassBreaker: input.background === true,
+    ...(input.excludeRelays ? { excludeRelays: input.excludeRelays } : {}),
   });
 }
+
+/** 握手完成的中继 session 登记成路径；viaRelay 随路径保存。拒绝时返回 null。 */
+export type RelayRegister = (
+  session: LinkSession,
+  peerNodeId: string,
+  gen: number,
+  viaRelay?: string
+) => LinkSession | null;
 
 export type CompleteRelayDialInput = {
   nodeId: string;
@@ -304,13 +324,13 @@ export type CompleteRelayDialInput = {
   opener?: RelayStreamOpener;
   openFallback: (nodeId: string) => Promise<LinkStream>;
   rememberKeys: (session: LinkSession, sendKey?: Uint8Array, recvKey?: Uint8Array) => void;
-  track: (session: LinkSession, peerNodeId: string, gen: number) => LinkSession | null;
-  liveOf: (peerNodeId: string) => { transport: string; viaRelay?: string } | undefined;
+  register: RelayRegister;
   signal?: AbortSignal;
   breaker?: RelayDialBreaker;
   handshakeTimeoutMs?: number;
-  /** 降级 / 借路等后台拨号不进前台熔断，也不跟前台抢单飞。 */
+  /** 后台补路径不进前台熔断，也不跟前台抢单飞。 */
   bypassBreaker?: boolean;
+  excludeRelays?: readonly string[];
 };
 
 export async function completeRelayDial(input: CompleteRelayDialInput): Promise<LinkSession> {
@@ -352,6 +372,7 @@ async function executeRelayDial(
       opener: input.opener,
       openFallback: input.openFallback,
       breaker,
+      exclude: input.excludeRelays,
     }),
     input.signal,
     input.nodeId,
@@ -368,7 +389,7 @@ async function handshakeOpened(
   try {
     return await awaitUnlessAborted(
       handshakeWithPrimaryRetry(
-        { ...opened, timeoutMs: input.handshakeTimeoutMs },
+        { ...opened, timeoutMs: input.handshakeTimeoutMs, exclude: input.excludeRelays },
         input.nodeId,
         input.identity,
         input.userStore,
@@ -399,11 +420,7 @@ function finishRelayHandshake(
     throw new NodeUnreachableError(input.nodeId, 'relay peer id mismatch');
   }
   input.rememberKeys(result.session, result.sendKey, result.recvKey);
-  const kept = input.track(result.session, result.peerNodeId, input.gen);
-  if (!kept) throw new NodeUnreachableError(input.nodeId, 'simultaneous-dial');
-  if (viaRelay && kept === result.session) {
-    const live = input.liveOf(result.peerNodeId);
-    if (live?.transport === 'relay') live.viaRelay = viaRelay;
-  }
+  const kept = input.register(result.session, result.peerNodeId, input.gen, viaRelay);
+  if (!kept) throw new NodeUnreachableError(input.nodeId, 'stale');
   return kept;
 }

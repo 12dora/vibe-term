@@ -2,11 +2,20 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { createInMemoryLinkPair } from '@vibeterm/shared/link';
 import { createMigratedAuthDb } from '../auth/test-db';
 import { UserStore } from '../auth/user-store';
+import { PATH_DIAL_BACKOFF_CAP_MS, PATH_DIAL_BACKOFF_MS } from './path-policy';
 import { ENDPOINT_BACKOFF_MIN_MS, PeerEndpointBackoff } from './peer-endpoint-backoff';
-import { PEER_UPGRADE_BACKOFF_CAP_MS, PEER_UPGRADE_COOLDOWN_MS, PeerManager } from './peer-manager';
+import { PeerManager } from './peer-manager';
+import type { PeerManagerState } from './peer-manager-state';
 import { dummyUplink, echoQuiesceCaps } from './peer-test-fixtures';
 import { DirectDialLimiter } from './peer-ws-race';
 import { ImmediateScheduler, seedNodeIdentity, seedUser, waitUntil } from './test-support';
+
+/** ensurePaths 只为近 PEER_IDLE_MS 内有用户流的对端补路径。 */
+function markActive(manager: PeerManager, peerId: string, scheduler: { now(): number }): void {
+  const state = (manager as unknown as { state: PeerManagerState }).state;
+  const now = scheduler.now();
+  state.peerActivity.set(peerId, { linkedAt: now, streamAt: now });
+}
 
 describe('PeerManager endpoint backoff', () => {
   const fixtures: Array<{ close: () => void; stop?: () => Promise<void> }> = [];
@@ -58,11 +67,13 @@ describe('PeerManager endpoint backoff', () => {
     echoQuiesceCaps(relayB);
     expect(manager.adoptLink(peer.nodeId, relayA, 'relay', self.nodeId)).toBe(relayA);
     await waitUntil(() => manager.quiesceCapableOf(peer.nodeId));
+    markActive(manager, peer.nodeId, scheduler);
     manager.notifyPeerEndpointsChanged(peer.nodeId);
     await waitUntil(() => wsCalls === 1, 2_000);
     expect(manager.linkDetailOf(peer.nodeId).directFailure?.ws).toMatch(/refused|10\.0\.0\.9/);
 
-    scheduler.nowMs += PEER_UPGRADE_COOLDOWN_MS;
+    scheduler.nowMs += PATH_DIAL_BACKOFF_MS;
+    markActive(manager, peer.nodeId, scheduler);
     manager.notifyPeerEndpointsChanged(peer.nodeId);
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(wsCalls).toBe(1);
@@ -118,6 +129,7 @@ describe('PeerManager endpoint backoff', () => {
     echoQuiesceCaps(relayB);
     expect(manager.adoptLink(peer.nodeId, relayA, 'relay', self.nodeId)).toBe(relayA);
     await waitUntil(() => manager.quiesceCapableOf(peer.nodeId));
+    markActive(manager, peer.nodeId, scheduler);
     manager.notifyPeerEndpointsChanged(peer.nodeId);
     await waitUntil(() => wsCalls === 1, 2_000);
     expect(wsCalls).toBe(1);
@@ -125,7 +137,8 @@ describe('PeerManager endpoint backoff', () => {
       scheduler.now() + ENDPOINT_BACKOFF_MIN_MS
     );
 
-    scheduler.nowMs += PEER_UPGRADE_COOLDOWN_MS;
+    scheduler.nowMs += PATH_DIAL_BACKOFF_MS;
+    markActive(manager, peer.nodeId, scheduler);
     manager.notifyPeerEndpointsChanged(peer.nodeId);
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(wsCalls).toBe(1);
@@ -219,10 +232,12 @@ describe('PeerManager endpoint backoff', () => {
     echoQuiesceCaps(relayB);
     expect(manager.adoptLink(peer.nodeId, relayA, 'relay', self.nodeId)).toBe(relayA);
     await waitUntil(() => manager.quiesceCapableOf(peer.nodeId));
+    markActive(manager, peer.nodeId, scheduler);
     manager.notifyPeerEndpointsChanged(peer.nodeId);
     await waitUntil(() => wsCalls === 1, 2_000);
 
-    scheduler.nowMs += PEER_UPGRADE_COOLDOWN_MS;
+    scheduler.nowMs += PATH_DIAL_BACKOFF_MS;
+    markActive(manager, peer.nodeId, scheduler);
     manager.notifyPeerEndpointsChanged(peer.nodeId);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(wsCalls).toBe(1);
@@ -236,17 +251,20 @@ describe('PeerManager endpoint backoff', () => {
       lastSeenAt: Date.now(),
       listVersion: 2,
     });
-    scheduler.nowMs += PEER_UPGRADE_BACKOFF_CAP_MS;
+    scheduler.nowMs += PATH_DIAL_BACKOFF_CAP_MS;
+    markActive(manager, peer.nodeId, scheduler);
     manager.notifyPeerEndpointsChanged(peer.nodeId);
     await waitUntil(() => wsCalls === 2, 2_000);
 
-    scheduler.nowMs += PEER_UPGRADE_COOLDOWN_MS;
+    scheduler.nowMs += PATH_DIAL_BACKOFF_MS;
+    markActive(manager, peer.nodeId, scheduler);
     manager.notifyPeerEndpointsChanged(peer.nodeId);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(wsCalls).toBe(2);
 
     ifaces = { en0: [{ address: '10.0.0.99', family: 'IPv4', internal: false }] };
-    scheduler.nowMs += PEER_UPGRADE_BACKOFF_CAP_MS;
+    scheduler.nowMs += PATH_DIAL_BACKOFF_CAP_MS;
+    markActive(manager, peer.nodeId, scheduler);
     scheduler.tickIntervals();
     await waitUntil(() => wsCalls === 3, 2_000);
   });
@@ -369,9 +387,11 @@ describe('PeerManager endpoint backoff', () => {
     echoQuiesceCaps(relayB);
     expect(manager.adoptLink(peer.nodeId, relayA, 'relay', self.nodeId)).toBe(relayA);
     await waitUntil(() => manager.quiesceCapableOf(peer.nodeId));
+    markActive(manager, peer.nodeId, scheduler);
     manager.notifyPeerEndpointsChanged(peer.nodeId);
     await waitUntil(() => wsCalls === 1, 2_000);
-    scheduler.nowMs += PEER_UPGRADE_COOLDOWN_MS;
+    scheduler.nowMs += PATH_DIAL_BACKOFF_MS;
+    markActive(manager, peer.nodeId, scheduler);
     manager.notifyPeerEndpointsChanged(peer.nodeId);
     await waitUntil(() => wsCalls === 2, 2_000);
   });

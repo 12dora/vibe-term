@@ -7,6 +7,9 @@ import {
   peerDialRetireOf,
   retirePeerDialState,
 } from './node-pause';
+import type { PathMaintainer } from './path-maintainer';
+import type { PathSelector } from './path-selector';
+import { PathSwitchEvents, type PathSwitchListener } from './path-switch-events';
 import { PeerCollaboratorHost } from './peer-collaborator-host';
 import { type PeerCtlHost, handlePeerCtl, receiveRtcSignal } from './peer-ctl';
 import type { DcRerollCoordinator } from './peer-dc-reroll';
@@ -35,14 +38,16 @@ import {
   requirePeerAdmitted,
   viaRelayOfLive,
 } from './peer-path-view';
+import { hasOpenDcPath, openPathsOf, peerIdsWithPaths } from './peer-paths';
 import type { LivePeer } from './peer-reconnect-wake';
-import type { PeerUpgradeOpts, RtcSignalInboxEntry, RtcWakeGate } from './peer-rtc-wake';
+import type { RtcSignalInboxEntry, RtcWakeGate } from './peer-rtc-wake';
 import type { PeerServer } from './peer-server';
 import type { PeerStatusSync } from './peer-status-sync';
-import { createPeerCollaborators, wrapPeerScheduler } from './peer-wire';
+import { createPeerCollaborators, forgetPeerPaths, wrapPeerScheduler } from './peer-wire';
 import type { RelayPresenceIndex, RelayStreamOpener } from './relay-presence-types';
-import type { RouteDegradeCoordinator } from './route-degrade';
+import type { RtcSignalListener } from './rtc/ice';
 import type { DispatchHttp, MeshIdentity, PeerReach, PeerTransportKind } from './types';
+import { onRelayClientRetiring, relaySessionOwner } from './uplink-relay-drain';
 
 export {
   KEY_LOG_STATUS_DEBOUNCE_MS,
@@ -55,19 +60,14 @@ export {
   PEER_RETIRE_MAX_MS,
   PEER_RETIRE_MIN_MS,
   PEER_RETIRE_QUIET_MS,
-  PEER_TRANSPORT_RANK,
   PEER_WS_DIAL_STAGGER_MS,
   RTC_PEER_INBOX_MAX_MESSAGES,
-  comparePeerTransport,
 } from './peer-manager-state';
 export {
   PEER_DC_UPGRADE_RETRY_DELAYS_MS,
   PEER_DC_UPGRADE_RETRY_TAIL_MS,
   PEER_MAX_ENDPOINT_LENGTH,
   PEER_MAX_ENDPOINTS,
-  PEER_UPGRADE_BACKOFF_CAP_MS,
-  PEER_UPGRADE_COOLDOWN_MS,
-  PEER_UPGRADE_MAX_INFLIGHT,
   PEER_UPGRADE_SCAN_MS,
 } from './peer-dc-upgrade';
 export {
@@ -89,7 +89,7 @@ export class PeerManager extends PeerCollaboratorHost {
   private readonly waiters: PeerLinkWaiters;
   private readonly statusSync: PeerStatusSync;
   private readonly uplinkHostOf: () => string | null;
-  private readonly rtcListeners = new Map<string, Set<(msg: RtcSignalMessage) => void>>();
+  private readonly rtcListeners = new Map<string, Set<RtcSignalListener>>();
   private readonly rtcInbox: Map<string, RtcSignalInboxEntry[]>;
   private readonly onBrowserSignal: ((msg: RtcSignalMessage, fromNodeId?: string) => void) | null;
   private readonly server: PeerServer | null;
@@ -97,7 +97,10 @@ export class PeerManager extends PeerCollaboratorHost {
   protected readonly dcUpgrade: DcUpgradeCoordinator;
   protected readonly rtcWake: RtcWakeGate;
   private readonly reroll: DcRerollCoordinator;
-  private readonly routes: RouteDegradeCoordinator;
+  private readonly pathSwitches = new PathSwitchEvents();
+  private readonly unsubRelayRetire: () => void;
+  private readonly selector: PathSelector;
+  private readonly maintainer: PathMaintainer;
 
   constructor(opts: PeerManagerOptions) {
     super();
@@ -125,7 +128,8 @@ export class PeerManager extends PeerCollaboratorHost {
       dispatchHttp: () => this.dispatchHttp,
       hooks: this.wireHooks(),
     });
-    this.routes = parts.routes;
+    this.selector = parts.selector;
+    this.maintainer = parts.maintainer;
     this.dcUpgrade = parts.dcUpgrade;
     this.rtcWake = parts.rtcWake;
     this.statusSync = parts.statusSync;
@@ -136,31 +140,57 @@ export class PeerManager extends PeerCollaboratorHost {
     this.dialer = parts.dialer;
     this.server = parts.server;
     bindPausedPeerDrop((nodeId) => this.dropPausedPeer(nodeId));
+    this.unsubRelayRetire = onRelayClientRetiring((client) => this.retireRelayPathsOn(client));
+  }
+
+  /**
+   * 旧上行开始排空：骑在它上的中继路径退役（不再承接新流，live 改选到别的路径），
+   * 在途流照常排空；仍活跃却没了 live 的对端立即经新上行补一条中继。
+   */
+  private retireRelayPathsOn(client: object): void {
+    for (const peerId of peerIdsWithPaths(this.state)) {
+      const rows = openPathsOf(this.state, peerId).filter(
+        (row) => row.transport === 'relay' && relaySessionOwner(row.session) === client
+      );
+      if (rows.length === 0) continue;
+      for (const row of rows) this.drain.retirePeer(row, 'replaced');
+      if (this.state.stopped || !this.isTrusted(peerId) || isNodePaused(peerId)) continue;
+      if (!this.state.live.get(peerId) && this.maintainer.isActive(peerId)) {
+        void this.dialer.dialRelayOnly(peerId).catch(() => undefined);
+      }
+    }
   }
 
   private wireHooks() {
     return {
-      maybeUpgrade: (nodeId: string, upgradeOpts: PeerUpgradeOpts) =>
-        this.maybeUpgrade(nodeId, upgradeOpts),
       requireTrusted: (nodeId: string) => this.requireTrusted(nodeId),
       isTrusted: (nodeId: string) => this.isTrusted(nodeId),
       getLink: (nodeId: string) => this.getLink(nodeId),
       handlePeerCtl: (live: LivePeer, bytes: Uint8Array) => this.handlePeerCtl(live, bytes),
       notifyPeerEndpointsChanged: (nodeId?: string) => this.notifyPeerEndpointsChanged(nodeId),
-      wantsUpgrade: (live: LivePeer) => this.wantsUpgrade(live),
       nextDcAttemptId: () => this.nextDcAttemptId(),
-      armDcHealthTimer: (nodeId: string, attemptId: string) =>
-        this.armDcHealthTimer(nodeId, attemptId),
-      cancelDcHealthTimer: (nodeId: string) => this.cancelDcHealthTimer(nodeId),
       armDcUpgradeRetry: (nodeId: string) => this.armDcUpgradeRetry(nodeId),
       cancelDcUpgradeRetry: (nodeId: string) => this.cancelDcUpgradeRetry(nodeId),
-      ensureGate: (nodeId: string) => this.ensureGate(nodeId),
       ensureIncomingWakeGate: (nodeId: string) => this.ensureIncomingWakeGate(nodeId),
       dispatchRtcWake: (peerNodeId: string, opts?: { gated?: boolean }) =>
         this.dispatchRtcWake(peerNodeId, opts),
       releaseRtcWakeAttempt: (peerNodeId: string) => this.releaseRtcWakeAttempt(peerNodeId),
       signalingFor: (peerNodeId: string) => this.signalingFor(peerNodeId),
+      onLiveSwitched: (peerId: string, prev: LivePeer, next: LivePeer) =>
+        this.pathSwitches.emit({
+          nodeId: peerId,
+          from: prev.session,
+          to: next.session,
+          fromTransport: prev.transport,
+          toTransport: next.transport,
+          urgent: prev.retiring || prev.rtt.unhealthy(),
+        }),
     };
+  }
+
+  /** 订阅选路切换（A15）：入口转发据此把可续传的 ws 长流迁到新 live。 */
+  onPathSwitch(listener: PathSwitchListener): () => void {
+    return this.pathSwitches.subscribe(listener);
   }
 
   private ctlHost(): PeerCtlHost {
@@ -177,9 +207,9 @@ export class PeerManager extends PeerCollaboratorHost {
       rtcListeners: this.rtcListeners,
       onBrowserSignal: this.onBrowserSignal,
       isTrusted: this.isTrusted,
-      maybeUpgrade: (nodeId, upgradeOpts) => this.maybeUpgrade(nodeId, upgradeOpts),
+      startPeerInitiatedDc: (nodeId) => this.dialer.answerDc(nodeId),
+      hasOpenDc: (nodeId) => hasOpenDcPath(this.state, nodeId),
       handleIncomingRtcWake: (fromNodeId, msg) => this.handleIncomingRtcWake(fromNodeId, msg),
-      promoteCoolingMs: (nodeId) => this.routes.dcPromoteCoolingMs(nodeId),
     };
   }
 
@@ -193,7 +223,8 @@ export class PeerManager extends PeerCollaboratorHost {
       drain: this.drain,
       registry: this.registry,
       rtcWake: this.rtcWake,
-      routes: this.routes,
+      selector: this.selector,
+      maintainer: this.maintainer,
       rtcListeners: this.rtcListeners,
       refreshAdvertisedStatus: () => this.refreshAdvertisedStatus(),
       notifyPeerEndpointsChanged: (nodeId) => this.notifyPeerEndpointsChanged(nodeId),
@@ -221,16 +252,30 @@ export class PeerManager extends PeerCollaboratorHost {
     retirePeerDialState(peerDialRetireOf(this), nodeId, 'paused');
   }
 
+  /** 暂停 / 撤销后清掉这个对端的选路、补路径、评分记忆、待应答信令、重掷记账与 DC 连击。 */
+  forgetPathState(nodeId: string): void {
+    forgetPeerPaths({ selector: this.selector, maintainer: this.maintainer }, this.state, nodeId);
+    this.state.rtcInbox.delete(nodeId);
+    this.state.rerolls.delete(nodeId);
+    this.registry.clearUnstableStreak(nodeId);
+  }
+
   async start(): Promise<void> {
     await startPeerManager(this.lifecycleHost());
   }
 
   async stop(): Promise<void> {
+    this.unsubRelayRetire();
+    this.pathSwitches.clear();
     await stopPeerManager(this.lifecycleHost());
   }
 
   getLive(nodeId: string): LinkSession | null {
     return liveSessionOf(this.state, nodeId, (id) => this.onRevoked(id));
+  }
+  /** 当前 live 的会话（不拨号、无副作用）。 */
+  liveLinkOf(n: string): LinkSession | null {
+    return this.state.live.get(n)?.session ?? null;
   }
   transportOf(n: string): PeerTransportKind | null {
     return this.state.live.get(n)?.transport ?? null;
@@ -270,10 +315,6 @@ export class PeerManager extends PeerCollaboratorHost {
   forceDcProbe(nodeId: string): void {
     if (!isNodePaused(nodeId)) this.dialer.forceDcProbe(nodeId);
   }
-  /** 对端最佳路径 RTT 记忆（含 TCP connect 样本）。 */
-  get pathRttMemory() {
-    return this.state.pathRtt;
-  }
   rerollDc(nodeId: string): boolean {
     return this.reroll.forceReroll(nodeId);
   }
@@ -299,35 +340,26 @@ export class PeerManager extends PeerCollaboratorHost {
     initiatedBy?: string,
     remoteAddress?: string | null
   ): LinkSession | null {
-    return this.registry.track(
+    return this.registry.registerPath({
       session,
       peerNodeId,
       transport,
-      initiatedBy ?? peerNodeId,
-      this.state.generation,
-      false,
-      remoteAddress ?? null
-    );
+      initiatedBy: initiatedBy ?? peerNodeId,
+      gen: this.state.generation,
+      meta: { remoteAddress: remoteAddress ?? null },
+    });
   }
 
   receiveRtcSignal(fromNodeId: string, msg: RtcSignalMessage): void {
     receiveRtcSignal(this.ctlHost(), fromNodeId, msg);
   }
-  protected maybeUpgrade(nodeId: string, opts: PeerUpgradeOpts): void {
-    if (isNodePaused(nodeId) && !opts.peerInitiated && !opts.userPath) return;
-    if (!this.routes.allowsUpgrade(nodeId, opts.peerInitiated === true)) return;
-    if (!opts.peerInitiated) super.maybeUpgrade(nodeId, opts);
-    else void this.dialer.dial(nodeId, { peerInitiated: true }).catch(() => undefined);
-  }
-
   async getLink(nodeId: string, opts?: { purpose?: PeerLinkPurpose }): Promise<LinkSession> {
     return getPeerLink(
       {
         state: this.state,
-        routes: this.routes,
-        maybeUpgrade: (id, upgradeOpts) => this.maybeUpgrade(id, upgradeOpts),
+        ensureLiveForMode: (live) => this.selector.ensureLiveForMode(live),
         requireTrusted: (id) => this.requireTrusted(id),
-        dialForeground: (id) => this.dialer.dial(id, { foreground: true }),
+        dialForeground: (id) => this.dialer.dial(id),
         awaitEstablishedOrDial: (id, pending) => this.waiters.awaitEstablishedOrDial(id, pending),
       },
       nodeId,
@@ -339,22 +371,14 @@ export class PeerManager extends PeerCollaboratorHost {
     retirePeerDialState(peerDialRetireOf(this), nodeId, 'revoked');
   }
 
+  /** 不带 nodeId：15 s 扫描，为每个活跃对端补路径；带 nodeId：对端端点变了，同步后补路径。 */
   notifyPeerEndpointsChanged(nodeId?: string): void {
-    if (nodeId) {
-      this.dialer.syncPeerEndpointSet(nodeId);
-      this.maybeUpgrade(nodeId, { cooldown: true });
+    if (!nodeId) {
+      this.maintainer.scanAll();
       return;
     }
-    for (const id of [...this.state.live.keys()]) {
-      this.maybeUpgrade(id, { cooldown: true });
-      this.maybeRecheckWs(id);
-    }
-  }
-
-  /** 15 s 扫描：live DC 回头复测 ws-secure，与 maybeUpgrade 同一套暂停 / 选路门。 */
-  private maybeRecheckWs(nodeId: string): void {
-    if (isNodePaused(nodeId) || !this.routes.allowsUpgrade(nodeId, false)) return;
-    this.dcUpgrade.recheckWs(nodeId);
+    this.dialer.syncPeerEndpointSet(nodeId);
+    this.maintainer.ensurePaths(nodeId);
   }
 
   noteRelayPresence(nodeId: string, online: boolean): boolean {

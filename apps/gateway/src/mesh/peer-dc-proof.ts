@@ -1,5 +1,4 @@
 import {
-  DC_MIN_STABLE_MS,
   DC_UNSTABLE_BACKOFF_CAP_MS,
   DC_UNSTABLE_BACKOFF_MS,
   PEER_RETIRE_MAX_MS,
@@ -7,8 +6,8 @@ import {
   PEER_RETIRE_QUIET_MS,
   type PeerManagerState,
 } from './peer-manager-state';
+import { isOpenPath } from './peer-paths';
 import type { LivePeer } from './peer-reconnect-wake';
-import { currentDcProofGeneration, dcLinkProven, subscribeDcLinkProof } from './rtc/dc-link-proof';
 import {
   RTC_DIAL_BREAKER_HEALTHY_MS,
   classifyRtcDialFailure,
@@ -33,123 +32,35 @@ export function resetDcStableHoldForTests(): void {
   stableHoldPeers.clear();
 }
 
-/**
- * 通道已经建立之后的断开。这是路径/存活损失，不是「拨号没连上」。
- * `dc-promote-reject` 是本端主动拆掉还没证明自己的候选。
- */
+/** 通道已经建立之后的断开。这是路径/存活损失，不是「拨号没连上」。 */
 const POST_ESTABLISH_DC_LOSS = new Set([
   'channel-closed',
   'liveness-timeout',
   'missed-pong',
-  'dc-promote-reject',
   'fast-path-desync',
 ]);
 
-type LiveProof = {
-  proven: boolean;
-  generation?: number;
-  unsub?: () => void;
-};
-
-const liveProof = new WeakMap<LivePeer, LiveProof>();
-
-function proofRow(live: LivePeer): LiveProof {
-  let row = liveProof.get(live);
-  if (!row) {
-    row = { proven: false };
-    liveProof.set(live, row);
-  }
-  return row;
-}
+const muxProven = new WeakSet<LivePeer>();
 
 export function isPostEstablishDcLoss(reason: string): boolean {
   return POST_ESTABLISH_DC_LOSS.has(reason);
 }
 
-export function markLiveDcProven(live: LivePeer): void {
-  proofRow(live).proven = true;
-}
-
+/** 按 DataChannelLink 实例判断：liveness pong 或 mux ping/pong 任一到过即已证明。 */
 export function isLiveDcProven(live: LivePeer): boolean {
-  const row = liveProof.get(live);
-  if (row?.proven === true) return true;
-  return dcLinkProven(live.peerNodeId, row?.generation);
+  return muxProven.has(live) || live.dcLink?.proven === true;
 }
 
-export function unbindLiveDcProof(live: LivePeer | undefined): void {
-  if (!live) return;
-  const row = liveProof.get(live);
-  row?.unsub?.();
-  if (row) row.unsub = undefined;
-}
-
-export function bindLiveDcProof(live: LivePeer, onProven: () => void): void {
-  const row = proofRow(live);
-  row.unsub?.();
-  row.generation = currentDcProofGeneration(live.peerNodeId);
-  const fire = () => {
-    if (row.proven) return;
-    row.proven = true;
-    onProven();
-  };
-  if (dcLinkProven(live.peerNodeId, row.generation)) {
-    fire();
-    return;
-  }
-  row.unsub = subscribeDcLinkProof(live.peerNodeId, row.generation, fire);
-}
-
-/** mux 入站 ping 或 pong。不写全局 generation，避免旧链的迟到包证明下一条 DC。 */
-export function noteLiveDcProof(live: LivePeer, onProven: () => void): void {
-  if (live.transport !== 'dc') return;
-  const row = proofRow(live);
-  if (row.proven) return;
-  row.proven = true;
-  onProven();
-}
-
-/**
- * replaced 掉的 relay/ws 在新 DC 稳住之前不关。稳住 = 对端认 dc-stable-hold，
- * 且本端已证明并活过 DC_MIN_STABLE_MS。对端还在 pending-measure 时同样留着。
- * 在途流仍走原来的排空判断，这里只挡 streams===0 的提前收尾。30s 封顶不变。
- */
-export function shouldHoldUnprovenDc(
-  state: PeerManagerState,
-  retiring: LivePeer,
-  elapsed: number
-): boolean {
-  if (elapsed >= PEER_RETIRE_MAX_MS) return false;
-  const next = replacedRelayNextDc(state, retiring);
-  if (!next) return false;
-  if (remoteMeasureActive(state, next.peerNodeId)) return true;
-  if (!peerSupportsDcStableHold(next.peerNodeId)) return false;
-  return !dcStableEnough(state, next);
-}
-
-function replacedRelayNextDc(state: PeerManagerState, retiring: LivePeer): LivePeer | null {
-  if (retiring.retireReason !== 'replaced' || retiring.transport === 'dc') return null;
-  const next = state.live.get(retiring.peerNodeId);
-  if (!next || next.transport !== 'dc') return null;
-  return next;
-}
-
-function remoteMeasureActive(state: PeerManagerState, peerId: string): boolean {
-  // 截止时间是转发层打的 Date.now()，retire 用的 scheduler 对不上。
-  return Date.now() < (state.remoteMeasureUntil.get(peerId) ?? 0);
-}
-
-function dcStableEnough(state: PeerManagerState, live: LivePeer): boolean {
-  if (!isLiveDcProven(live)) return false;
-  return state.scheduler.now() - live.linkSinceAt >= DC_MIN_STABLE_MS;
+/** mux 入站 pong。只记在这条路径上，不影响同对端其它 DC。 */
+export function noteLiveDcProof(live: LivePeer): void {
+  if (live.transport === 'dc') muxProven.add(live);
 }
 
 export function shouldFinishReplacedRetire(
   live: LivePeer,
   elapsed: number,
-  quietFor: number,
-  state: PeerManagerState
+  quietFor: number
 ): boolean {
-  if (shouldHoldUnprovenDc(state, live, elapsed)) return false;
   return (
     (live.gotQuiesceAck && live.gotPeerQuiesce) ||
     elapsed >= PEER_RETIRE_MAX_MS ||
@@ -188,79 +99,72 @@ export class UnstableDcBackoff {
   }
 }
 
+/** 对端主动拆路径前发的 link.route-close 原因；含 2.21.1 旧版本的选路关闭原因。 */
 const ROUTE_CLOSE_REASONS = new Set([
+  'route-relay',
   'dc-promote-reject',
   'dc-promote-backoff',
   'route-measure-reject',
-  'route-relay',
 ]);
 export const ROUTE_CLOSE_DEFAULT_MS = 60_000;
 
-const routeCloseByLive = new WeakMap<LivePeer, { until: number; promote: boolean }>();
+const routeClosedPaths = new WeakSet<LivePeer>();
 
-/** 已建立 DC 上的选路关闭。旧对端不认识这条 ctl，直接丢掉。 */
+/**
+ * 对端拆这条 DC 路径前的通知：立即按对端给的 retryAfter 冷却再拨 DC（不等路径真正关闭：
+ * 随后的 link.quiesce 会让这条路径先进退役，关闭时已不再走 closePath）；随后的断开不计失败。
+ */
 export function noteIncomingRouteClose(
+  breaker: { noteRemoteRefusal(peer: string, until: number | null): void },
   live: LivePeer,
   msg: Record<string, unknown>,
   now: number
 ): void {
+  if (live.transport !== 'dc') return;
   const reason = typeof msg.reason === 'string' ? msg.reason : '';
   if (!ROUTE_CLOSE_REASONS.has(reason)) return;
   const raw = msg.retryAfterMs;
   const retryAfterMs =
     typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : ROUTE_CLOSE_DEFAULT_MS;
-  routeCloseByLive.set(live, {
-    until: now + retryAfterMs,
-    promote: reason === 'dc-promote-reject' || reason === 'dc-promote-backoff',
-  });
+  routeClosedPaths.add(live);
+  breaker.noteRemoteRefusal(live.peerNodeId, now + retryAfterMs);
 }
 
-/** 随后的 channel-closed 不计失败，并按对端给的 retryAfter 冷却再拨 DC。 */
-export function applyRouteCloseCooldown(
-  breaker: {
-    noteRemoteRefusal(
-      peer: string,
-      until: number | null,
-      now?: number,
-      opts?: { promote?: boolean }
-    ): void;
-  },
-  live: LivePeer | undefined,
-  peer: string,
-  reason: string
-): boolean {
-  const mark = live ? routeCloseByLive.get(live) : undefined;
-  if (live && mark) routeCloseByLive.delete(live);
-  if (mark) breaker.noteRemoteRefusal(peer, mark.until, undefined, { promote: mark.promote });
-  return isIntentionalDcLoss(reason) || mark != null;
+/** 对端预告过拆这条路径（或本身是主动拆链原因）：随后的 channel-closed 不计失败。 */
+export function applyRouteCloseCooldown(live: LivePeer | undefined, reason: string): boolean {
+  const marked = live != null && routeClosedPaths.has(live);
+  if (live) routeClosedPaths.delete(live);
+  return isIntentionalDcLoss(reason) || marked;
 }
 
-export function clearUnstableHealthyTimer(
-  handles: Map<string, { clear(): void }>,
-  peer: string
-): void {
-  handles.get(peer)?.clear();
-  handles.delete(peer);
+export type UnstableHealthyTimers = Map<LivePeer, { clear(): void }>;
+
+/** 清掉某对端（或全部，peer 缺省）DC 路径的 healthy 定时器。 */
+export function clearUnstableHealthyTimer(handles: UnstableHealthyTimers, peer?: string): void {
+  for (const [path, handle] of [...handles]) {
+    if (peer != null && path.peerNodeId !== peer) continue;
+    handle.clear();
+    handles.delete(path);
+  }
 }
 
-/** 同一条 DC 活过 healthy 窗口才清连击。掉线或换 attempt 的定时器作废。 */
+/** 每条 DC 路径各自计时：活过 healthy 窗口才清连击。路径关了的定时器作废；重掷出的新 DC 不覆盖旧的。 */
 export function armUnstableHealthyTimer(
   state: PeerManagerState,
   unstable: UnstableDcBackoff,
-  handles: Map<string, { clear(): void }>,
+  handles: UnstableHealthyTimers,
   live: LivePeer
 ): void {
-  clearUnstableHealthyTimer(handles, live.peerNodeId);
+  handles.get(live)?.clear();
   const peer = live.peerNodeId;
   const attempt = live.dcAttemptId;
   const handle = state.scheduler.interval(() => {
     handle.clear();
-    handles.delete(peer);
-    const current = state.live.get(peer);
-    if (current !== live || current.dcAttemptId !== attempt) return;
+    handles.delete(live);
+    if (!isOpenPath(state, live) || live.dcAttemptId !== attempt) return;
     unstable.noteHealthy(peer);
   }, RTC_DIAL_BREAKER_HEALTHY_MS);
-  handles.set(peer, handle);
+  handles.set(live, handle);
 }
 
 export type DcDropBreaker = {

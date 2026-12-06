@@ -82,7 +82,9 @@ export function echoQuiesceCaps(session: LinkSession): void {
     if (msg.t === 'link.hello' && !helloReplied) {
       helloReplied = true;
       session.ctl.send(
-        new TextEncoder().encode(JSON.stringify({ t: 'link.hello', caps: ['quiesce'] }))
+        new TextEncoder().encode(
+          JSON.stringify({ t: 'link.hello', caps: ['quiesce', 'multi-path'] })
+        )
       );
     }
     if (msg.t === 'link.quiesce.probe') {

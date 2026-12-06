@@ -1,13 +1,8 @@
 import type { NodeUnreachableReason } from '@vibeterm/shared';
 import type { LinkSession } from '@vibeterm/shared/link';
 import { ForwardDeadlineError } from './forwarder-attempt-deadline';
-import {
-  classifyUnreachableReason,
-  isPendingMeasureRefusal,
-  isPreDispatchTransportRefusal,
-} from './forwarder-unreachable';
+import { classifyUnreachableReason, isPreDispatchTransportRefusal } from './forwarder-unreachable';
 import { HTTP_FAILOVER_MAX_ATTEMPTS } from './mesh-deps';
-import { emitTransportRefused, transportOfLink } from './pending-measure-hold';
 
 export type ForwardAttemptKind = 'plain' | 'authorized';
 
@@ -20,8 +15,6 @@ export type ForwardAttemptInput = {
   requestedAttempts: number;
   obtainedLink: boolean;
   hasRawBody?: boolean;
-  nodeId?: string;
-  link?: LinkSession | null;
 };
 
 /** 三条转发入口共用：要不要再试，以及这次失败该告诉浏览器的 reason。 */
@@ -29,14 +22,13 @@ export function decideForwardAttempt(input: ForwardAttemptInput): {
   retry: boolean;
   reason: NodeUnreachableReason;
 } {
-  if (input.nodeId) noteRefusal(input.nodeId, input.link ?? null, input.err);
   return {
     retry: retryForwardFailure(input),
     reason: classifyUnreachableReason(false, input.err, input.obtainedLink),
   };
 }
 
-/** 小请求先缓冲再发，pending-measure 这种开流即拒才能安全重放 POST。 */
+/** 小请求先缓冲再发，stale-link 这种开流即拒才能安全重放 POST。 */
 export const REPLAY_BODY_LIMIT = 64 * 1024;
 
 export type ReplayableBody = {
@@ -69,7 +61,6 @@ export function noteAndContinuePlainHttp(input: {
   attempt: number;
   err: unknown;
   canReplay: boolean;
-  nodeId: string;
   link: LinkSession | null;
 }): boolean {
   return decideForwardAttempt({
@@ -80,8 +71,6 @@ export function noteAndContinuePlainHttp(input: {
     replayable: input.canReplay,
     requestedAttempts: HTTP_FAILOVER_MAX_ATTEMPTS,
     obtainedLink: Boolean(input.link),
-    nodeId: input.nodeId,
-    link: input.link,
   }).retry;
 }
 
@@ -97,7 +86,7 @@ export function shouldRetryAuthorized(
   attempt: number,
   attempts: number,
   rawBody: ReadableStream<Uint8Array> | null,
-  meta: { method: string; nodeId: string; link: LinkSession | null }
+  meta: { method: string; link: LinkSession | null }
 ): boolean {
   return noteAndContinueAuthorized({
     method: meta.method,
@@ -105,7 +94,6 @@ export function shouldRetryAuthorized(
     err,
     hasRawBody: Boolean(rawBody),
     attempts,
-    nodeId: meta.nodeId,
     link: meta.link,
   });
 }
@@ -116,7 +104,6 @@ export function noteAndContinueAuthorized(input: {
   err: unknown;
   hasRawBody: boolean;
   attempts: number;
-  nodeId: string;
   link: LinkSession | null;
 }): boolean {
   return decideForwardAttempt({
@@ -128,8 +115,6 @@ export function noteAndContinueAuthorized(input: {
     requestedAttempts: input.attempts,
     obtainedLink: Boolean(input.link),
     hasRawBody: input.hasRawBody,
-    nodeId: input.nodeId,
-    link: input.link,
   }).retry;
 }
 
@@ -144,18 +129,6 @@ function retryAuthorized(input: ForwardAttemptInput): boolean {
   if (input.attempt + 1 < input.requestedAttempts) return true;
   if (NO_BODY_METHOD.has(input.method) || input.requestedAttempts !== 1) return false;
   return input.attempt === 0 && isPreDispatchTransportRefusal(input.err);
-}
-
-function noteRefusal(nodeId: string, link: LinkSession | null, err: unknown): void {
-  if (!directPendingMeasure(link, err)) return;
-  emitTransportRefused(nodeId, link);
-}
-
-/** 只有直连上的 pending-measure 隔离整节点。stale-link / parked 仍可重放，但不隔离。 */
-function directPendingMeasure(link: LinkSession | null, err: unknown): boolean {
-  if (!link || !isPendingMeasureRefusal(err)) return false;
-  const transport = transportOfLink(link);
-  return transport === 'dc' || transport === 'ws-secure';
 }
 
 function declaredLength(req: Request): number | null {

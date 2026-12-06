@@ -667,7 +667,7 @@ failover / fail-back / 退避机制与单上联池相同。`uplink_kind = 'none'
   换下一条中继，分类为 skip，不记到对端熔断上。`offline` / `unknown-target` 仍是原来的错误，可以记到对端。
   日志 `[mesh][peer] relay choose peer=… via=… score_ms=… candidates=N`。
 - **中继拨号熔断**只计能归因到对端的失败（握手超时、`open-failed`、对端 RST、peer-id 不符、`offline`、`unknown-target`）。
-  本端中止、冷却、上行不在线、`relay-open-local` 等 skip。选路降级和 pending-measure 的后台拨号不进前台熔断，也不进它的 single-flight。
+  本端中止、冷却、上行不在线、`relay-open-local` 等 skip。补路径（ensurePaths）的后台中继拨号不进前台熔断，也不进它的 single-flight。
   本机网络指纹变化时清掉 DoH 失败、副中继退避和这份熔断。`healthz` 使用钉扎的 CA，不清共享的 DoH 偏好。
 - **在线名册取并集**：中继模式下 mesh 的「在线」= 各中继清单的并集；某条 uplink 掉线后它那份在线状态保留 90 s，
   到期只把**仅在该中继上可见**的对端置离线。

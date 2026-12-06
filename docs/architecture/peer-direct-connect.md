@@ -1,10 +1,10 @@
 # 节点直连：地址退避、WebRTC 熔断、信令代次与失败码
 
-本文描述 node↔node 直连（ws-secure 与 WebRTC DataChannel）在拨号侧的全部保护机制，以及直连失败在接口上的表达方式；面向排查直连问题的运维与改动 `apps/gateway/src/mesh/` 的开发者。链路选择顺序与整体架构见 [多节点架构](./mesh-architecture.md)，前台拨号竞速见 [侧栏节点首屏](../development/sidebar-node-first-paint.md)。跨境运营商按五元组 ECMP 把同一对主机哈希到快慢两条路时，如何换源端口捡快路、以及智能模式下慢 DC 降到中继，见 [路径优选](./path-selection.md)。
+本文描述 node↔node 直连（ws-secure 与 WebRTC DataChannel）在拨号侧的全部保护机制，以及直连失败在接口上的表达方式；面向排查直连问题的运维与改动 `apps/gateway/src/mesh/` 的开发者。链路选择顺序与整体架构见 [多节点架构](./mesh-architecture.md)，前台拨号竞速见 [侧栏节点首屏](../development/sidebar-node-first-paint.md)。跨境运营商按五元组 ECMP 把同一对主机哈希到快慢两条路时，如何换源端口捡快路，以及每对端选路器如何在 DC / ws-secure / 中继之间按同一口径的 RTT 选路，见 [路径优选](./path-selection.md)。
 
 ## 1. 直连地址的负向缓存与退避
 
-节点通过中继的 `relay.list` 拿到对端广播的 LAN 地址，直连时把这些地址并行 race 一遍。没有记忆时，一批**永远不可达**的地址（docker 网桥 `172.17.x`、CGNAT `100.64/10`、IPv6 ULA）会在每次升级尝试时被全量重打，日志刷屏且拖慢回落 relay。为此有四层刹车：广播端少发、拨号端记住失败、LAN 候选设总预算、进程级限制并发。
+节点通过中继的 `relay.list` 拿到对端广播的 LAN 地址，直连时把这些地址并行 race 一遍。没有记忆时，一批**永远不可达**的地址（docker 网桥 `172.17.x`、CGNAT `100.64/10`、IPv6 ULA）会在每次补路径尝试时被全量重打，日志刷屏且拖慢回落 relay。为此有四层刹车：广播端少发、拨号端记住失败、LAN 候选设总预算、进程级限制并发。
 
 ### 广播端过滤（`enumeratePeerEndpoints`）
 
@@ -67,11 +67,11 @@ endpoint recovered node=<id> addr=<host:port>
 
 - `getLink(nodeId, opts?)`：`opts.purpose` 默认 `'user'`，paused 时即使 inbound live 也抛 `NodeUnreachableError`（Forwarder 映射 503 `NODE_UNREACHABLE`）；`'management'` 不闸，给升级 / 卸载 / `/api/system/*` 用。
 - pause 退役已有链路（`dropPeer(id, 'paused')` + 清 DC gate / RTC wake / backoff），**不** `deletePeer`。resume 不主动拨号。
-- 后台发起方一律跳过：`maybeUpgrade` / `wantsUpgrade`（非 `userPath` / `peerInitiated`）、`forceProbe` / `forceDcProbe`、非对端发起的 RTC wake。入站 `acceptDirect` / `acceptRelay` 不闸。
+- 后台发起方一律跳过：`ensurePaths` 补路径（非 `userPath` / `peerInitiated`）、`forceProbe` / `forceDcProbe`、非对端发起的 RTC wake。入站 `acceptDirect` / `acceptRelay` 不闸。
 
 ## 2. WebRTC 直连熔断器
 
-熔断针对的病灶是**通道能打开但立刻死掉**（`datachannel closed/error`、liveness timeout、missed pong）：只在拨号 catch 里计数的熔断器永远熔断不了这类链路，`dropPeer` 还会直接排下一轮升级重试。gateway 与浏览器两侧使用同一套策略。
+熔断针对的病灶是**通道能打开但立刻死掉**（`datachannel closed/error`、liveness timeout、missed pong）：只在拨号 catch 里计数的熔断器永远熔断不了这类链路，`dropPeer` 还会直接排下一轮补路径重试。gateway 与浏览器两侧使用同一套策略。
 
 ### 策略
 
@@ -90,16 +90,16 @@ endpoint recovered node=<id> addr=<host:port>
 
 **不算拨号失败**：
 
-- 有意关闭：`stopped`、`revoked`、`idle`、`replaced`、`stale`、`not-trusted`、`lower-priority`、`simultaneous-dial`、`superseded`、`dc-declined`、`dc-promote-reject`、`route-measure-reject`。`dc-declined` 是对端 decline，这次拨号到此结束，不按 glare 再开 PC。
-- 对端 `link.hello` 报了 `dc-stable-hold` 时，建立之后、寿命短于 60 s 的断开（不论这条 DC 有没有被证明）：记一次不稳定连击，走 `noteUnstable`。冷却 60 s 起、翻倍、封顶 30 min，`lastFailureKind=unstable-dc`，**不抬** `level` / `consecutiveFailures`。连击只在这条 DC 存活满 60 s 后清掉。对端没报该能力位时仍按上一行计失败——旧对端不会把中继留到 DC 稳住，本端若也不计失败，会在对端已经退避时继续拨。
+- 有意关闭：`stopped`、`revoked`、`idle`、`replaced`、`stale`、`not-trusted`、`superseded`、`dc-declined`、`route-relay`。旧对端发来的 `dc-promote-reject`、`dc-promote-backoff`、`route-measure-reject`（经 `link.route-close`）仍按有意关闭处理。`dc-declined` 是对端 decline，这次拨号到此结束，不按 glare 再开 PC。
+- 对端 `link.hello` 报了 `dc-stable-hold`（对端不会因 DC 刚建立就拆其它路径）时，建立之后、寿命短于 60 s 的断开（不论这条 DC 有没有被证明）：记一次不稳定连击，走 `noteUnstable`。冷却 60 s 起、翻倍、封顶 30 min，`lastFailureKind=unstable-dc`，**不抬** `level` / `consecutiveFailures`。连击只在这条 DC 存活满 60 s 后清掉。对端没报该能力位时仍按上一行计失败——旧对端会在 DC 建立后立刻拆掉中继，本端若也不计失败，会在对端已经退避时继续拨。
 
 `dialDc` 对 `AbortError` 及消息里含 `abort` 的错误也不计，避免 `stop()` 与竞态 abort 误触发。注意被取消的拨号若晚到失败仍照记进熔断器——否则「取消」会把 DC 坏掉这件事从账上抹掉。同一 `peer+attemptId` 的 `beginAttempt` / `noteFailure` 幂等，竞速 abort 后 `settleAbandonedDcDial` 不会再记一笔。熔断器只活在进程内存里，gateway 重启即清零。
 
 ### 冷却期间与 rearm
 
-不自动拨 DC，保持 ws-secure / relay。重拨只有一个调度：15 s 的升级扫描，外加 DC 丢失后的一次立即 nudge。没有单独的熔断探测定时器或健康定时器。`disabled` 时扫描不再拨号，只留 10 min 一次的 `forceProbe`。
+不自动拨 DC，保持 ws-secure / relay。重拨只有一个调度：15 s 的补路径扫描（`ensurePaths`），外加 DC 丢失后的一次立即 nudge。没有单独的熔断探测定时器或健康定时器。`disabled` 时扫描不再拨号，只留 10 min 一次的 `forceProbe`。
 
-`lostDirect` 只改变下一次前台拨号的顺序：先试 ws-secure，并武装 5 / 15 / 30 / 60 / 120 s 的重试阶梯。它不跳过升级扫描，也不跳过这张阶梯。
+`lostDirect` 只改变下一次前台拨号的顺序：先试 ws-secure，并武装 5 / 15 / 30 / 60 / 120 s 的重试阶梯。它不跳过补路径扫描，也不跳过这张阶梯。
 
 relay / ws-secure 会话替换（中继闪断、顶号）**不 rearm、不降档**。rearm 按来源分三档：
 
@@ -112,9 +112,9 @@ relay / ws-secure 会话替换（中继闪断、顶号）**不 rearm、不降档
 
 ICE 的 rearm 键含探测放行后的 TURN URL。除 uplink 切换外，降档来源会清掉对端拒绝冷却。日志 `[mesh][rtc] breaker rearm peer=… source=… level_before=… level_after=…`。
 
-**谁可以拨 DC**：pause、选路模式、`dcCapable`、熔断冷却 / `disabled` / 永久码、升级冷却，合成一个判定，只挡 DataChannel。ws-secure 在这些门关上时仍可升级。pause 与选路 `allowsUpgrade === false` 则所有升级都不拨。pause 同时中止在途 DC 并丢掉持有的直连候选。
+**谁可以拨 DC**：pause、选路模式、`dcCapable`、熔断冷却 / `disabled` / 永久码，合成一个判定，只挡 DataChannel。ws-secure 在这些门关上时仍可补。pause 与 `relay` 模式则所有直连路径都不拨。pause 同时中止在途 DC。
 
-**后台升级扫描的门闩**：熔断 `disabled`，或最近一次失败码属于重试也打不穿的永久码
+**后台补路径扫描的门闩**：熔断 `disabled`，或最近一次失败码属于重试也打不穿的永久码
 （`no_srflx` / `no_candidates` / `stun_unconfigured` / `not_direct_capable` / `rtc_unavailable`）时，15 s 的 endpoint 扫描
 **不再拨 DC**。永久码只抑制 `PERMANENT_FAILURE_HOLD_MS = 60 min`，到期放行一次探测（真拨了才算消耗），再失败重新武装——
 一次瞬时的 `no_srflx` 不会把该 peer 永久钉死。前台 `getLink` 与入站 wake 走 `peerInitiated` 分支，不受这个门闩影响。
@@ -251,7 +251,7 @@ MeshNode.dcBreaker?: {
 - 未绑定信令进 `rtcInbox` 时：该 peer 的 inbox 非空即视为「尝试正在建立」，紧随 offer 之后到达的 candidate 不会被当成无主信令丢掉。
 - `bindSignaling` 带 `expect: 'offer' | 'answer'`，错类型丢弃，offerer 每次尝试只应用一个 answer；`setRemoteDescription` 失败打 info 且不再把 candidate 喂给 libdatachannel（先排队，等远端描述应用成功再 flush）。
 - `bindSignaling` 与 `trackPc` 纳入 `connectToPeer` 统一清理区；inbox 重放走 microtask 且先返回 unsubscribe；inbox 条目带 `receivedAt`，30 s 过期；offerer 无监听时不缓存 answer，无尝试时不缓存 candidate。
-- `PeerDialer` 对每个 peer 只有一条在途 `connectToPeer`（single-flight）：前台 `getLink` 复用 in-flight Promise，后台升级看到 in-flight 就跳过 DC、不另开 PC。single-flight 只去重 DC，不挡住 ws-secure；后台升级 DC 与 ws-secure 并行。前台直连截止不 abort DC 腿，以便中继也失败时还能吃到 late winner；`getLink` 在 live 已建立时清掉 `pending`（DC 去重交给 `dcInflight`）。
+- `PeerDialer` 对每个 peer 只有一条在途 `connectToPeer`（single-flight）：前台 `getLink` 复用 in-flight Promise，后台补路径看到 in-flight 就跳过 DC、不另开 PC。DC 的 single-flight 只去重 DC，不挡住 ws-secure；补路径按 `(peer, transport)` 各自单飞，DC 与 ws-secure 并行。前台直连截止不 abort DC 腿，以便中继也失败时还能吃到 late winner；`getLink` 在 live 已建立时清掉 `pending`（DC 去重交给 `dcInflight`）。
 - 测试假件 `FakePeerConnection` 实现 `stable / have-local-offer / have-remote-offer` 状态机并复现 libdatachannel 的异常。
 
 ### DataChannel 握手
@@ -286,23 +286,20 @@ hello 全落进 fanout 的 8 槽 dump 缓冲，跨 NAT、offerer 先 connected �
 - **丢弃 fake-IP 候选**：地址落在 `198.18.0.0/15`（Surge / Clash 增强模式的 fake-IP）的 host 候选**收发两侧**都丢弃，日志 `signal dropped … cause=fake-ip`。外发 SDP 里内联的 `a=candidate` 同样剥掉（`kind=sdp`），否则 answer 会把探测阶段收集到的 fake-IP 带出去。RFC1918（`10/8`、`192.168/16` 等）保留，局域网直连不受影响。单边升级即生效。
 - `buildRtcIceConfig`：`enableIceTcp`、`enableIceUdpMux`（**仅当列表里真有可达 TURN 时才为 false**：libjuice mux 不支持 TURN。没有可达 TURN 就保持 mux 并把 TURN 全部从 `iceServers` 剥掉——早期「先纳入、探测后再说」会让 gathering 挂死、srflx 一起消失。Binding 探测只证明 UDP 通，不能代替带凭证的 Allocate，见 [KI-4](../known-issues.md)）、`mtu: 1200`；`peerBindHost` 为单一具体地址时写入 `bindAddress`；`VIBETERM_RTC_PORT_RANGE=begin-end` 映射 UDP 端口范围（非中继缺省 `40000-40099`，中继主机 `40050-40099`，见 `@vibeterm/shared/net`；**未设该键时 ICE 仍走系统临时口**。`init` / `upgrade` 按角色写入。node-datachannel 0.33 无网卡过滤 API，未做接口过滤，见 [已知问题](../known-issues.md) KI-3）。`connectToPeer` 走 `buildRtcIceConfigResolved`：STUN/TURN 主机名先系统 DNS、再在 fake-IP 时 DoH，把 IP 字面量交给 libdatachannel，避免 Surge 增强模式把 STUN 打进 TUN（见 [隧道边缘与 STUN 的 fake-IP 绕行](../operations/tunnel-edge-fake-ip.md)）。
 - **ws-secure 开链竞速**：公网目标同时开 `VIBETERM_WS_DIAL_RACE` 条（默认 2，夹紧 1..4），取最先 `open` 的一条，其余不发字节即关（`close(1000, 'ws-race-loser')`）。局域网不竞速。日志 `[mesh][dial] ws race url=<host> winner_ms=… others_ms=… count=…`。入站握手限流因此从 10 提到 **30**/IP/min。中继上行同一套。详见 [路径优选](./path-selection.md)。
-- **慢路径重掷**：live DC / ws-secure 的稳态 RTT 明显高于该对端 30 min 窗内的 best 时，offerer 再拨一条新链（DC 需对端报 `reroll` 能力位，2.3.1 不报则不发起），make-before-break 换链，提升 ≥ 30 % 时把在途流搬过去。NAT 后的应答侧采得到 offerer 公网口、offerer 采不到应答侧时，应答侧按同一策略发 `link.reroll-request`（对端必须报过 `reroll`；2.3.1 收不到），offerer 校验后 `reason=peer-request` 重拨，两端预算各 3/小时。`link.reroll-request` 走现有 DC ctl，SDP / ICE 在 live 已是 dc 时走中继 uplink。ws-secure 重掷只在 DC 拨号真正在途 / `state.upgrading` / 升级协调器已 coalesced-scheduled 时让路（**熔断健康不算**），并与前台 ws 拨号共享在途槽；live 已换人则以 `reroll-stale` 关闭、不二次记预算。应答侧拒绝 epoch ≤ `LivePeer.rtcEpoch` 的迟到 offer；更高 epoch 的 ICE 候选若先于重掷 offer 到达，入 `rtcInbox`（30 s TTL、候选最多 16 条），offer 落定后丢掉 foreign-epoch。日志 `reroll` / `reroll_request` / `reroll_result` / `reroll_rehome` / `reroll_offer_ignored` / `answerer_backoff`。`VIBETERM_DC_REROLL=off` 关闭。重掷只换五元组，**不会**因为中继更快而离开 DC——那是选路模式（`auto` 滞环）的事。详见 [路径优选](./path-selection.md)。
+- **慢路径重掷**：live DC / ws-secure 的评分（近 60 s ping 中位数）明显高于该对端同传输 30 min 窗内的最佳评分时，offerer 再拨一条新链（DC 需对端报 `reroll` 能力位，2.3.1 不报则不发起），新链作为同传输的另一条路径登记，评分更优时由选路器切过去。NAT 后的应答侧采得到 offerer 公网口、offerer 采不到应答侧时，应答侧按同一策略发 `link.reroll-request`（对端必须报过 `reroll`；2.3.1 收不到），offerer 校验后 `reason=peer-request` 重拨，两端预算各 3/小时。`link.reroll-request` 走现有 DC ctl，SDP / ICE 在 live 已是 dc 时走中继 uplink。ws-secure 重掷在该对端有 DC 拨号或 ws 重掷在途时让路（**熔断健康不算**）。重掷出来的 session 只是同传输的另一条路径，由 lifecycle owner 去重，见 [路径优选](./path-selection.md)。应答侧拒绝 epoch ≤ `LivePeer.rtcEpoch` 的迟到 offer；更高 epoch 的 ICE 候选若先于重掷 offer 到达，入 `rtcInbox`（30 s TTL、候选最多 16 条），offer 落定后丢掉 foreign-epoch。日志 `reroll` / `reroll_request` / `reroll_offer_ignored` / `answerer_backoff`。`VIBETERM_DC_REROLL=off` 关闭。重掷只换五元组；是否离开 DC 由选路器按评分决定。详见 [路径优选](./path-selection.md)。
 
-- `connectToPeer` 四阶段共用一个 15 s deadline（后台升级扫描）；前台 `getLink()` 走更短的竞速预算（`nestedDialBudgetsMs(rtt).directMs`），见 [侧栏节点首屏](../development/sidebar-node-first-paint.md)。已知该 peer 在中继 presence 上时，前台无 live 链路会**并行**开中继：直连先成则 abort 中继；中继先成则让直连继续，晚到 DC/ws-secure 走 `track()` 升级。无 presence 时仍「直连竞速 → 再 `completeRelayDial`」。`waitLocalFingerprint` 为回调扇出。
+- `connectToPeer` 四阶段共用一个 15 s deadline（后台补路径）；前台 `getLink()` 走更短的竞速预算（`nestedDialBudgetsMs(rtt).directMs`），见 [侧栏节点首屏](../development/sidebar-node-first-paint.md)。已知该 peer 在中继 presence 上时，前台无 live 链路会**并行**开中继：直连先成则 abort 中继；中继先成则让直连继续，晚到 DC/ws-secure 经 `registerPath` 登记为 standby（已有 live 时），由选路器按评分决定是否切换。无 presence 时仍「直连竞速 → 再 `completeRelayDial`」。`waitLocalFingerprint` 为回调扇出。
 - node↔node 由 nodeId 字典序较小的一侧发 offer；业务请求只发生在较大 id 一侧时，该侧经中继 uplink 的 `rtc.signal` 发签名 wake（详见 [mesh 运维](../operations/mesh-operations.md)「Nodes 页」）。
 
 ### 活性与在途流
 
 - ws-secure / relay 链路 ping 5 s × 3 次；`LinkMux.lastFrameAt` 让任意入站帧重置漏计。
-- node↔node DataChannel 的活性是 mux RTT / `ChannelLiveness`：默认每 3 s ping/pong，任意入站流量重置计时；连续 10 s（`RTC_LIVENESS_TIMEOUT_MS`）无入站则关闭该 DC/PeerConnection 并回落，日志 `[mesh][rtc] liveness timeout peer=… idle_ms=…`。链路对象不再另设空闲超时；没显式传入 `timeoutMs` 的节点 DC 用这份 peer 截止。浏览器载体若传入超时则保留自己的。不能只等 ICE `disconnected`→`closed`（约 35 s）。正在退役的 DC 仍留在会话 ping 上，路径死了以 `missed-pong` 关闭。`degraded` 候选用同一档漏计；`promote` / `reroll` 候选仍跟着测量持有超时。
+- node↔node DataChannel 的活性是 mux RTT / `ChannelLiveness`：默认每 3 s ping/pong，任意入站流量重置计时；连续 10 s（`RTC_LIVENESS_TIMEOUT_MS`）无入站则关闭该 DC/PeerConnection 并回落，日志 `[mesh][rtc] liveness timeout peer=… idle_ms=…`。链路对象不再另设空闲超时；没显式传入 `timeoutMs` 的节点 DC 用这份 peer 截止。浏览器载体若传入超时则保留自己的。不能只等 ICE `disconnected`→`closed`（约 35 s）。live、standby 与正在退役的 DC 都留在会话 ping 上，路径死了以 `missed-pong` 关闭。
 - `dropPeer` 的 `missed-pong` / `idle` 在 `live.streams > 0` 时走退休宽限（保留原因），`revoked` / `stopped` 仍立即关闭。
-- **DC 取代中继 / ws-secure 是 make-before-break**：新 session 立刻成为 live（新流走新链路），旧 session 标 `retiring` 并排空。
-  旧实现同一毫秒就 `stream.reset('replaced')`，而 `replaced` 会让中继侧 `abortBoth`，正在跑的终端流当场断——「一升级直连就掉」
-  的直接成因。现在只要 `streams > 0` 就不结束退役，按 quiet / min / max 规则等排空；防泄漏硬上限
-  `PEER_RETIRE_STREAM_LEAK_MS = 30 min`，到点强制关闭且原因改成 `retired`（不再用 `replaced` 砸整条 uplink）。
-  心跳失活 / 闲置这类退役仍有 `PEER_RETIRE_MAX_MS = 30 s` 的硬截止，先于流数判断。
-- **没证明、或还没稳住的 DC 不拆中继**。证明只认本端收到的 liveness **pong**（对端 ping 只回 pong，不算这条 DC 已通；上一条 DC 的迟到 pong 用 generation 丢掉）。对端报了 `dc-stable-hold` 时，被 `replaced` 的 relay / ws 在新 DC 已证明且活过 `DC_MIN_STABLE_MS`（15 s）之前不收尾；30 s 封顶不变。对端还在 pending-measure 时同样留着。对端没报该能力位则保持旧的「流排空即可收尾」，不扣留中继。DC 在证明前或 15 s 内死掉时，还在退役的中继回到 live。约 10 s 被掐掉的通道看 `[mesh][rtc] datachannel closed … initiator= lifetime_ms= proven=`：`initiator=remote` 且 `reason=channel-closed` 是对端或原生栈关的；本端 liveness 超时是 `reason=liveness-timeout`、`initiator=local`。`dc drop` 是同一事件在路由侧的一行（含 `proven` 与寿命），用来对「刚通就断」和「没证明就拆了中继」。
-- **live 会话空闲拆链 30 min**（`PEER_DC_IDLE_MS`），与上面的 10 s 活性截止是两层：活性死了立刻拆，安静但还在收帧的 DC 留到 30 min。relay / ws-secure 仍是 `PEER_IDLE_MS = 5 min`。DC 因 idle 结束时只关它自己那条 session，仍在排空的中继会被 promote 回 live。
+- **路径切换与退役都是 make-before-break**：选路器切换 live 时，旧 live 降为 standby，不关闭，其上的流继续跑，新流走新 live。只有 lifecycle owner 的去重 / LAN 级收 standby、对端 `link.quiesce`、空闲、模式 / 暂停 / 吊销才会让一条路径进入 `retiring`：不再接新出站流，按 quiet / min / max 规则等在途流排空。
+  旧实现同一毫秒就 `stream.reset('replaced')`，而 `replaced` 会让中继侧 `abortBoth`，正在跑的终端流当场断。现在只要 `streams > 0` 就不结束退役；防泄漏硬上限 `PEER_RETIRE_STREAM_LEAK_MS = 30 min`，到点强制关闭且原因改成 `retired`（不再用 `replaced` 砸整条 uplink）。心跳失活 / 闲置这类退役仍有 `PEER_RETIRE_MAX_MS = 30 s` 的硬截止，先于流数判断。
+- **DC 的「证明」只用于诊断与熔断记账**。证明只认本端收到的 liveness **pong**（对端 ping 只回 pong，不算这条 DC 已通；按 `DataChannelLink` 实例判定，同对端的其它 DC 不互相影响）。其它路径不会因为 DC 刚建立而被拆，所以 DC 在证明前夭折时原 live 仍在。约 10 s 被掐掉的通道看 `[mesh][rtc] datachannel closed … initiator= lifetime_ms= proven=`：`initiator=remote` 且 `reason=channel-closed` 是对端或原生栈关的；本端 liveness 超时是 `reason=liveness-timeout`、`initiator=local`。`dc drop` 是同一事件在路由侧的一行（含 `proven` 与寿命）。
+- **空闲拆链按对端计**：对端所有路径都没有用户流时整对端一起关闭，任一打开的路径是 DC 时 30 min（`PEER_DC_IDLE_MS`），否则 `PEER_IDLE_MS = 5 min`。与上面的 10 s 活性截止是两层：活性死了立刻拆，安静但还在收帧的 DC 留到 30 min。
 - relay client / pool 双层追踪在途隧道流；就近切换、回切、reconfigure 等待排空（每 3 s 复查，10 min 硬上限，到期剩余流被 reset）；`retireClient` 停止接新流并排空后再 `stop()`；死链仍立即处理。
 - 中继 registry 记录 `lastByteAt`，心跳期间有流量不累加 miss；令牌桶按逻辑流独立排队、4 KiB quantum 轮转，≤ 4 KiB 帧走优先通道；`pumpMetered` 单向失败先 half-close，RST 原因细化为 `relay-rst:src-read` / `relay-rst:dst-write` / `relay-rst:peer-abort`（保留 `relay-rst` 前缀）。
 - 发送分片 16 KiB（接收上限仍 64 KiB，向后兼容）；`MAX_LINK_UNACKED` 为 65 × 1 MiB，覆盖默认 64 条中继流——代价是单 mux 最坏内存占用上升（KI-5）。

@@ -42,7 +42,6 @@ import {
   refusalBackoff,
 } from './rtc-force-probe';
 import { flushDialFailed, rtcLog } from './rtc-log';
-import { PromoteRefusalMarks } from './rtc-promote-refusal';
 
 export {
   ANSWERER_COOLDOWN_MS,
@@ -123,7 +122,6 @@ export class RtcDialBreaker {
   private readonly onRearm?: (event: RtcDialBreakerRearmEvent) => void;
   private readonly disabled = new Map<string, DisabledProbeRow>();
   private readonly remoteRefusal = new Map<string, number>();
-  private readonly promoteRefusal = new PromoteRefusalMarks();
   /** 应答侧未收到远端 SDP 的 timeout 不抬档，但仍让 snapshot.lastFailureKind 看到本次 kind。 */
   private readonly lastUncountedKind = new Map<string, string>();
   /** 每个对端 30s 最多接一条 offer。 */
@@ -295,7 +293,7 @@ export class RtcDialBreaker {
     this.lastUncountedKind.delete(peer);
     const result = this.inner.noteFailure(peer, breakerKind, attemptId, now);
     if (result.counted) {
-      this.promoteRefusal.drop(this.remoteRefusal, peer);
+      this.remoteRefusal.delete(peer);
       this.maybeDisable(peer, now);
     }
     return result;
@@ -321,44 +319,26 @@ export class RtcDialBreaker {
   }
 
   noteUnstable(peer: string, cooldownMs: number, now?: number): void {
-    this.promoteRefusal.forget(peer);
     this.inner.noteUnstable(peer, cooldownMs, now);
   }
 
   /** 对端 decline 带来的冷却：不升档、不计失败，也不解除 disabled。超过 30min 的直到被夹掉。 */
-  noteRemoteRefusal(
-    peer: string,
-    until: number | null,
-    now = this.now(),
-    opts?: { promote?: boolean }
-  ): void {
+  noteRemoteRefusal(peer: string, until: number | null, now = this.now()): void {
     if (until == null || !Number.isFinite(until) || until <= now) return;
     const capped = Math.min(until, now + RTC_DECLINE_BACKOFF_CAP_MS);
-    const active = (this.remoteRefusal.get(peer) ?? 0) > now;
-    this.promoteRefusal.note(peer, opts?.promote === true, active, this.inner.shouldTry(peer, now));
     const next = Math.max(this.remoteRefusal.get(peer) ?? 0, capped);
     this.remoteRefusal.set(peer, next);
     this.inner.noteCooldownUntil(peer, next);
   }
 
-  /** 只来自对端 DC 晋升退避的冷却：本端 live 换了就作废，退回到之前的熔断冷却。 */
-  clearPromoteRefusal(peer: string, now = this.now()): boolean {
-    const prior = this.promoteRefusal.take(peer);
-    if (prior === undefined || this.disabled.has(peer)) return false;
-    const until = this.remoteRefusal.get(peer) ?? 0;
-    if (!this.remoteRefusal.delete(peer) || until <= now) return false;
-    this.inner.clearCooling(peer);
-    if (prior > now) this.inner.noteCooldownUntil(peer, prior);
-    return true;
-  }
-
   noteHealthy(peer: string, now?: number, proof?: DialBreakerHealthProof): boolean {
     const reset = this.inner.noteHealthy(peer, now, proof);
-    if (reset) this.disabled.delete(peer);
-    this.promoteRefusal.drop(this.remoteRefusal, peer);
+    if (!reset) return false;
+    this.disabled.delete(peer);
+    this.remoteRefusal.delete(peer);
     this.lastUncountedKind.delete(peer);
     this.answerRate.reset(peer);
-    return reset;
+    return true;
   }
 
   rearmDisabled(peer: string, source: DcRearmSource): boolean {
@@ -367,7 +347,7 @@ export class RtcDialBreaker {
     if (!this.disabled.has(peer)) return softened;
     const levelBefore = this.inner.snapshot(peer).level;
     this.disabled.delete(peer);
-    this.promoteRefusal.drop(this.remoteRefusal, peer);
+    this.remoteRefusal.delete(peer);
     this.answerRate.reset(peer);
     this.inner.reset(peer);
     this.onRearm?.({ peer, source, levelBefore, levelAfter: 0 });
@@ -391,12 +371,11 @@ export class RtcDialBreaker {
   reset(peer?: string): void {
     if (peer) {
       this.disabled.delete(peer);
-      this.promoteRefusal.drop(this.remoteRefusal, peer);
+      this.remoteRefusal.delete(peer);
       this.lastUncountedKind.delete(peer);
     } else {
       this.disabled.clear();
       this.remoteRefusal.clear();
-      this.promoteRefusal.forget();
       this.lastUncountedKind.clear();
     }
     this.answerRate.reset(peer);
@@ -411,8 +390,7 @@ export class RtcDialBreaker {
     const stored = keepRefusal ? this.remoteRefusal.get(peer) : undefined;
     const refusalUntil = stored != null && stored > this.now() ? stored : null;
     this.disabled.delete(peer);
-    if (refusalUntil == null) this.promoteRefusal.drop(this.remoteRefusal, peer);
-    else this.promoteRefusal.zeroPrior(peer);
+    if (refusalUntil == null) this.remoteRefusal.delete(peer);
     const levelAfter = this.inner.decayEscalation(peer)?.levelAfter ?? levelBefore;
     if (refusalUntil != null) this.inner.noteCooldownUntil(peer, refusalUntil);
     this.answerRate.reset(peer);
@@ -444,7 +422,7 @@ export class RtcDialBreaker {
   }
 
   private clearSoftCooldown(peer: string): boolean {
-    const refusal = this.promoteRefusal.drop(this.remoteRefusal, peer);
+    const refusal = this.remoteRefusal.delete(peer);
     const unstable = this.inner.snapshot(peer).lastFailureKind === 'unstable-dc';
     if (!refusal && !unstable) return false;
     this.inner.clearCooling(peer, { dropUnstableKind: unstable });

@@ -1,12 +1,21 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { createInMemoryLinkPair } from '@vibeterm/shared/link';
+import { type LinkSession, createInMemoryLinkPair } from '@vibeterm/shared/link';
 import type { MeshRouteMode } from '@vibeterm/shared/net';
 import { createMigratedAuthDb } from '../auth/test-db';
 import { UserStore } from '../auth/user-store';
+import type { RouteModeHolder } from './path-selector';
 import { PeerManager } from './peer-manager';
-import { dummyUplink } from './peer-test-fixtures';
-import type { RouteModeHolder } from './route-degrade';
-import { ImmediateScheduler, seedNodeIdentity, seedUser } from './test-support';
+import { dummyUplink, echoQuiesceCaps } from './peer-test-fixtures';
+import { ImmediateScheduler, seedNodeIdentity, seedUser, waitUntil } from './test-support';
+
+/** 远端收到的 ctl 消息类型（含 reason）。 */
+function recordCtl(remote: LinkSession): Array<{ t?: string; reason?: string }> {
+  const seen: Array<{ t?: string; reason?: string }> = [];
+  remote.ctl.onMessage((bytes) => {
+    seen.push(JSON.parse(new TextDecoder().decode(bytes)) as { t?: string; reason?: string });
+  });
+  return seen;
+}
 
 function fakeMode(initial: MeshRouteMode = 'auto'): RouteModeHolder & {
   set(mode: MeshRouteMode): void;
@@ -75,7 +84,7 @@ describe('PeerManager route mode', () => {
     void relayRemote;
     expect(manager.adoptLink(peer.nodeId, relayLocal, 'relay', self.nodeId)).toBe(relayLocal);
     const [dcLocal] = createInMemoryLinkPair();
-    expect(manager.adoptLink(peer.nodeId, dcLocal, 'ws-secure', peer.nodeId)).toBe(relayLocal);
+    expect(manager.adoptLink(peer.nodeId, dcLocal, 'ws-secure', peer.nodeId)).toBeNull();
     expect(manager.transportOf(peer.nodeId)).toBe('relay');
   });
 
@@ -84,5 +93,41 @@ describe('PeerManager route mode', () => {
     const [dcLocal] = createInMemoryLinkPair();
     expect(manager.adoptLink(peer.nodeId, dcLocal, 'dc', self.nodeId)).toBe(dcLocal);
     expect(manager.transportOf(peer.nodeId)).toBe('dc');
+  });
+
+  test('auto → relay: live moves to the relay standby; DC gets route-relay + quiesce', async () => {
+    const { manager, self, peer, routeMode } = setup('auto');
+    const [dcLocal, dcRemote] = createInMemoryLinkPair();
+    echoQuiesceCaps(dcRemote);
+    const dcSeen = recordCtl(dcRemote);
+    expect(manager.adoptLink(peer.nodeId, dcLocal, 'dc', self.nodeId)).toBe(dcLocal);
+    await waitUntil(() => manager.quiesceCapableOf(peer.nodeId));
+    const [relayLocal, relayRemote] = createInMemoryLinkPair();
+    echoQuiesceCaps(relayRemote);
+    expect(manager.adoptLink(peer.nodeId, relayLocal, 'relay', self.nodeId)).toBe(relayLocal);
+    expect(manager.transportOf(peer.nodeId)).toBe('dc');
+
+    routeMode.set('relay');
+    expect(manager.transportOf(peer.nodeId)).toBe('relay');
+    await waitUntil(() => dcSeen.some((msg) => msg.t === 'link.quiesce'));
+    expect(dcSeen.some((msg) => msg.t === 'link.route-close' && msg.reason === 'route-relay')).toBe(
+      true
+    );
+    expect(await manager.getLink(peer.nodeId)).toBe(relayLocal);
+
+    routeMode.set('auto');
+    expect(manager.transportOf(peer.nodeId)).toBe('relay');
+  });
+
+  test('relay mode, direct live only, relay unreachable: getLink keeps the direct live', async () => {
+    const { manager, self, peer, routeMode } = setup('auto');
+    const [wsLocal, wsRemote] = createInMemoryLinkPair();
+    echoQuiesceCaps(wsRemote);
+    expect(manager.adoptLink(peer.nodeId, wsLocal, 'ws-secure', self.nodeId)).toBe(wsLocal);
+    await waitUntil(() => manager.quiesceCapableOf(peer.nodeId));
+    routeMode.set('relay');
+    expect(manager.transportOf(peer.nodeId)).toBe('ws-secure');
+    // 中继拨不通（uplink.openRelay 抛错）：仍退回已有直连，不让用户请求失败。
+    expect(await manager.getLink(peer.nodeId)).toBe(wsLocal);
   });
 });

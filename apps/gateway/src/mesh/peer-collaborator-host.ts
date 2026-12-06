@@ -1,6 +1,5 @@
-import type { LinkSession } from '@vibeterm/shared/link';
 import type { RtcSignalMessage } from './mesh-deps';
-import type { DcUpgradeCoordinator, DcUpgradeLivePeer, UpgradeGate } from './peer-dc-upgrade';
+import type { DcUpgradeCoordinator } from './peer-dc-upgrade';
 import type { IncomingWakeGate, RtcWakeGate, WakeGate } from './peer-rtc-wake';
 import type { RtcSignaling, RtcWakeFields } from './rtc/ice';
 
@@ -9,33 +8,6 @@ export abstract class PeerCollaboratorHost {
   protected abstract readonly dcUpgrade: DcUpgradeCoordinator;
   protected abstract readonly rtcWake: RtcWakeGate;
 
-  protected wantsUpgrade(live: DcUpgradeLivePeer): boolean {
-    return this.dcUpgrade.wantsUpgrade(live);
-  }
-  protected ensureGate(nodeId: string): UpgradeGate {
-    return this.dcUpgrade.ensureGate(nodeId);
-  }
-  protected noteUpgradeResult(nodeId: string, ok: boolean): void {
-    this.dcUpgrade.noteUpgradeResult(nodeId, ok);
-  }
-  protected scheduleCoalescedUpgrade(nodeId: string): void {
-    this.dcUpgrade.scheduleCoalescedUpgrade(nodeId);
-  }
-  protected acquireUpgradeSlot(): Promise<void> {
-    return this.dcUpgrade.acquireUpgradeSlot();
-  }
-  protected releaseUpgradeSlot(): void {
-    this.dcUpgrade.releaseUpgradeSlot();
-  }
-  protected queueUpgrade(nodeId: string): void {
-    this.dcUpgrade.queueUpgrade(nodeId);
-  }
-  protected runUpgradeDial(nodeId: string, before: LinkSession | null): Promise<LinkSession> {
-    return this.dcUpgrade.runUpgradeDial(nodeId, before);
-  }
-  protected maybeUpgrade(nodeId: string, opts: { cooldown: boolean; userPath?: boolean }): void {
-    this.dcUpgrade.maybeUpgrade(nodeId, opts);
-  }
   protected handleIncomingRtcWake(fromNodeId: string, msg: RtcSignalMessage): void {
     this.rtcWake.handleIncomingRtcWake(fromNodeId, msg);
   }
@@ -47,12 +19,6 @@ export abstract class PeerCollaboratorHost {
   }
   protected nextDcAttemptId(): string {
     return this.dcUpgrade.nextDcAttemptId();
-  }
-  protected cancelDcHealthTimer(nodeId: string): void {
-    this.dcUpgrade.cancelDcHealthTimer(nodeId);
-  }
-  protected armDcHealthTimer(nodeId: string, attemptId: string): void {
-    this.dcUpgrade.armDcHealthTimer(nodeId, attemptId);
   }
   protected armDcUpgradeRetry(nodeId: string): void {
     this.dcUpgrade.armDcUpgradeRetry(nodeId);

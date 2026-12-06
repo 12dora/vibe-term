@@ -6,13 +6,11 @@ import { sendPeerCtlQuiet } from './peer-path-view';
 import { parseOpenPayload } from './peer-protocol';
 import type { LivePeer } from './peer-reconnect-wake';
 import {
-  type PeerUpgradeOpts,
   deliverRtcSignal,
-  peerInitiatedRtcAttemptInput,
   shouldDropUnboundRtcSignal,
-  shouldStartRtcAttempt,
+  shouldStartPeerInitiatedDc,
 } from './peer-rtc-wake';
-import { decodeSdpSignal, isRtcWakeSdp, peerRtcSession } from './rtc/ice';
+import { type RtcSignalListener, decodeSdpSignal, isRtcWakeSdp, peerRtcSession } from './rtc/ice';
 import type { DcOfferBlockReason } from './rtc/rtc-dial-breaker';
 import { rtcLog } from './rtc/rtc-log';
 import { dcOfferDeclineCtl, isDcOfferDecline } from './rtc/rtc-offer-decline';
@@ -39,17 +37,18 @@ export type PeerCtlHost = {
       noteInboundAccepted?: (nodeId: string) => void;
       noteAnswerAccepted?: (nodeId: string) => void;
       refusalCooldown?: (nodeId: string) => { until: number | null; retryAfterMs: number };
+      noteRemoteRefusal?: (nodeId: string, until: number | null) => void;
     };
   };
   /** 活链路非 DC 走 ctl，否则走 uplink。没有时只在已有 live 上发。 */
   sendRtcSignal?: (peerNodeId: string, msg: RtcSignalMessage) => void;
-  rtcListeners: Map<string, Set<(msg: RtcSignalMessage) => void>>;
+  rtcListeners: Map<string, Set<RtcSignalListener>>;
   onBrowserSignal: ((msg: RtcSignalMessage, fromNodeId?: string) => void) | null;
   isTrusted: (nodeId: string) => boolean;
-  maybeUpgrade: (nodeId: string, opts: PeerUpgradeOpts) => void;
+  /** 对端发来未绑定的 offer：本端作应答侧起拨，结果登记为路径。 */
+  startPeerInitiatedDc: (nodeId: string) => void;
+  hasOpenDc: (nodeId: string) => boolean;
   handleIncomingRtcWake: (fromNodeId: string, msg: RtcSignalMessage) => void;
-  /** 路由层 DC 晋升退避剩余毫秒（0 = 不在退避）。退避中入站 offer 直接回 cooling。 */
-  promoteCoolingMs?: (nodeId: string) => number;
 };
 
 function runCtlAsync(kind: string, peer: string, work: () => Promise<void>): void {
@@ -80,8 +79,16 @@ function dispatchSyncPeerCtl(
 ): void {
   if (t === 'ping') sendPeerCtlQuiet(live, { t: 'pong' });
   else if (t === 'pong') host.registry.onPeerPong(live);
-  else if (t === 'link.route-close') noteIncomingRouteClose(live, msg, host.state.scheduler.now());
-  else if (t.startsWith('link.')) host.drain.handleLinkCtl(live, t, msg);
+  else if (t === 'link.route-close') {
+    const now = host.state.scheduler.now();
+    const breaker = host.dcUpgrade.dcBreaker;
+    noteIncomingRouteClose(
+      { noteRemoteRefusal: (id, until) => breaker.noteRemoteRefusal?.(id, until) },
+      live,
+      msg,
+      now
+    );
+  } else if (t.startsWith('link.')) host.drain.handleLinkCtl(live, t, msg);
   else if (t === 'rtc.signal') {
     const signal = rtcSignalFromCtl(msg);
     if (signal.from === 'browser') host.onBrowserSignal?.(signal, live.peerNodeId);
@@ -113,11 +120,8 @@ function pushRtcInbox(host: PeerCtlHost, fromNodeId: string, msg: RtcSignalMessa
 
 function offerDeclineCooldown(
   host: PeerCtlHost,
-  fromNodeId: string,
-  block: DcOfferBlockReason | null,
-  promoteMs: number
+  fromNodeId: string
 ): { until: number | null | undefined; retryAfterMs: number } {
-  if (!block && promoteMs > 0) return { until: null, retryAfterMs: promoteMs };
   const cooldown = host.dcUpgrade.dcBreaker.refusalCooldown?.(fromNodeId);
   const retryAfterMs =
     cooldown?.retryAfterMs && cooldown.retryAfterMs > 0 ? cooldown.retryAfterMs : 30_000;
@@ -134,13 +138,12 @@ function declineBlockedInboundOffer(
   if (decoded?.type !== 'offer') return 'n/a';
   const breaker = host.dcUpgrade.dcBreaker;
   const block = breaker.inboundBlock(fromNodeId);
-  const promoteMs = host.promoteCoolingMs?.(fromNodeId) ?? 0;
-  if (!block && promoteMs <= 0 && breaker.shouldAcceptAnswer(fromNodeId)) {
+  if (!block && breaker.shouldAcceptAnswer(fromNodeId)) {
     breaker.noteInboundAccepted?.(fromNodeId);
     breaker.noteAnswerAccepted?.(fromNodeId);
     return 'accepted';
   }
-  const cooldown = offerDeclineCooldown(host, fromNodeId, block, promoteMs);
+  const cooldown = offerDeclineCooldown(host, fromNodeId);
   const ctl = dcOfferDeclineCtl({
     rtcSession: msg.rtcSession || peerRtcSession(host.identity.nodeId, fromNodeId),
     to: fromNodeId,
@@ -148,7 +151,6 @@ function declineBlockedInboundOffer(
     until: cooldown.until,
     retryAfterMs: cooldown.retryAfterMs,
     epoch: decoded.epoch,
-    promote: !block && promoteMs > 0,
   });
   const signal: RtcSignalMessage = {
     rtcSession: ctl.rtcSession,
@@ -175,13 +177,8 @@ function answererCanStartDc(
   return host.dcUpgrade.dcBreaker.inboundBlock(fromNodeId) !== 'disabled';
 }
 
-function dropUnboundDecline(
-  msg: RtcSignalMessage,
-  pending: boolean,
-  upgrading: boolean,
-  inflight: boolean
-): boolean {
-  return isDcOfferDecline(msg.sdp) && !pending && !upgrading && !inflight;
+function dropUnboundDecline(msg: RtcSignalMessage, pending: boolean, inflight: boolean): boolean {
+  return isDcOfferDecline(msg.sdp) && !pending && !inflight;
 }
 
 function bufferOrStartRtcAttempt(
@@ -190,15 +187,14 @@ function bufferOrStartRtcAttempt(
   msg: RtcSignalMessage
 ): void {
   const pending = host.state.pending.has(fromNodeId);
-  const upgrading = host.state.upgrading.has(fromNodeId);
   const inflight = host.dialer.hasDcInflight(fromNodeId);
-  if (dropUnboundDecline(msg, pending, upgrading, inflight)) return;
+  if (dropUnboundDecline(msg, pending, inflight)) return;
   if (
     shouldDropUnboundRtcSignal({
       selfNodeId: host.identity.nodeId,
       fromNodeId,
       message: msg,
-      attemptExists: pending || upgrading || inflight || host.state.rtcInbox.has(fromNodeId),
+      attemptExists: pending || inflight || host.state.rtcInbox.has(fromNodeId),
     })
   )
     return;
@@ -207,15 +203,12 @@ function bufferOrStartRtcAttempt(
   const offerVerdict = declineBlockedInboundOffer(host, fromNodeId, msg);
   if (offerVerdict === 'declined') return;
   if (!pushRtcInbox(host, fromNodeId, msg)) return;
-  const attempt = peerInitiatedRtcAttemptInput({
+  const start = shouldStartPeerInitiatedDc({
     dcCapable: answererCanStartDc(host, fromNodeId, offerVerdict),
     dcInflight: inflight,
-    upgrading,
-    live: host.state.live.get(fromNodeId),
+    hasOpenDc: host.hasOpenDc(fromNodeId),
   });
-  if (shouldStartRtcAttempt(attempt)) {
-    host.maybeUpgrade(fromNodeId, { cooldown: false, userPath: true, peerInitiated: true });
-  }
+  if (start) host.startPeerInitiatedDc(fromNodeId);
 }
 
 export function receiveRtcSignal(

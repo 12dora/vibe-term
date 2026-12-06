@@ -9,6 +9,7 @@ import {
 import type { LinkSession } from '@vibeterm/shared/link';
 import type { ShareScope } from '@vibeterm/shared/share';
 import type { ClientIpHeader } from './client-ip-header';
+import type { PathSwitchEvent } from './path-switch-events';
 import type { CidrSet } from './trusted-proxy-cidrs';
 import { type DispatchContext, requestDispatchContext } from './types';
 
@@ -93,6 +94,8 @@ export type PeerLinkProvider = {
   listReach(): Map<string, PeerReachKind>;
   listUplinkOnline?(): ReadonlySet<string>;
   transportOf?(nodeId: string): PeerTransportKind | null;
+  /** 当前 live 会话（不拨号）；A15 顺延迁移据此确认目标仍是 live。 */
+  liveLinkOf?(nodeId: string): LinkSession | null;
   rttOf?(nodeId: string): number | null;
   rttForNode?(nodeId: string): number;
   rttForLink?(link: LinkSession): number;
@@ -100,6 +103,8 @@ export type PeerLinkProvider = {
   relayPresenceOf?(nodeId: string): string[] | undefined;
   linkSinceAtOf?(nodeId: string): number | null;
   onNodeEvent(cb: (event: NodeEventPayload) => void): () => void;
+  /** 选路换了 live（A15）：入口转发把旧 live 上可续传的 ws 长流迁过去。 */
+  onPathSwitch?(cb: (event: PathSwitchEvent) => void): () => void;
 };
 
 export type HttpStreamOpen = {

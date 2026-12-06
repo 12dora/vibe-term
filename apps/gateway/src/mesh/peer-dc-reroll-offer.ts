@@ -1,5 +1,4 @@
 import type { RtcSignalMessage } from './mesh-deps';
-import type { LivePeer } from './peer-reconnect-wake';
 import type { RtcSignalInboxEntry } from './peer-rtc-wake';
 import { peerRtcSession } from './rtc/ice';
 import { rtcLog } from './rtc/rtc-log';
@@ -14,36 +13,38 @@ export type RerollOfferIgnoreReason =
   | 'role'
   | 'cooldown';
 
+/** 对端全部打开的 DC 路径合起来的视图：最高 epoch，任一报过 reroll 能力即认。 */
+export type OpenDcView = { rerollCapable: boolean; rtcEpoch?: number };
+
 export type RerollOfferIgnoreInput = {
-  live: LivePeer | undefined;
+  dc: OpenDcView | undefined;
   offerEpoch: number | undefined;
   inflight: boolean;
   isAnswerer: boolean;
+  /** 应答侧限速 / disabled 是否放行；回应本端 reroll-request 的绕过已经算在里面（disabled 不绕过）。 */
   answererAllows: boolean;
-  /** 对端 offer 对应本端仍在结果窗口内的 `link.reroll-request` 时绕过应答冷却。 */
-  respondsToOurRequest?: boolean;
 };
 
 /**
- * 已是 dc 的重掷 offer 才需要拦截。其它信令交回常规投递（`skip`）。
+ * 已有打开的 DC 路径（live 或 standby）时的新 offer 才需要拦截。其它信令交回常规投递（`skip`）。
  * `budget` 留给日志口径；接对端 offer 不再用它做门闩。
  */
 export function rerollOfferIgnoreReason(
   input: RerollOfferIgnoreInput
 ): RerollOfferIgnoreReason | 'skip' | null {
-  const { live } = input;
-  if (!live || live.transport !== 'dc') return 'skip';
-  if (live.rerollCapable !== true) return 'not-capable';
+  const { dc } = input;
+  if (!dc) return 'skip';
+  if (!dc.rerollCapable) return 'not-capable';
   if (
-    live.rtcEpoch !== undefined &&
+    dc.rtcEpoch !== undefined &&
     input.offerEpoch !== undefined &&
-    input.offerEpoch <= live.rtcEpoch
+    input.offerEpoch <= dc.rtcEpoch
   ) {
     return 'epoch';
   }
   if (input.inflight) return 'inflight';
   if (!input.isAnswerer) return 'role';
-  if (!input.answererAllows && !input.respondsToOurRequest) return 'cooldown';
+  if (!input.answererAllows) return 'cooldown';
   return null;
 }
 

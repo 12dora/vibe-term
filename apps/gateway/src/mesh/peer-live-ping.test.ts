@@ -50,16 +50,15 @@ describe('notePeerPingTick', () => {
 
 describe('peerPingStep', () => {
   test('retiring DC is still checked; a live row that is no longer current is skipped', () => {
-    const retiring = live({}) as LivePeer & { transport: string; retiring: boolean };
+    const retiring = live({});
     retiring.transport = 'dc';
     retiring.retiring = true;
-    const set = new Set<LivePeer>([retiring]);
-    expect(peerPingStep(retiring, undefined, set, 40)).toBe('ping');
-    expect(peerPingStep(retiring, undefined, set, 40)).toBe('ping');
-    expect(peerPingStep(retiring, undefined, set, 40)).toBe('drop-retire');
+    expect(peerPingStep(retiring, true, 40)).toBe('ping');
+    expect(peerPingStep(retiring, true, 40)).toBe('ping');
+    expect(peerPingStep(retiring, true, 40)).toBe('drop');
 
     const gone = live({});
-    expect(peerPingStep(gone, undefined, undefined, 40)).toBe('skip');
+    expect(peerPingStep(gone, false, 40)).toBe('skip');
   });
 });
 

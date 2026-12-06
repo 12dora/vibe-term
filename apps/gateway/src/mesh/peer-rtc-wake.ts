@@ -4,6 +4,7 @@ import type { RtcSignalMessage } from './mesh-deps';
 import { declineIncomingWake } from './peer-wake-decline';
 import {
   RTC_WAKE_MAX_SKEW_MS,
+  type RtcSignalListener,
   type RtcSignaling,
   type RtcWakeFields,
   decodeSdpSignal,
@@ -30,19 +31,26 @@ export type RtcSignalInboxEntry = {
   receivedAt: number;
 };
 
+/**
+ * 投给本对端的 DC 握手监听者。只有仍订阅着且没有明确拒收（返回 false）的监听者算消费；
+ * 没人消费的信令回落到 rtcInbox / 对端发起的新 attempt（已建成的 DC 不吞新 offer 与新 epoch 候选）。
+ */
 export function deliverRtcSignal(
-  listeners: Set<(message: RtcSignalMessage) => void> | undefined,
+  listeners: Set<RtcSignalListener> | undefined,
   message: RtcSignalMessage
 ): boolean {
   if (!listeners || listeners.size === 0) return false;
+  let consumed = false;
   for (const listener of [...listeners]) {
+    let result: unknown = false;
     try {
-      listener(message);
+      result = listener(message);
     } catch {
       // listener errors must not break signaling
     }
+    if (result !== false && listeners.has(listener)) consumed = true;
   }
-  return listeners.size > 0;
+  return consumed;
 }
 
 export function shouldDropUnboundRtcSignal(input: {
@@ -57,52 +65,13 @@ export function shouldDropUnboundRtcSignal(input: {
   return answerToOfferer || Boolean(input.message.candidate && !input.attemptExists);
 }
 
-export function shouldStartRtcAttempt(input: {
-  allow: boolean;
-  pending: boolean;
-  upgrading: boolean;
-  inflight?: boolean;
-  live: boolean;
-  wantsUpgrade: boolean;
-}): boolean {
-  return (
-    input.allow &&
-    !input.pending &&
-    !input.upgrading &&
-    !input.inflight &&
-    (!input.live || input.wantsUpgrade)
-  );
-}
-
-export type PeerUpgradeOpts = {
-  cooldown: boolean;
-  userPath?: boolean;
-  peerInitiated?: boolean;
-};
-
-/** 对端发起的 DC（wake / 未绑定 offer）：冷却中也要建 PC，已是 dc 则不再拨。 */
-export function peerInitiatedRtcAttemptInput(input: {
+/** 对端发起的 DC（wake / 未绑定 offer）：冷却中也要建 PC；已有任一打开的 DC 路径或在途则不拨。 */
+export function shouldStartPeerInitiatedDc(input: {
   dcCapable: boolean;
   dcInflight: boolean;
-  upgrading: boolean;
-  live: RtcWakeLivePeer | undefined;
-}): {
-  allow: boolean;
-  pending: boolean;
-  upgrading: boolean;
-  inflight: boolean;
-  live: boolean;
-  wantsUpgrade: boolean;
-} {
-  const live = input.live;
-  return {
-    allow: input.dcCapable,
-    pending: input.dcInflight,
-    upgrading: input.upgrading,
-    inflight: input.dcInflight,
-    live: Boolean(live),
-    wantsUpgrade: live ? live.transport !== 'dc' : false,
-  };
+  hasOpenDc: boolean;
+}): boolean {
+  return input.dcCapable && !input.dcInflight && !input.hasOpenDc;
 }
 
 export function restoreRtcInbox(
@@ -116,8 +85,8 @@ export function restoreRtcInbox(
 }
 
 export function replayRtcInbox(
-  set: Set<(message: RtcSignalMessage) => void>,
-  cb: (message: RtcSignalMessage) => void,
+  set: Set<RtcSignalListener>,
+  cb: RtcSignalListener,
   inbox: Map<string, RtcSignalInboxEntry[]>,
   peerNodeId: string,
   queued: RtcSignalInboxEntry[]
@@ -160,23 +129,20 @@ export type RtcWakePorts = {
   sendRtcSignal: (peerNodeId: string, msg: RtcSignalMessage) => void;
   dcCapable: (nodeId: string) => boolean;
   dcBreaker?: RtcDialBreaker;
-  maybeUpgrade: (nodeId: string, opts: PeerUpgradeOpts) => void;
+  /** 对端发起的 DC：本端作 offerer 起拨，结果登记为路径。 */
+  startPeerInitiatedDc: (nodeId: string) => void;
   stopSignal: () => AbortSignal;
   stopped: () => boolean;
   isTrusted: (nodeId: string) => boolean;
-  live: () => Map<string, RtcWakeLivePeer>;
+  /** 信令走哪条路径的 ctl：优先非 DC 的 live，其次任一非 DC 路径；没有则走 uplink。 */
+  ctlPathFor: (nodeId: string) => RtcWakeLivePeer | undefined;
+  hasOpenDc: (nodeId: string) => boolean;
   shouldTryDc: (nodeId: string) => boolean;
-  pending: () => Map<string, Promise<unknown>>;
-  upgrading: () => Map<string, Promise<unknown>>;
-  wantsUpgrade: (live: RtcWakeLivePeer) => boolean;
-  getLink: (nodeId: string) => Promise<unknown>;
-  rtcListeners: () => Map<string, Set<(msg: RtcSignalMessage) => void>>;
+  rtcListeners: () => Map<string, Set<RtcSignalListener>>;
   rtcInbox: () => Map<string, RtcSignalInboxEntry[]>;
   hasDcInflight?: (nodeId: string) => boolean;
   sendPeerCtl: (live: RtcWakeLivePeer, payload: Record<string, unknown>) => void;
   uplinkSendCtl: (payload: UplinkRtcSignal) => void;
-  /** 路由层 DC 晋升退避剩余毫秒（0 = 不在退避）。 */
-  promoteCoolingMs?: (nodeId: string) => number;
 };
 
 export class RtcWakeGate {
@@ -239,9 +205,9 @@ export class RtcWakeGate {
       ...(msg.sdp ? { sdp: msg.sdp } : {}),
       ...(msg.candidate ? { candidate: msg.candidate } : {}),
     };
-    const live = this.ports.live().get(peerNodeId);
-    if (live && live.transport !== 'dc') {
-      this.ports.sendPeerCtl(live, payload);
+    const path = this.ports.ctlPathFor(peerNodeId);
+    if (path) {
+      this.ports.sendPeerCtl(path, payload);
       return;
     }
     try {
@@ -281,21 +247,14 @@ export class RtcWakeGate {
     }
     rtcLog('signal recv', { peer: fromNodeId, kind: 'wake' });
     if (this.refuseWake(fromNodeId, msg)) return;
-    const live = this.ports.live().get(fromNodeId);
-    if (
-      !shouldStartRtcAttempt(
-        peerInitiatedRtcAttemptInput({
-          dcCapable: this.ports.dcCapable(fromNodeId),
-          dcInflight: this.ports.hasDcInflight?.(fromNodeId) === true,
-          upgrading: this.ports.upgrading().has(fromNodeId),
-          live,
-        })
-      )
-    ) {
-      return;
-    }
+    const start = shouldStartPeerInitiatedDc({
+      dcCapable: this.ports.dcCapable(fromNodeId),
+      dcInflight: this.ports.hasDcInflight?.(fromNodeId) === true,
+      hasOpenDc: this.ports.hasOpenDc(fromNodeId),
+    });
+    if (!start) return;
     this.ports.dcBreaker?.noteInboundAccepted(fromNodeId);
-    this.ports.maybeUpgrade(fromNodeId, { cooldown: false, userPath: true, peerInitiated: true });
+    this.ports.startPeerInitiatedDc(fromNodeId);
   }
 
   private refuseWake(fromNodeId: string, msg: RtcSignalMessage): boolean {
@@ -307,7 +266,6 @@ export class RtcWakeGate {
       fromNodeId,
       msg,
       send: (signal) => this.sendRtcSignal(fromNodeId, signal),
-      promoteCoolingMs: this.ports.promoteCoolingMs?.(fromNodeId) ?? 0,
     });
   }
 
@@ -436,7 +394,7 @@ export class RtcWakeGate {
 
   dispatchRtcWake(peerNodeId: string, opts?: { gated?: boolean }): void {
     if (this.ports.identity.nodeId.toLowerCase() < peerNodeId.toLowerCase()) return;
-    if (this.ports.live().get(peerNodeId)?.transport === 'dc') {
+    if (this.ports.hasOpenDc(peerNodeId)) {
       this.releaseRtcWakeAttempt(peerNodeId);
       return;
     }

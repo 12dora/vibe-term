@@ -67,7 +67,7 @@ attempt 清零 + 撤在途定时器 + 立刻 open；已连上或正在连时不�
 
 **H2-a 前台拨号竞速**（新文件 `mesh/peer-dial-race.ts`）
 
-`PeerManager.dial()` 增加 `opts.foreground`，只有 `getLink()` 传 true；后台升级扫描仍走顺序拨号，
+`PeerManager.dial()` 增加 `opts.foreground`，只有 `getLink()` 传 true；后台补路径（`ensurePaths`）走单传输拨号，
 DC 照拿满 `CONNECT_TIMEOUT_MS = 15 s`。前台预算全部进 `nestedDialBudgetsMs(rtt)`（无样本按 800 ms，不是 LAN）：
 
 | 常量 | 无样本 | 含义 |
@@ -97,9 +97,8 @@ await——否则「只有 DC 可达、没有中继」的对端会永远连不�
 **H3-b 指纹变化重置 uplink 退避**：`UplinkClient.resetBackoff()` / `UplinkPool.resetBackoff()`，
 由 `PeerManager.syncLocalFingerprint()` 在 `endpointBackoff.resetAll()` 旁调用。
 
-顺带修掉两个会被新竞速踩到的 bug：`getLink()` 拿到活链路后立刻从 `pending` 摘掉本次 attempt
-（否则败者收尾期间会一直挡住 `forceDcProbe` 与后台升级）；`DcUpgradeCoordinator.maybeUpgrade()` 因
-`pending`/`upgrading` 合并时补排一次 `scheduleCoalescedUpgrade()`（否则合并后的重试可能丢）。
+顺带修掉一个会被新竞速踩到的 bug：`getLink()` 拿到活链路后立刻从 `pending` 摘掉本次 attempt
+（否则败者收尾期间会一直挡住 `forceDcProbe` 与后台补路径）。
 
 ## 陈旧窗口与验证
 

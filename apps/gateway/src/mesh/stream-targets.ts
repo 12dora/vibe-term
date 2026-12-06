@@ -14,7 +14,6 @@ import {
   httpHeadTimeoutMs,
   wrapUploadDestination,
 } from './forwarder-attempt-deadline';
-import { noteHttpResponseHead } from './live-http-migratable';
 import { parseOpenPayload } from './peer-protocol';
 import { attachMeshPeerMarker } from './peer-request-marker';
 import {
@@ -231,7 +230,7 @@ export async function acceptHttpStream(
   const responseHeaders = authResponseHeaders(headerRecord(response.headers), verified);
 
   try {
-    await writeHttpHead(stream, method, response.status, responseHeaders);
+    await writeHttpHead(stream, response.status, responseHeaders);
     responseReader = response.body?.getReader() ?? null;
     if (
       !(await pumpToLink(responseReader, stream, () => {
@@ -254,11 +253,9 @@ export async function acceptHttpStream(
 
 async function writeHttpHead(
   stream: LinkStream,
-  method: string,
   status: number,
   headers: Record<string, string>
 ): Promise<void> {
-  noteHttpResponseHead(stream, method, status, headers);
   await stream.write(encodeJsonBytes({ status, headers }), { head: true });
 }
 
@@ -269,7 +266,7 @@ async function writeHttpResponse(
   body: string
 ): Promise<void> {
   try {
-    await writeHttpHead(stream, 'GET', status, headers);
+    await writeHttpHead(stream, status, headers);
     if (body) await stream.write(new TextEncoder().encode(body));
     await stream.end();
   } catch {
@@ -388,7 +385,6 @@ export async function openHttpStream(
       abort: signal,
     });
     gotHead = true;
-    noteHttpResponseHead(stream, payload.method, head.status, head.headers);
     if (!stopUpload.signal.aborted) stopUpload.abort();
     try {
       await upload.reader?.cancel();

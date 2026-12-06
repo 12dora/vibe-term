@@ -5,7 +5,6 @@ import {
   hostFromWsUrl,
   rankPeerEndpoints,
 } from './address-class';
-import { debugLine } from './mesh-log';
 import { parseEndpoints } from './peer-dc-upgrade';
 import { raceWsSecureDial } from './peer-dial-race';
 import {
@@ -15,6 +14,7 @@ import {
   noteWsRaceFailure,
 } from './peer-direct-attempt';
 import { dedupeRankedPeerEndpoints } from './peer-endpoint-backoff';
+import type { RegisterPath } from './peer-live-types';
 import {
   PEER_LAN_DIAL_TIMEOUT_MS,
   PEER_WS_DIAL_STAGGER_MS,
@@ -24,13 +24,12 @@ import {
 } from './peer-manager-state';
 import type { PeerLinkFactory } from './peer-manager-types';
 import { type DirectDialLimiter, abortable, quiet } from './peer-ws-race';
-import { NodeUnreachableError, type PeerTransportKind } from './types';
+import { NodeUnreachableError } from './types';
 
 export type PeerDialInflightMode = 'foreground' | 'background';
 
 /**
- * 同一对端的拨号槽：前台复用已在途的 Promise，后台（含 ws 重赛）遇到在途则放弃。
- * 与 `dcInflight` 同一套语义，避免两条 ws 同时 track 把重赛 park 掉。
+ * 同一对端的 ws 拨号槽：前台复用已在途的 Promise，后台（补路径、重掷）遇到在途则放弃。
  */
 export function sharePeerDialInflight<T>(
   map: Map<string, Promise<T | null>>,
@@ -54,24 +53,11 @@ export function sharePeerDialInflight<T>(
   return work;
 }
 
-/** live 已不是要换掉的那条：关重赛 session，不二次记预算。 */
-export function dropStaleWsReroll(
-  state: PeerManagerState,
-  nodeId: string,
-  session: LinkSession,
-  expectedLive: LinkSession | null | undefined
-): boolean {
-  if (state.live.get(nodeId)?.session === expectedLive) return false;
-  quiet(() => session.close('reroll-stale'));
-  debugLine('[mesh][rtc]', `reroll_stale peer=${nodeId.slice(0, 8)} transport=ws-secure`);
-  return true;
-}
-
 export type WsSecureDialOpts = {
   bypassBackoff?: boolean;
   endpoints?: string[];
-  mode?: 'foreground' | 'reroll';
-  expectedLive?: LinkSession | null;
+  /** background：补路径 / 重掷；遇到同对端 ws 拨号在途就放弃。 */
+  mode?: PeerDialInflightMode;
 };
 
 export type WsSecureDialHost = {
@@ -83,17 +69,7 @@ export type WsSecureDialHost = {
   interfacesFn: () => Record<string, RankableIfaceAddr[] | undefined>;
   listenPort: () => number | undefined;
   rememberKeys: (session: LinkSession, sendKey?: Uint8Array, recvKey?: Uint8Array) => void;
-  track: (
-    session: LinkSession,
-    peerNodeId: string,
-    transport: PeerTransportKind,
-    initiatedBy: string,
-    gen: number,
-    quiesceCapable?: boolean,
-    remoteAddress?: string | null,
-    dcAttemptId?: string | null,
-    rtcEpoch?: number
-  ) => LinkSession | null;
+  registerPath: RegisterPath;
 };
 
 function keepWs(
@@ -101,24 +77,16 @@ function keepWs(
   session: LinkSession,
   nodeId: string,
   gen: number,
-  remoteAddress: string | null,
-  opts?: WsSecureDialOpts
+  remoteAddress: string | null
 ): LinkSession | null {
-  if (
-    opts?.mode === 'reroll' &&
-    dropStaleWsReroll(host.state, nodeId, session, opts.expectedLive)
-  ) {
-    return null;
-  }
-  return host.track(
+  return host.registerPath({
     session,
-    nodeId,
-    'ws-secure',
-    host.state.identity.nodeId,
+    peerNodeId: nodeId,
+    transport: 'ws-secure',
+    initiatedBy: host.state.identity.nodeId,
     gen,
-    false,
-    remoteAddress
-  );
+    meta: { remoteAddress },
+  });
 }
 
 export async function connectWsSecure(
@@ -138,7 +106,7 @@ export async function connectWsSecure(
           quiet(() => session.close('stopped'));
           throw new NodeUnreachableError(nodeId, 'peer manager stopped');
         }
-        const kept = keepWs(host, session, nodeId, gen, null, opts);
+        const kept = keepWs(host, session, nodeId, gen, null);
         if (kept) return kept;
       }
     } catch (err) {
@@ -188,5 +156,5 @@ export async function connectWsSecure(
   const winner = raced.winner;
   if (!winner) return null;
   host.rememberKeys(winner.session, winner.sendKey, winner.recvKey);
-  return keepWs(host, winner.session, winner.peerNodeId, gen, hostFromWsUrl(winner.url), opts);
+  return keepWs(host, winner.session, winner.peerNodeId, gen, hostFromWsUrl(winner.url));
 }

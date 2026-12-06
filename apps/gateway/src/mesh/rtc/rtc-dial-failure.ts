@@ -29,16 +29,12 @@ const INTENTIONAL_DC_LOSS = new Set([
   'replaced',
   'stale',
   'not-trusted',
-  'lower-priority',
-  'simultaneous-dial',
   'superseded',
   'dc-declined',
-  'dc-promote-reject',
-  'dc-promote-backoff',
-  'route-measure-reject',
   'route-relay',
   'stale-link',
-  'reroll-stale',
+  'dial-race-lost',
+  'paused',
 ]);
 
 /** 建链后的 DC 损失也计入拨号熔断的 kind（不论由哪次 attempt 引起）。 */

@@ -324,7 +324,6 @@ export class Forwarder {
         if (
           !shouldRetryAuthorized(err, attempt, opts.attempts, opts.rawBody, {
             method: opts.method,
-            nodeId: opts.nodeId,
             link: opts.openedLink.current,
           })
         )
@@ -444,7 +443,6 @@ export class Forwarder {
             attempt,
             err,
             canReplay: replay.canReplay,
-            nodeId,
             link,
           })
         ) {
