@@ -69,7 +69,7 @@ export class PaneOutputCoalescer {
     options: PaneOutputCoalescerOptions = {}
   ) {
     this.flushBytes = options.flushBytes ?? DEFAULT_PANE_OUTPUT_FLUSH_BYTES;
-    this.schedule = options.schedule ?? queueMicrotask;
+    this.schedule = options.schedule ?? ((task) => queueMicrotask(task));
   }
 
   push(key: string, frame: GatewayTerminalData): void {

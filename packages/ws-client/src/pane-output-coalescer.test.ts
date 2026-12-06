@@ -166,6 +166,22 @@ describe('PaneOutputCoalescer 默认微任务合并', () => {
     expect(harness.texts()).toEqual(['a', 'b']);
   });
 
+  test('默认调度不以方法形式调用 queueMicrotask（浏览器里会抛 Illegal invocation）', async () => {
+    const original = globalThis.queueMicrotask;
+    globalThis.queueMicrotask = function (this: unknown, task: VoidFunction) {
+      if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
+      original(task);
+    } as typeof queueMicrotask;
+    try {
+      const harness = createDefaultHarness();
+      harness.coalescer.push('dev:%1', frame('%1', 'a'));
+      await Promise.resolve();
+      expect(harness.texts()).toEqual(['a']);
+    } finally {
+      globalThis.queueMicrotask = original;
+    }
+  });
+
   test('控制事件的 flush 立即下发，微任务到点不再补发空帧', async () => {
     const harness = createDefaultHarness();
 
