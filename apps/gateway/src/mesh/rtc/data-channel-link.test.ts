@@ -10,7 +10,7 @@ import {
 import { FANOUT_MAX_PENDING_BYTES, fanoutDataChannel } from './channel-fanout';
 import { DC_HIGH_WATER_BYTES } from './data-channel-carrier';
 import { fastPathCoolingFor, resetFastPathDesyncForTest } from './data-channel-fast-path';
-import { DC_FLUSH_RETRY_MS, DataChannelLink } from './data-channel-link';
+import { DC_CALLBACK_GUARD_MS, DC_FLUSH_RETRY_MS, DataChannelLink } from './data-channel-link';
 import {
   FRAGMENT_HEADER_SIZE,
   FRAGMENT_SEND_PAYLOAD_SIZE,
@@ -34,7 +34,6 @@ function livenessOpts(clock: FakeClock, peer = 'peer-b') {
     now: clock.now,
     setTimeoutFn: clock.setTimeout,
     clearTimeoutFn: clock.clearTimeout,
-    setImmediateFn: (fn: () => void) => void clock.setTimeout(fn, 0),
   };
 }
 
@@ -596,10 +595,8 @@ describe('DataChannelLink', () => {
     b.dropSendsFromReceiveCallback = true;
     a.holdReceiveCallbackMs = 1;
     b.holdReceiveCallbackMs = 1;
-    // 假通道把原生栈挂住 1 ms：用慢于它的宏任务模拟「栈尚未展开」，验证放行只等回调释放
-    const slowUnwind = (fn: () => void) => void setTimeout(fn, 3);
-    const left = new DataChannelLink(a, { liveness: false, setImmediateFn: slowUnwind });
-    const right = new DataChannelLink(b, { liveness: false, setImmediateFn: slowUnwind });
+    const left = new DataChannelLink(a, { liveness: false });
+    const right = new DataChannelLink(b, { liveness: false });
     const muxA = new LinkMux(left, { role: 'initiator', streamWindow: 1024 });
     const muxB = new LinkMux(right, { role: 'acceptor', streamWindow: 1024 });
     const incoming = new Promise<import('@vibeterm/shared/link').LinkStream>((resolve) =>
@@ -774,7 +771,6 @@ describe('DataChannelLink fast path (peer-rt)', () => {
         now: clock.now,
         setTimeoutFn: clock.setTimeout,
         clearTimeoutFn: clock.clearTimeout,
-        setImmediateFn: (fn) => void clock.setTimeout(fn, 0),
       });
       right.attachFastChannel(fb);
       const keystroke = fragmentFrame(1, new Uint8Array([1]))[0] as Uint8Array;
@@ -793,7 +789,7 @@ describe('DataChannelLink fast path (peer-rt)', () => {
     expect(replyAt(true)).toBe(base);
   });
 
-  test('outbound after an inbound callback goes out on the next macrotask, not after 8 ms', () => {
+  test('outbound after an inbound callback goes out after the short guard, not after 8 ms', () => {
     const clock = new FakeClock();
     const [a, b] = pairDataChannels('peer');
     const right = new DataChannelLink(b, {
@@ -801,13 +797,12 @@ describe('DataChannelLink fast path (peer-rt)', () => {
       now: clock.now,
       setTimeoutFn: clock.setTimeout,
       clearTimeoutFn: clock.clearTimeout,
-      setImmediateFn: (fn) => void clock.setTimeout(fn, 0),
     });
     for (let round = 0; round < 3; round++) {
       a.sendMessageBinary(fragmentFrame(round + 1, new Uint8Array([1]))[0] as Uint8Array);
       void right.send(new Uint8Array([2]));
       expect(b.sent.length).toBe(round);
-      clock.advance(0);
+      clock.advance(DC_CALLBACK_GUARD_MS);
       expect(b.sent.length).toBe(round + 1);
     }
     right.close();

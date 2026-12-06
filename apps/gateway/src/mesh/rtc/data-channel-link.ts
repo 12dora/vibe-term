@@ -28,6 +28,8 @@ import { exitRtcLogContext, rtcLog } from './rtc-log';
 import { logDataChannelClosed } from './rtc-peer-helpers';
 
 export const DC_FLUSH_RETRY_MS = 8;
+/** 原生回调返回后仍视作回调栈内的短窗口：send 落在窗口内会被原生层静默吞掉。 */
+export const DC_CALLBACK_GUARD_MS = 2;
 
 export type DataChannelLinkOptions = RtcLivenessClock & {
   reassembler?: FrameReassembler;
@@ -40,8 +42,6 @@ export type DataChannelLinkOptions = RtcLivenessClock & {
   /** 两端都通告了 peer-rt：从本 Link 的第一条可靠消息起计数，并接受 attachFastChannel。 */
   fastPath?: boolean;
   fastCopyDelayMs?: number;
-  /** 原生回调栈展开后的下一个宏任务；默认 setImmediate。 */
-  setImmediateFn?: (fn: () => void) => void;
 };
 
 type QueueItem = {
@@ -83,7 +83,6 @@ export class DataChannelLink implements ByteTransport {
   private proofGeneration: number | undefined;
   private readonly setTimeoutFn: (fn: () => void, ms: number) => unknown;
   private readonly clearTimeoutFn: (handle: unknown) => void;
-  private readonly setImmediateFn: (fn: () => void) => void;
   private pendingPing = false;
   private pendingPong = false;
   private flushActive = false;
@@ -102,7 +101,6 @@ export class DataChannelLink implements ByteTransport {
     this.setTimeoutFn = opts?.setTimeoutFn ?? defaultSetTimeout;
     this.clearTimeoutFn =
       opts?.clearTimeoutFn ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
-    this.setImmediateFn = opts?.setImmediateFn ?? ((fn) => void setImmediate(fn));
     this.fast = opts?.fastPath
       ? new DcFastPath({
           peer: this.peer,
@@ -271,13 +269,13 @@ export class DataChannelLink implements ByteTransport {
     }
   }
 
-  /** 原生回调栈内不能 send：回调返回后的下一个宏任务才放行并 flush。 */
+  /** 原生回调栈内不能 send：回调返回 DC_CALLBACK_GUARD_MS 后才放行并 flush，不再等 8 ms 重试。 */
   private deferFlush(releaseCallback = false): void {
-    this.setImmediateFn(() => {
+    this.setTimeoutFn(() => {
       if (releaseCallback) this.callbackDepth = Math.max(0, this.callbackDepth - 1);
       if (this.closed) return;
       this.flush();
-    });
+    }, DC_CALLBACK_GUARD_MS);
   }
 
   private flush(): void {
