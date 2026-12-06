@@ -324,6 +324,20 @@ describe('findAppCursor', () => {
     expect(findAppCursor([wide], 4)).toEqual({ row: 0, col: 1 });
   });
 
+  test('P3-1：宽字符折行留下的行尾反色 spacer-head 不算候选', () => {
+    const wrapped = makeRow(0, [
+      makeCell(0, 'a'),
+      makeCell(1, 'b'),
+      inverse(makeCell(2, '', 'spacer-head')),
+    ]);
+    const next = makeRow(1, [
+      inverse(makeCell(0, '中', 'wide')),
+      inverse(makeCell(1, '', 'spacer-tail')),
+      makeCell(2, ''),
+    ]);
+    expect(findAppCursor([wrapped, next], 3)).toEqual({ row: 1, col: 0 });
+  });
+
   test('超出列宽的格子不参与', () => {
     expect(findAppCursor([row(0, '...#')], 3)).toBeNull();
   });

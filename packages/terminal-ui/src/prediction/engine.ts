@@ -19,7 +19,6 @@ import {
   skipPending,
   span,
 } from './cells';
-import { InputBreak } from './input-break';
 
 export { PREDICTION_MAX_GRAPHEMES, anchoredFrame, printableGraphemes } from './cells';
 
@@ -79,7 +78,7 @@ class Engine implements PredictionEngine {
   private cachedOverlay: PredictionOverlay | null = null;
   private cachedVersion = -1;
   private inTui = true;
-  private readonly inputBreak = new InputBreak();
+  private lastRaw: PredictionFrame | null = null;
 
   constructor(
     private readonly textWidth: (text: string) => 1 | 2,
@@ -102,34 +101,32 @@ class Engine implements PredictionEngine {
       return;
     }
     const view = anchoredFrame(frame, this.inTui);
-    this.observe(view ?? frame);
+    this.observe(frame, view);
     if (!view) {
       this.clearAll();
       return;
     }
-    if (at < this.suspendedUntil) this.endEpoch();
-    else if (!this.predictInput(data, view, at)) this.noteBreak(view);
+    if (at < this.suspendedUntil || !this.predictInput(data, view, at)) this.endEpoch();
   }
 
   breakRun(): void {
-    this.noteBreak(this.lastFrame);
+    this.endEpoch();
   }
 
   onFrame(frame: PredictionFrame): void {
     const view = anchoredFrame(frame, this.inTui);
-    this.observe(view ?? frame);
+    this.observe(frame, view);
     if (!view) {
       this.clearAll();
       return;
     }
     this.validateAll(view, this.now());
-    this.inputBreak.settle(cursorPosition(view), (epoch) =>
-      this.predictions.some((p) => p.epoch <= epoch)
-    );
   }
 
+  /** 关闭时若当前画面已不可预测（备用屏 / 鼠标上报 / 应用自绘光标），立即清掉既有预测，不计误判 */
   setPredictInTui(enabled: boolean): void {
     this.inTui = enabled;
+    if (!enabled && this.lastRaw && !anchoredFrame(this.lastRaw, false)) this.clearAll();
   }
 
   tick(): void {
@@ -170,7 +167,6 @@ class Engine implements PredictionEngine {
   reset(): void {
     this.clearAll();
     this.generation = null;
-    this.inputBreak.reset();
   }
 
   overlay(): PredictionOverlay | null {
@@ -219,22 +215,14 @@ class Engine implements PredictionEngine {
     this.version += 1;
   }
 
-  private observe(frame: PredictionFrame): void {
+  /** view 为锚定后的帧（对账用）；raw 留作开关切换时按旧规则判定 */
+  private observe(raw: PredictionFrame, view: PredictionFrame | null): void {
+    const frame = view ?? raw;
     if (this.generation !== null && this.generation !== frame.generation) this.clearAll();
     this.generation = frame.generation;
     if (this.lastFrame?.viewportTop !== frame.viewportTop && this.hasVisible()) this.touch();
     this.lastFrame = frame;
-  }
-
-  private noteBreak(frame: PredictionFrame | null): void {
-    this.inputBreak.note(this.next ?? (frame ? cursorPosition(frame) : null), this.epoch);
-    this.endEpoch();
-  }
-
-  /** 新 epoch 的首字：打断它的输入已被服务器处理且窗口内无误判时直接可见，否则先暂定 */
-  private openEpoch(): void {
-    if (this.run.length > 0 || this.predictions.some((p) => p.epoch === this.epoch)) return;
-    if (this.inputBreak.take() && this.recentMismatches === 0) this.confirmedEpochs.add(this.epoch);
+    this.lastRaw = raw;
   }
 
   private endEpoch(): void {
@@ -281,9 +269,7 @@ class Engine implements PredictionEngine {
       return Array.from(data).every(() => this.predictBackspace(frame, at));
     }
     const graphemes = printableGraphemes(data);
-    if (!graphemes) return false;
-    this.openEpoch();
-    return graphemes.every((g) => this.predictChar(g, frame, at));
+    return graphemes?.every((g) => this.predictChar(g, frame, at)) ?? false;
   }
 
   /** 连续输入已全部落定、真实光标却不在接续位置（被别处挪走）：放弃旧锚点，重新暂定 */

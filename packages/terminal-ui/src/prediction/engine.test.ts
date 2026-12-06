@@ -119,11 +119,6 @@ function setup() {
   };
 }
 
-/** 发出方向键但服务器尚未处理：下一 epoch 回到暂定 */
-function pendingBreak(t: ReturnType<typeof setup>): void {
-  t.type('\x1b[D');
-}
-
 /** 先打一个字并等回显，让当前 epoch 进入已确认状态 */
 function confirmEpoch(t: ReturnType<typeof setup>): void {
   t.type('a');
@@ -153,9 +148,8 @@ describe('printableGraphemes', () => {
 });
 
 describe('createPredictionEngine', () => {
-  test('打断未被处理时新 epoch 先暂定不画，确认一次后后续预测立即画出', () => {
+  test('新 epoch 先暂定不画，确认一次后后续预测立即画出', () => {
     const t = setup();
-    pendingBreak(t);
     t.type('a');
     expect(t.engine.overlay()).toBeNull();
     t.echo('a');
@@ -177,7 +171,6 @@ describe('createPredictionEngine', () => {
 
   test('暂定预测在首个确认后连同同 epoch 未决预测一起显示', () => {
     const t = setup();
-    pendingBreak(t);
     t.type('ab');
     expect(t.engine.overlay()).toBeNull();
     t.echo('a');
@@ -274,7 +267,7 @@ describe('createPredictionEngine', () => {
     expect(t.engine.overlay()).toBeNull();
   });
 
-  test('Enter 结束 epoch：清预测光标，旧预测继续对账，服务器处理后首字直接显示', () => {
+  test('Enter 结束 epoch：清预测光标，旧预测继续对账，新预测重新暂定', () => {
     const t = setup();
     confirmEpoch(t);
     t.type('b');
@@ -288,8 +281,11 @@ describe('createPredictionEngine', () => {
     t.render();
     expect(t.engine.overlay()).toBeNull();
     t.type('l');
+    expect(t.engine.overlay()).toBeNull();
+    t.echo('l');
+    t.type('s');
     expect(t.engine.overlay()?.cells).toEqual([
-      { row: 1, col: 0, text: 'l', wide: false, underline: true },
+      { row: 1, col: 1, text: 's', wide: false, underline: true },
     ]);
   });
 
@@ -408,7 +404,6 @@ describe('createPredictionEngine', () => {
 
   test('非回显程序：暂定预测从不显示，超时后静默丢弃', () => {
     const t = setup();
-    pendingBreak(t);
     t.type('secret');
     expect(t.engine.overlay()).toBeNull();
     expect(t.engine.nextDeadline()).toBe(1_000 + PREDICTION_MIN_EXPIRY_MS);
@@ -459,7 +454,8 @@ describe('createPredictionEngine', () => {
     expect(t.engine.overlay()).toBeNull();
     expect(t.engine.recentMismatches).toBe(0);
     t.type('c');
-    expect(t.texts()).toEqual(['c']);
+    expect(t.engine.overlay()).toBeNull();
+    expect(t.engine.suspended).toBe(false);
   });
 
   test('密码输入、同步输出、回滚视口时不预测并清除', () => {
@@ -490,7 +486,6 @@ describe('createPredictionEngine', () => {
 
   test('暂定 epoch 里目标格已有内容时只占位不预测，也不结束 epoch', () => {
     const t = setup();
-    pendingBreak(t);
     t.screen.write('abc');
     t.screen.cursor.col = 1;
     t.type('x');
@@ -515,9 +510,64 @@ describe('createPredictionEngine', () => {
     expect(t.engine.suspended).toBe(false);
   });
 
+  test('P0-1 主路径：密码提示出现后再逐字输入密码，任何时刻都不画出，也不计误判', () => {
+    for (const inTui of [true, false]) {
+      const t = setup();
+      t.engine.setPredictInTui(inTui);
+      t.screen.cols = 80;
+      t.screen.write('$ ');
+      t.type('s');
+      t.echo('s');
+      t.type('udo ls');
+      t.echo('udo ls');
+      t.type('\r');
+      t.screen.newline();
+      t.screen.write('[sudo] password for alice: ');
+      t.render();
+      for (const char of Array.from('MyS3cr3t!')) {
+        t.type(char);
+        expect(t.engine.overlay()).toBeNull();
+        t.advance(30);
+        t.render();
+        expect(t.engine.overlay()).toBeNull();
+      }
+      t.type('\r');
+      t.advance(PREDICTION_MIN_EXPIRY_MS + 1);
+      t.engine.tick();
+      expect(t.engine.overlay()).toBeNull();
+      expect(t.engine.nextDeadline()).toBeNull();
+      expect(t.engine.recentMismatches).toBe(0);
+    }
+  });
+
+  test('P0-1：冷启动 / reset / generation 变化后直接停在密码提示符输入，不画出', () => {
+    const scenarios: Array<(t: ReturnType<typeof setup>) => void> = [
+      () => {},
+      (t) => {
+        confirmEpoch(t);
+        t.engine.reset();
+      },
+      (t) => {
+        confirmEpoch(t);
+        t.screen.generation += 1;
+        t.render();
+      },
+    ];
+    for (const prepare of scenarios) {
+      const t = setup();
+      prepare(t);
+      t.screen.write('Password: ');
+      t.render();
+      t.type('hunter2');
+      expect(t.engine.overlay()).toBeNull();
+      t.type('x');
+      t.render();
+      expect(t.engine.overlay()).toBeNull();
+    }
+  });
+
   test('空格 / 擦除预测的确认不会把暂定 epoch 转为可见', () => {
     const t = setup();
-    pendingBreak(t);
     t.type(' ');
     t.type('b');
     t.echo(' ');
@@ -529,14 +579,13 @@ describe('createPredictionEngine', () => {
 
   test('同一轮有可疑判定的 epoch 不因别的确认转为可见', () => {
     const t = setup();
-    pendingBreak(t);
     t.type('ab');
     t.screen.write('aZ');
     t.render();
     expect(t.engine.overlay()).toBeNull();
   });
 
-  test('P1-1：连续输入全部落定后光标被别处挪走，新预测改锚真实光标', () => {
+  test('P1-1：连续输入全部落定后光标被别处挪走，新预测改锚真实光标并重新暂定', () => {
     const t = setup();
     t.screen.write('$ ');
     confirmEpoch(t);
@@ -546,8 +595,11 @@ describe('createPredictionEngine', () => {
     t.screen.cursor.col = 10;
     t.render();
     t.type('X');
+    expect(t.engine.overlay()).toBeNull();
+    t.echo('X');
+    t.type('Y');
     expect(t.engine.overlay()?.cells).toEqual([
-      { row: 0, col: 10, text: 'X', wide: false, underline: true },
+      { row: 0, col: 11, text: 'Y', wide: false, underline: true },
     ]);
   });
 
@@ -560,9 +612,8 @@ describe('createPredictionEngine', () => {
     t.screen.cursor.col = 4;
     t.render();
     t.type('X');
-    expect(t.engine.overlay()?.cells).toEqual([
-      { row: 0, col: 4, text: 'X', wide: false, underline: true },
-    ]);
+    expect(t.engine.overlay()).toBeNull();
+    expect(t.engine.nextDeadline()).toBeNull();
   });
 
   test('P1-2：可见 epoch 覆盖自动建议，与建议相同的字也要等光标越过才确认', () => {
@@ -593,7 +644,6 @@ describe('createPredictionEngine', () => {
 
   test('P1-2：暂定 epoch 遇到自动建议只占位，建议消失后预测继续', () => {
     const t = setup();
-    pendingBreak(t);
     t.screen.write('$ sudo');
     t.screen.cursor.col = 2;
     t.type('s');

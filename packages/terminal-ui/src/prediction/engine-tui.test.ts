@@ -67,6 +67,19 @@ function setup(flags: Flags = {}) {
   };
 }
 
+/** 打一个字并按当前锚点（应用光标或真实光标）回显，让当前 epoch 进入已确认状态 */
+function confirm(t: ReturnType<typeof setup>, char: string): void {
+  t.type(char);
+  const app = t.screen.flags.appCursor;
+  if (app) {
+    t.screen.cells.set(app.col, char);
+    t.screen.flags.appCursor = { row: app.row, col: app.col + 1 };
+  } else {
+    t.screen.write(char);
+  }
+  t.render();
+}
+
 describe('anchoredFrame', () => {
   const base = new Screen();
 
@@ -106,19 +119,19 @@ describe('anchoredFrame', () => {
 });
 
 describe('TUI 内预测', () => {
-  test('Claude Code 式输入框：隐藏光标 + 备用屏 + 鼠标上报，按应用光标预测并确认', () => {
+  test('Claude Code 式输入框：隐藏光标 + 备用屏 + 鼠标上报，首字确认后按应用光标预测', () => {
     const t = setup({ altScreen: true, mouseReporting: true, visible: false });
     t.screen.write('> ');
     t.screen.cursor = { row: 3, col: 0 };
     t.screen.flags.appCursor = { row: 0, col: 2 };
     t.type('h');
-    t.type('i');
-    expect(t.texts()).toEqual(['2:h', '3:i']);
-    expect(t.engine.overlay()?.cursor).toEqual({ row: 0, col: 4 });
+    expect(t.engine.overlay()).toBeNull();
     t.screen.cells.set(2, 'h');
     t.screen.flags.appCursor = { row: 0, col: 3 };
     t.render();
+    t.type('i');
     expect(t.texts()).toEqual(['3:i']);
+    expect(t.engine.overlay()?.cursor).toEqual({ row: 0, col: 4 });
     t.screen.cells.set(3, 'i');
     t.screen.flags.appCursor = { row: 0, col: 4 };
     t.render();
@@ -128,82 +141,77 @@ describe('TUI 内预测', () => {
 
   test('应用光标消失（重绘中 / 多个候选）时清空预测且不计误判', () => {
     const t = setup({ altScreen: true, visible: false, appCursor: { row: 0, col: 0 } });
-    t.type('a');
-    expect(t.texts()).toEqual(['0:a']);
+    confirm(t, 'a');
+    t.type('b');
+    expect(t.texts()).toEqual(['1:b']);
     t.screen.flags.appCursor = null;
     t.render();
     expect(t.engine.overlay()).toBeNull();
     expect(t.engine.recentMismatches).toBe(0);
   });
 
-  test('关闭 TUI 预测：下一帧清掉备用屏里已显示的预测，之后不再预测', () => {
+  test('P1-2：关闭 TUI 预测立即清掉备用屏里已显示的预测（不等下一帧、不计误判），之后不再预测', () => {
     const t = setup({ altScreen: true });
-    t.type('a');
-    expect(t.texts()).toEqual(['0:a']);
-    t.engine.setPredictInTui(false);
-    t.render();
-    expect(t.engine.overlay()).toBeNull();
+    confirm(t, 'a');
     t.type('b');
+    expect(t.texts()).toEqual(['1:b']);
+    const version = t.engine.version;
+    t.engine.setPredictInTui(false);
+    expect(t.engine.version).not.toBe(version);
     expect(t.engine.overlay()).toBeNull();
     expect(t.engine.nextDeadline()).toBeNull();
-  });
-});
-
-describe('epoch 首字', () => {
-  test('回显到了但回车尚未处理（光标仍在打断点）：首字暂定，不画在旧行', () => {
-    const t = setup();
-    t.type('ls');
-    t.type('\r');
-    t.screen.write('ls');
-    t.render();
-    t.type('x');
-    expect(t.texts()).toEqual([]);
-  });
-
-  test('回车与回显同帧到达：光标换行后首字立即显示', () => {
-    const t = setup();
-    t.type('ls');
-    t.type('\r');
-    t.screen.write('ls');
-    t.screen.cursor = { row: 1, col: 0 };
-    t.render();
-    t.type('x');
-    expect(t.engine.overlay()?.cells).toEqual([
-      { row: 1, col: 0, text: 'x', wide: false, underline: true },
-    ]);
-  });
-
-  test('连续两次打断都未被处理：无法判定落点，首字回到暂定', () => {
-    const t = setup();
-    t.type('\r');
-    t.type('\x1b[A');
-    t.screen.cursor = { row: 0, col: 5 };
-    t.render();
-    t.type('x');
+    t.type('c');
     expect(t.engine.overlay()).toBeNull();
-    t.screen.write('x');
-    t.render();
-    t.type('y');
-    expect(t.texts()).toEqual(['6:y']);
+    expect(t.engine.nextDeadline()).toBeNull();
+    expect(t.engine.recentMismatches).toBe(0);
   });
 
-  test('窗口内有误判时首字回到暂定', () => {
+  test('关闭 TUI 预测时普通 shell 画面里的预测保留', () => {
     const t = setup();
-    t.type('a');
-    t.advance(PREDICTION_MIN_EXPIRY_MS + 1);
-    t.engine.tick();
-    expect(t.engine.recentMismatches).toBe(1);
+    confirm(t, 'a');
     t.type('b');
-    expect(t.engine.overlay()).toBeNull();
+    t.engine.setPredictInTui(false);
+    expect(t.texts()).toEqual(['1:b']);
   });
 
-  test('非回显输入的可见首字过期计一次误判，由退避机制收敛', () => {
-    const t = setup();
-    t.type('j');
-    expect(t.texts()).toEqual(['0:j']);
+  test('P1-2：vim / less / copy-mode 导航键（服务器不回显）从不画出，不覆盖正文', () => {
+    const t = setup({ altScreen: true });
+    t.screen.write('hello world');
+    for (const col of [0, 1, 2]) {
+      t.screen.cursor.col = col;
+      t.render();
+      t.type('l');
+      expect(t.engine.overlay()).toBeNull();
+    }
+    t.screen.cursor.col = 3;
+    t.render();
+    t.type('d');
+    expect(t.engine.overlay()).toBeNull();
     t.advance(PREDICTION_MIN_EXPIRY_MS + 1);
     t.engine.tick();
     expect(t.engine.overlay()).toBeNull();
-    expect(t.engine.recentMismatches).toBe(1);
+    expect(t.engine.nextDeadline()).toBeNull();
+    expect(t.engine.recentMismatches).toBe(0);
+  });
+
+  test('vim insert 模式里 Esc 结束 epoch，之后的 normal 键回到暂定', () => {
+    const t = setup({ altScreen: true });
+    confirm(t, 'a');
+    t.type('\x1b');
+    t.type('h');
+    expect(t.engine.overlay()).toBeNull();
+  });
+
+  test('TUI 内不回显或回显 * 的密码框：从不画出明文', () => {
+    const t = setup({ altScreen: true, visible: false, appCursor: { row: 0, col: 10 } });
+    t.screen.write('API key: ');
+    for (const [i, char] of Array.from('sk-123').entries()) {
+      t.type(char);
+      expect(t.engine.overlay()).toBeNull();
+      t.screen.cells.set(10 + i, '*');
+      t.screen.flags.appCursor = { row: 0, col: 11 + i };
+      t.render();
+      expect(t.engine.overlay()).toBeNull();
+    }
   });
 });

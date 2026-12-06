@@ -75,7 +75,8 @@ export function findAppCursor(
     const end = Math.min(cells.length, cols);
     for (let col = 0; col < end; col += 1) {
       const cell = cells[col];
-      if (!cell.style.inverse || cell.widthKind === 'spacer-tail') continue;
+      if (!cell.style.inverse) continue;
+      if (cell.widthKind === 'spacer-tail' || cell.widthKind === 'spacer-head') continue;
       const next = col + (cell.widthKind === 'wide' ? 2 : 1);
       if (isInverseAt(cells, col - 1) || isInverseAt(cells, next)) continue;
       if (found) return null;

@@ -127,16 +127,18 @@ describe('PredictiveEchoController', () => {
     expect(t.host.overlays).toEqual([]);
   });
 
-  test('激活后输入即下发带下划线的预测与预测光标，回显后清除', () => {
+  test('激活后确认一次再输入即下发带下划线的预测与预测光标', () => {
     const t = setup();
     t.controller.setActive(true);
     expect(t.host.listeners.size).toBe(1);
-    t.controller.noteInput('a');
+    confirmEpoch(t);
+    expect(t.host.overlays).toEqual([]);
+    t.controller.noteInput('b');
     expect(t.host.lastOverlay).toEqual({
-      cells: [{ row: 0, col: 0, text: 'a', wide: false, underline: true }],
-      cursor: { row: 0, col: 1 },
+      cells: [{ row: 0, col: 1, text: 'b', wide: false, underline: true }],
+      cursor: { row: 0, col: 2 },
     });
-    t.host.echo('a');
+    t.host.echo('b');
     expect(t.host.lastOverlay).toBeNull();
     expect(t.host.overlays.length).toBe(2);
   });
@@ -151,7 +153,25 @@ describe('PredictiveEchoController', () => {
     expect(t.host.overlays).toEqual([]);
     t.controller.setPredictInTui(true);
     t.controller.noteInput('b');
+    t.host.appCursor = { row: 0, col: 1 };
+    t.host.echo('b');
+    t.controller.noteInput('c');
+    expect(t.host.lastOverlay?.cells.map((cell) => cell.text)).toEqual(['c']);
+  });
+
+  test('P1-2：运行时关闭 TUI 预测立即撤下应用光标处已显示的 overlay', () => {
+    const t = setup();
+    t.controller.setActive(true);
+    t.host.cursorVisible = false;
+    t.host.appCursor = { row: 0, col: 0 };
+    t.controller.noteInput('a');
+    t.host.appCursor = { row: 0, col: 1 };
+    t.host.echo('a');
+    t.controller.noteInput('b');
     expect(t.host.lastOverlay?.cells.map((cell) => cell.text)).toEqual(['b']);
+    t.controller.setPredictInTui(false);
+    expect(t.host.lastOverlay).toBeNull();
+    expect(t.timers.size).toBe(0);
   });
 
   test('无帧的过期由定时器兜底清除', () => {
@@ -187,8 +207,10 @@ describe('PredictiveEchoController', () => {
     t.controller.noteInput('b');
     t.controller.reset();
     expect(t.host.lastOverlay).toBeNull();
-    t.host.echo('b');
     t.controller.noteInput('c');
+    expect(t.host.lastOverlay).toBeNull();
+    t.host.echo('c');
+    t.controller.noteInput('d');
     expect(t.host.lastOverlay?.cells.length).toBe(1);
     t.controller.setActive(false);
     expect(t.host.lastOverlay).toBeNull();
@@ -225,9 +247,8 @@ describe('粘贴不预测', () => {
     const t = setup();
     t.controller.setActive(true);
     confirmEpoch(t);
-    const count = t.host.overlays.length;
     t.controller.noteInput('b', true);
-    expect(t.host.overlays.length).toBe(count);
+    expect(t.host.overlays).toEqual([]);
     expect(t.timers.size).toBe(0);
   });
 
@@ -235,14 +256,16 @@ describe('粘贴不预测', () => {
     const t = setup();
     t.controller.setActive(true);
     confirmEpoch(t);
-    const count = t.host.overlays.length;
     t.textarea.dispatchEvent(new Event('paste'));
     t.controller.noteInput('b');
-    expect(t.host.overlays.length).toBe(count);
+    expect(t.host.overlays).toEqual([]);
     await Promise.resolve();
     t.host.echo('b');
     t.controller.noteInput('c');
-    expect(t.host.lastOverlay?.cells.map((cell) => cell.text)).toEqual(['c']);
+    expect(t.host.overlays).toEqual([]);
+    t.host.echo('c');
+    t.controller.noteInput('d');
+    expect(t.host.lastOverlay?.cells.map((cell) => cell.text)).toEqual(['d']);
   });
 
   test('pasteWithoutPrediction 只在 paste 调用期间标记实例', () => {

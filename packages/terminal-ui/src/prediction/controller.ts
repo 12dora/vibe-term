@@ -64,6 +64,7 @@ export class PredictiveEchoController {
 
   setPredictInTui(enabled: boolean): void {
     this.engine.setPredictInTui(enabled);
+    if (this.active) this.flush();
   }
 
   /** paste = 这段字节来自粘贴：不预测，只结束当前 epoch */
