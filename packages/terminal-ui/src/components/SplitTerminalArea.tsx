@@ -96,15 +96,11 @@ export function SplitTerminalArea({
     paneSizes,
     titleBarStackDepth,
     horizontalStackDepth,
-    knownPaneIdsKey,
   } = useSplitGeometry(tmuxWindow);
 
   const { registerTerminal, getFocusedCellSize } = useSplitPaneTerminals({
-    deviceId,
-    windowId: tmuxWindow.id,
     focusedPaneId,
     inputMode,
-    knownPaneIdsKey,
     paneSizes,
     geometryRef,
     focusedTerminalRef,

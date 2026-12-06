@@ -25,6 +25,9 @@ const PANE_EPOCH = new Uint8Array([1]);
 const HISTORY_EPOCH = new Uint8Array([2]);
 
 interface RecordingTarget extends CanonicalSnapshotTarget, TerminalSurfaceTarget {
+  terminal: CanonicalSnapshotTarget['terminal'] & {
+    exportModeSnapshot(): { altScreen1047: boolean; altScreen1049: boolean };
+  };
   writes: string[];
   writeCallsPerFlush: number[];
   resets: number;
@@ -40,6 +43,7 @@ interface RecordingTarget extends CanonicalSnapshotTarget, TerminalSurfaceTarget
   /** 可写的视口模型：测试用它模拟「用户已经滚上去」 */
   active: { viewportY: number; baseY: number };
   setViewport(distanceFromBottom: number): void;
+  altScreen: boolean;
 }
 
 function createTarget(): RecordingTarget {
@@ -50,6 +54,7 @@ function createTarget(): RecordingTarget {
       active.baseY = 1000;
       active.viewportY = 1000 - distanceFromBottom;
     },
+    altScreen: false,
     writes: [],
     writeCallsPerFlush: [],
     resets: 0,
@@ -84,6 +89,10 @@ function createTarget(): RecordingTarget {
         if (index >= 0) target.writeCallsPerFlush[index] += 1;
         target.calls.push('write');
       },
+      exportModeSnapshot: () => ({
+        altScreen1047: false,
+        altScreen1049: target.altScreen,
+      }),
       restoreModeSnapshot: (modes) => {
         target.hoverReporting = modes.mouseAny;
       },
@@ -111,9 +120,6 @@ interface Harness {
   recoveries: GatewayRebaseReason[];
   applied: Array<GatewayPaneScreenSnapshot | null>;
   stream(): string;
-  // history 批处理窗口由测试显式驱动
-  runScheduled(): void;
-  scheduledCount(): number;
   // 视口还原的微任务同样由测试显式驱动
   runViewportRestores(): void;
 }
@@ -121,11 +127,11 @@ interface Harness {
 async function createHarness(options?: {
   maxHistoryPages?: number;
   maxHistoryBytes?: number;
+  maxHistoryLines?: number;
 }): Promise<Harness> {
   const target = createTarget();
   const recoveries: GatewayRebaseReason[] = [];
   const applied: Array<GatewayPaneScreenSnapshot | null> = [];
-  let pending: Array<() => void> = [];
   let restores: Array<() => void> = [];
   const surface = new TerminalSurface<RecordingTarget>({
     createTarget: async () => target,
@@ -140,7 +146,6 @@ async function createHarness(options?: {
     onSnapshotApplied: (_target, snapshot) => {
       applied.push(snapshot);
     },
-    scheduleHistoryFlush: (flush) => pending.push(flush),
     ...options,
   });
   await surface.initialize();
@@ -150,12 +155,6 @@ async function createHarness(options?: {
     recoveries,
     applied,
     stream: () => target.writes.join(''),
-    runScheduled: () => {
-      const callbacks = pending;
-      pending = [];
-      for (const callback of callbacks) callback();
-    },
-    scheduledCount: () => pending.length,
     runViewportRestores: () => {
       const callbacks = restores;
       restores = [];
@@ -212,7 +211,7 @@ const SNAPSHOT_BODY = `${PREFIX}current\n`;
 const PAGE_NEWEST = pageOf(4, 6, 'l5\nl6\n');
 const PAGE_MIDDLE = pageOf(2, 4, 'l3\nl4\n');
 const PAGE_OLDEST = pageOf(0, 2, 'l1\nl2\n');
-/** 末页（nextCursor 为空）跳过批处理窗口立即落地，选项断言用它省掉手动驱动调度器 */
+/** 末页（nextCursor 为空）到达即落地，选项断言用它省掉手动 flush */
 const PAGE_ONLY = pageOf(0, 6, 'l1\n');
 
 describe('TerminalSurface history paging', () => {
@@ -233,31 +232,34 @@ describe('TerminalSurface history paging', () => {
 
     harness.target.writes.length = 0;
     expect(harness.surface.applyHistoryPage(PAGE_NEWEST)).toBe(true);
-    harness.runScheduled();
+    expect(harness.stream()).toBe('');
+    harness.surface.flushPendingHistory();
     expect(harness.stream()).toBe(`${PREFIX}l5\r\nl6\r\ncurrent\r\n`);
     expect(harness.surface.getNextHistoryCursor()).toEqual(cursorOf(4));
 
     harness.target.writes.length = 0;
     expect(harness.surface.applyHistoryPage(PAGE_MIDDLE)).toBe(true);
-    harness.runScheduled();
+    harness.surface.flushPendingHistory();
     expect(harness.stream()).toBe(`${PREFIX}l3\r\nl4\r\nl5\r\nl6\r\ncurrent\r\n`);
 
     harness.target.writes.length = 0;
-    // 末页（nextCursor 为空）不等窗口，直接落地
+    // 末页（nextCursor 为空）直接落地
     expect(harness.surface.applyHistoryPage(PAGE_OLDEST)).toBe(true);
     expect(harness.stream()).toBe(`${PREFIX}l1\r\nl2\r\nl3\r\nl4\r\nl5\r\nl6\r\ncurrent\r\n`);
     expect(harness.surface.getNextHistoryCursor()).toBeNull();
   });
 
-  test('一个窗口内到达的多页只重建一次终端：reset / resize / repaint 各一次，CR 状态复位', async () => {
+  test('多页累积后只重建一次终端：reset / resize / repaint 各一次，CR 状态复位', async () => {
     const harness = await createHarness();
     harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
     harness.target.liveOutputEndedWithCR = true;
 
     harness.surface.applyHistoryPage(PAGE_NEWEST);
     harness.surface.applyHistoryPage(PAGE_MIDDLE);
-    expect(harness.scheduledCount()).toBe(1);
-    harness.runScheduled();
+    expect(harness.surface.hasPendingHistory()).toBe(true);
+    expect(harness.target.resets).toBe(1);
+    harness.surface.flushPendingHistory();
+    expect(harness.surface.hasPendingHistory()).toBe(false);
 
     expect(harness.target.resets).toBe(2);
     expect(harness.target.repaints).toBe(2);
@@ -266,7 +268,7 @@ describe('TerminalSurface history paging', () => {
     expect(harness.applied).toHaveLength(3);
   });
 
-  test('22 页成串到达只触发一次重建', async () => {
+  test('22 页累积不重排，落地时只重建一次', async () => {
     const pageCount = 22;
     const harness = await createHarness({ maxHistoryPages: pageCount });
     harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(pageCount)));
@@ -278,23 +280,92 @@ describe('TerminalSurface history paging', () => {
     }
     expect(harness.target.resets).toBe(0);
 
-    harness.runScheduled();
+    harness.surface.flushPendingHistory();
     expect(harness.target.resets).toBe(1);
     expect(harness.surface.getDiagnosticState().historyPages).toBe(pageCount - 1);
   });
 
-  test('live 输出到达时先落地攒着的 history，再追加字节', async () => {
+  test('history 未落地期间 live 字节直接写在当前终端上，不触发重排', async () => {
     const harness = await createHarness();
     harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
     harness.surface.applyHistoryPage(PAGE_NEWEST);
 
     harness.target.writes.length = 0;
+    harness.target.resets = 0;
     harness.surface.write({ deviceId: 'device-1', paneId: '%1', data: encoder.encode('next\n') });
-    expect(harness.stream()).toBe(`${PREFIX}l5\r\nl6\r\ncurrent\r\nnext\r\n`);
+    expect(harness.stream()).toBe('next\r\n');
+    expect(harness.target.resets).toBe(0);
+    expect(harness.surface.hasPendingHistory()).toBe(true);
+  });
 
-    // 窗口到点时不再重建一次，live 字节不会被清掉
-    harness.runScheduled();
-    expect(harness.stream()).toBe(`${PREFIX}l5\r\nl6\r\ncurrent\r\nnext\r\n`);
+  test('备用屏里不重排：页留着，回到主屏后再落地一次', async () => {
+    const harness = await createHarness();
+    harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
+    harness.target.resets = 0;
+    harness.target.altScreen = true;
+    expect(harness.surface.isAlternateScreen()).toBe(true);
+
+    harness.surface.applyHistoryPage(PAGE_NEWEST);
+    harness.surface.flushPendingHistory();
+    expect(harness.target.resets).toBe(0);
+    expect(harness.surface.hasPendingHistory()).toBe(true);
+
+    harness.target.altScreen = false;
+    harness.surface.flushPendingHistory();
+    expect(harness.target.resets).toBe(1);
+    expect(harness.surface.hasPendingHistory()).toBe(false);
+  });
+
+  test('取满的末页在备用屏里到达也不重排', async () => {
+    const harness = await createHarness();
+    harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
+    harness.target.resets = 0;
+    harness.target.altScreen = true;
+
+    expect(harness.surface.applyHistoryPage(PAGE_ONLY)).toBe(true);
+    expect(harness.target.resets).toBe(0);
+    expect(harness.surface.getNextHistoryCursor()).toBeNull();
+    expect(harness.surface.hasPendingHistory()).toBe(true);
+  });
+
+  test('flushPendingHistory 没有待落地的页时不重排', async () => {
+    const harness = await createHarness();
+    harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
+    harness.target.resets = 0;
+
+    harness.surface.flushPendingHistory();
+    expect(harness.target.resets).toBe(0);
+  });
+
+  test('先落地已到齐的部分，之后到达的页累积到取满再落地一次', async () => {
+    const harness = await createHarness();
+    harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
+    harness.target.resets = 0;
+
+    harness.surface.applyHistoryPage(PAGE_NEWEST);
+    harness.surface.flushPendingHistory();
+    expect(harness.target.resets).toBe(1);
+
+    harness.surface.applyHistoryPage(PAGE_MIDDLE);
+    expect(harness.target.resets).toBe(1);
+    harness.surface.applyHistoryPage(PAGE_OLDEST);
+    expect(harness.target.resets).toBe(2);
+    expect(harness.stream().endsWith(`l1\r\nl2\r\nl3\r\nl4\r\nl5\r\nl6\r\ncurrent\r\n`)).toBe(true);
+  });
+
+  test('行数取满预算即视为取完：落地一次并清空游标', async () => {
+    const harness = await createHarness({ maxHistoryLines: 4 });
+    harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
+    harness.target.resets = 0;
+
+    harness.surface.applyHistoryPage(PAGE_NEWEST);
+    expect(harness.surface.getNextHistoryCursor()).toEqual(cursorOf(4));
+    expect(harness.target.resets).toBe(0);
+
+    harness.surface.applyHistoryPage(PAGE_MIDDLE);
+    expect(harness.surface.getNextHistoryCursor()).toBeNull();
+    expect(harness.target.resets).toBe(1);
+    expect(harness.surface.hasPendingHistory()).toBe(false);
   });
 
   test('alternate-screen 模式位与快照尺寸在每次重建时保持一致', async () => {
@@ -302,7 +373,7 @@ describe('TerminalSurface history paging', () => {
     const snapshot = snapshotOf(SNAPSHOT_BODY, cursorOf(6));
     harness.surface.replace({ ...snapshot, cols: 100, rows: 30 });
     harness.surface.applyHistoryPage(PAGE_NEWEST);
-    harness.runScheduled();
+    harness.surface.flushPendingHistory();
 
     expect(harness.target.sizes).toEqual([
       { cols: 100, rows: 30 },
@@ -359,8 +430,8 @@ describe('TerminalSurface history paging', () => {
 
     harness.target.writes.length = 0;
     harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
-    // 攒着的页随快照一起作废，窗口到点不再重建
-    harness.runScheduled();
+    // 攒着的页随快照一起作废，之后 flush 也不再重建
+    harness.surface.flushPendingHistory();
     expect(harness.stream()).toBe(`${PREFIX}current\r\n`);
     expect(harness.surface.getDiagnosticState().historyPages).toBe(0);
     expect(harness.surface.getDiagnosticState().historyBytes).toBe(0);
@@ -400,7 +471,7 @@ describe('TerminalSurface history paging', () => {
     expect(seen).toEqual([{ preserveViewport: false }, { preserveViewport: true }]);
   });
 
-  test('16ms 窗口内到达的两页只重排一次（默认调度器）', async () => {
+  test('末页之前到达的页不重排，末页到达时只重排一次', async () => {
     const target = createTarget();
     const surface = new TerminalSurface<RecordingTarget>({
       createTarget: async () => target,
@@ -415,14 +486,14 @@ describe('TerminalSurface history paging', () => {
     target.resets = 0;
     target.writes.length = 0;
 
-    // 「到页即续」把第二页的请求在第一页落地时就发出去，两页因此落在同一个批处理窗口里
     expect(surface.applyHistoryPage(PAGE_NEWEST)).toBe(true);
     expect(surface.applyHistoryPage(PAGE_MIDDLE)).toBe(true);
+    await Bun.sleep(40);
     expect(target.resets).toBe(0);
 
-    await Bun.sleep(40);
+    expect(surface.applyHistoryPage(PAGE_OLDEST)).toBe(true);
     expect(target.resets).toBe(1);
-    expect(target.writes).toEqual([`${PREFIX}l3\r\nl4\r\nl5\r\nl6\r\ncurrent\r\n`]);
+    expect(target.writes).toEqual([`${PREFIX}l1\r\nl2\r\nl3\r\nl4\r\nl5\r\nl6\r\ncurrent\r\n`]);
   });
 
   test('视口还原发生在快照后 live 回放写完之后，且整次重排只绘一次', async () => {
@@ -434,7 +505,8 @@ describe('TerminalSurface history paging', () => {
     harness.target.repaints = 0;
 
     expect(harness.surface.applyHistoryPage(PAGE_NEWEST)).toBe(true);
-    // 注册表的顺序：onHistoryPage → 回放 live 帧（后者经 write 触发攒着的重排）
+    // 注册表的顺序：onHistoryPage（此处落地）→ 回放 live 帧
+    harness.surface.flushPendingHistory();
     harness.surface.write({ deviceId: 'device-1', paneId: '%1', data: encoder.encode('live\n') });
 
     expect(harness.target.calls).toEqual(['reset', 'write', 'write']);
@@ -452,11 +524,11 @@ describe('TerminalSurface history paging', () => {
     harness.target.setViewport(100);
 
     expect(harness.surface.applyHistoryPage(PAGE_NEWEST)).toBe(true);
-    harness.runScheduled();
+    harness.surface.flushPendingHistory();
     // 第一次重排后终端停在底部；此时读到的任何位置都不是用户真正在看的那一行
     harness.target.setViewport(7);
     expect(harness.surface.applyHistoryPage(PAGE_MIDDLE)).toBe(true);
-    harness.runScheduled();
+    harness.surface.flushPendingHistory();
 
     harness.target.scrolls.length = 0;
     harness.runViewportRestores();
@@ -469,7 +541,7 @@ describe('TerminalSurface history paging', () => {
     harness.target.setViewport(100);
 
     expect(harness.surface.applyHistoryPage(PAGE_NEWEST)).toBe(true);
-    harness.runScheduled();
+    harness.surface.flushPendingHistory();
     harness.surface.dispose();
 
     harness.target.scrolls.length = 0;
@@ -483,7 +555,7 @@ describe('TerminalSurface history paging', () => {
     harness.target.setViewport(100);
 
     expect(harness.surface.applyHistoryPage(PAGE_NEWEST)).toBe(true);
-    harness.runScheduled();
+    harness.surface.flushPendingHistory();
     harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
 
     harness.target.scrolls.length = 0;
@@ -541,7 +613,7 @@ describe('TerminalSurface 恢复期间的鼠标上报', () => {
     harness.surface.applyHistoryPage(PAGE_NEWEST);
     harness.surface.rebase('cache_evicted');
 
-    harness.runScheduled();
+    harness.surface.flushPendingHistory();
 
     expect(harness.target.hoverReporting).toBe(false);
   });

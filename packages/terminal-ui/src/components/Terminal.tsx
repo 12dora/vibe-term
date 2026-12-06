@@ -126,7 +126,6 @@ const TerminalView = forwardRef<TerminalRef, TerminalComponentProps>(
       paneId,
       instance,
       surfaceRef,
-      containerRef,
       subscribe,
       renderSuspended,
     });

@@ -11,7 +11,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { TerminalSurface } from '../TerminalSurface';
-import { HistoryPrefetchController, historyRequestDeadlineMs } from '../paneHistoryRequest';
+import { HistoryBackfillController, historyRequestDeadlineMs } from '../paneHistoryRequest';
 import type { TerminalRenderTarget } from '../terminal-snapshot';
 import { useLatestRef } from './useLatestRef';
 
@@ -20,23 +20,21 @@ export interface UsePaneSinkRegistrationOptions {
   paneId: string;
   instance: CompatibleTerminalLike | null;
   surfaceRef: RefObject<TerminalSurface<TerminalRenderTarget> | null>;
-  containerRef: RefObject<HTMLDivElement | null>;
   /** 是否把本 pane 计入 wire 订阅集合（默认 true）；sink 注册与之无关，恒生效 */
   subscribe?: boolean;
-  /** 保活池里的隐藏实例：渲染挂起期间不自动续拉 history */
+  /** 保活池里的隐藏实例：渲染挂起期间不后台拉 history */
   renderSuspended?: boolean;
 }
 
 /**
  * pane 数据面：把 gateway 的 live/snapshot/history/rebase 接进当前渲染面，
- * 并负责 pane 挂载、首屏请求与向上滚动时的 history 续拉。
+ * 并负责 pane 挂载、首屏请求与首屏后的 history 后台一次取满。
  */
 export function usePaneSinkRegistration({
   deviceId,
   paneId,
   instance,
   surfaceRef,
-  containerRef,
   subscribe = true,
   renderSuspended = false,
 }: UsePaneSinkRegistrationOptions): void {
@@ -47,7 +45,7 @@ export function usePaneSinkRegistration({
   // 首屏只按终端实例请求一次：实例换代（重试、字体变更）才重新请求，
   // deviceId/paneId 变动不触发第二次。
   const screenRequestedForRef = useRef<CompatibleTerminalLike | null>(null);
-  const prefetchRef = useRef<HistoryPrefetchController<GatewayHistoryCursor> | null>(null);
+  const backfillRef = useRef<HistoryBackfillController<GatewayHistoryCursor> | null>(null);
   // 经 ref 读：挂起状态翻转不能重建控制器，否则在途标记丢失后会用同一游标再请求一次，
   // 拿回重复页反而触发整屏重取。
   const renderSuspendedRef = useLatestRef(renderSuspended);
@@ -60,12 +58,19 @@ export function usePaneSinkRegistration({
     return {
       onOutput: (data, frame) => {
         surfaceRef.current?.write(frame ?? { deviceId, paneId, data });
+        backfillRef.current?.handleOutput();
       },
-      onScreenSnapshot: (snapshot) => surfaceRef.current?.replace(snapshot),
+      onScreenSnapshot: (snapshot) => {
+        surfaceRef.current?.replace(snapshot);
+        backfillRef.current?.handleSnapshot();
+      },
       onHistoryPage: (page) => {
-        // 先落地再续发：游标要等 applyHistoryPage 推进后才指向更旧的一页
-        surfaceRef.current?.applyHistoryPage(page);
-        prefetchRef.current?.handlePageArrived();
+        // 先入账再续发：游标要等 applyHistoryPage 推进后才指向更旧的一页
+        const surface = surfaceRef.current;
+        surface?.applyHistoryPage(page);
+        backfillRef.current?.handlePageArrived();
+        // 页尚未落地时终端没有重排，注册表此时回放快照后的 live 帧会写重
+        return !surface?.hasPendingHistory();
       },
       onRebase: (reason) => surfaceRef.current?.rebase(reason),
     };
@@ -110,33 +115,30 @@ export function usePaneSinkRegistration({
 
   useEffect(() => {
     if (!instance || !runtime.transport.capabilities.cursorHistory) return;
-    const container = containerRef.current;
-    if (!container) return;
 
-    const controller = new HistoryPrefetchController<GatewayHistoryCursor>({
+    const controller = new HistoryBackfillController<GatewayHistoryCursor>({
       isVisible: () => !renderSuspendedRef.current,
       getCursor: () => surfaceRef.current?.getNextHistoryCursor() ?? null,
-      getViewport: () => ({ viewportY: instance.buffer.active.viewportY, rows: instance.rows }),
+      isAltScreen: () => surfaceRef.current?.isAlternateScreen() ?? false,
+      isScrolledUp: () => {
+        const distance =
+          instance.viewportDistanceFromBottom?.() ??
+          instance.buffer.active.baseY - instance.buffer.active.viewportY;
+        return distance > 0;
+      },
+      flushPending: () => surfaceRef.current?.flushPendingHistory(),
       request: (cursor) => fetchPaneHistory(deviceId, paneId, cursor),
       deadlineMs: () => historyRequestDeadlineMs(runtime.transport.latencyMs),
     });
-    prefetchRef.current = controller;
-
-    const handleWheel = (event: WheelEvent): void => controller.handleWheel(event.deltaY);
-    container.addEventListener('wheel', handleWheel, { passive: true });
+    backfillRef.current = controller;
+    controller.schedule();
     return () => {
-      container.removeEventListener('wheel', handleWheel);
       controller.dispose();
-      if (prefetchRef.current === controller) prefetchRef.current = null;
+      if (backfillRef.current === controller) backfillRef.current = null;
     };
-  }, [
-    containerRef,
-    deviceId,
-    fetchPaneHistory,
-    instance,
-    paneId,
-    renderSuspendedRef,
-    runtime,
-    surfaceRef,
-  ]);
+  }, [deviceId, fetchPaneHistory, instance, paneId, renderSuspendedRef, runtime, surfaceRef]);
+
+  useEffect(() => {
+    if (!renderSuspended) backfillRef.current?.schedule();
+  }, [renderSuspended]);
 }

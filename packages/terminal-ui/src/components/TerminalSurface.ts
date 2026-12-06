@@ -17,18 +17,27 @@ type HistoryPageRejection = Extract<HistoryPageValidation, { ok: false }>;
 // 保留 10000 行回滚，再多缓存的分页只会被写进去后立刻被 ghostty 挤掉。
 // 字节上限 = 10000 行 × 200 字节/行（80~200 列一行原始 VT 的保守估计，含 SGR），约 1.9 MiB；
 // 分页上限 = ceil(10000 / 512)（gateway 单页最多 MAX_CAPTURE_LINES = 512 行）再留两页余量。
+// 行数取满 10000 即视为取完，不再请求更旧的页。
 const MAX_SURFACE_HISTORY_BYTES = 10_000 * 200;
 const MAX_SURFACE_HISTORY_PAGES = 22;
-// 每页到达都整屏重排一次的话，一次滚到底的代价是 O(页数²)；成串到达的页（sink 挂载
-// 时的回放、快链路上的连续分页）攒一个显示帧再重排，末页与 live 字节到达时立即落地。
-const HISTORY_BATCH_MS = 16;
+const MAX_SURFACE_HISTORY_LINES = 10_000;
 
 export interface TerminalSurfaceTarget {
   dispose(): void;
 }
 
 interface MouseMutableTarget {
-  terminal?: { clearMouseTrackingModes?(): void };
+  terminal?: {
+    clearMouseTrackingModes?(): void;
+    exportModeSnapshot?(): { altScreen1047: boolean; altScreen1049: boolean };
+  };
+}
+
+function isAlternateScreen(target: TerminalSurfaceTarget): boolean {
+  const modes = (
+    target as TerminalSurfaceTarget & MouseMutableTarget
+  ).terminal?.exportModeSnapshot?.();
+  return Boolean(modes && (modes.altScreen1047 || modes.altScreen1049));
 }
 
 // 恢复期间终端状态不可信（DECRST 可能落在缺口里）：鼠标上报必须关掉，
@@ -85,7 +94,7 @@ export interface TerminalSurfaceOptions<Target extends TerminalSurfaceTarget> {
   scheduleViewportRestore?(restore: () => void): void;
   maxHistoryBytes?: number;
   maxHistoryPages?: number;
-  scheduleHistoryFlush?(flush: () => void): void;
+  maxHistoryLines?: number;
 }
 
 function copyHistoryCursor(cursor: GatewayHistoryCursor | null): GatewayHistoryCursor | null {
@@ -143,13 +152,14 @@ function insertHistoryPage(pages: GatewayPaneHistoryPage[], page: GatewayPaneHis
 export class TerminalSurface<Target extends TerminalSurfaceTarget> {
   private readonly maxHistoryBytes: number;
   private readonly maxHistoryPages: number;
+  private readonly maxHistoryLines: number;
   private target: Target | null = null;
   private latestSnapshot: GatewayPaneScreenSnapshot | null = null;
   private historyPages: GatewayPaneHistoryPage[] = [];
   private historyBytes = 0;
+  private historyLines = 0;
   private nextHistoryCursor: GatewayHistoryCursor | null = null;
   private historyFlushPending = false;
-  private historyFlushScheduled = false;
   private pendingViewportAnchor: number | null = null;
   private recoveryRequested = false;
   private recoveryReason: GatewayRebaseReason | null = null;
@@ -158,6 +168,7 @@ export class TerminalSurface<Target extends TerminalSurfaceTarget> {
   constructor(private readonly options: TerminalSurfaceOptions<Target>) {
     this.maxHistoryBytes = options.maxHistoryBytes ?? MAX_SURFACE_HISTORY_BYTES;
     this.maxHistoryPages = options.maxHistoryPages ?? MAX_SURFACE_HISTORY_PAGES;
+    this.maxHistoryLines = options.maxHistoryLines ?? MAX_SURFACE_HISTORY_LINES;
   }
 
   async initialize(): Promise<Target> {
@@ -206,8 +217,6 @@ export class TerminalSurface<Target extends TerminalSurfaceTarget> {
 
   write(frame: GatewayTerminalData): void {
     if (this.disposed || !this.target) return;
-    // 攒着的 history 重排会 reset 终端，live 字节必须写在重排之后
-    this.flushHistory();
     this.options.writeLive(this.target, frame.data);
     if (this.recoveryRequested) muteMouseReporting(this.target);
   }
@@ -218,6 +227,7 @@ export class TerminalSurface<Target extends TerminalSurfaceTarget> {
     this.latestSnapshot = owned;
     this.historyPages = [];
     this.historyBytes = 0;
+    this.historyLines = 0;
     this.nextHistoryCursor = copyHistoryCursor(owned.historyCursor);
     this.historyFlushPending = false;
     // 换了一屏内容，攒着的锚点作废
@@ -242,6 +252,21 @@ export class TerminalSurface<Target extends TerminalSurfaceTarget> {
     return true;
   }
 
+  /** 终端当前是否在备用屏（读终端自己的模式位，不依赖快照时刻的位图） */
+  isAlternateScreen(): boolean {
+    return this.target !== null && isAlternateScreen(this.target);
+  }
+
+  /** 有已收到、尚未落地的 history 页（落地前 live 字节直接写在当前终端上） */
+  hasPendingHistory(): boolean {
+    return this.historyFlushPending;
+  }
+
+  /** 把已收到的 history 页落地：一次整屏重排 */
+  flushPendingHistory(): void {
+    this.flushHistory();
+  }
+
   rebase(reason: GatewayRebaseReason): void {
     if (this.disposed) return;
     this.requestRecovery(reason);
@@ -257,6 +282,7 @@ export class TerminalSurface<Target extends TerminalSurfaceTarget> {
     this.latestSnapshot = null;
     this.historyPages = [];
     this.historyBytes = 0;
+    this.historyLines = 0;
   }
 
   private historyValidationContext(): HistoryPageValidationContext | null {
@@ -288,35 +314,22 @@ export class TerminalSurface<Target extends TerminalSurfaceTarget> {
     const owned = copyHistoryPage(page);
     insertHistoryPage(this.historyPages, owned);
     this.historyBytes += owned.data.byteLength;
-    this.nextHistoryCursor = copyHistoryCursor(owned.nextCursor);
+    this.historyLines += Math.max(0, owned.lineEnd - owned.lineStart);
+    this.nextHistoryCursor =
+      this.historyLines >= this.maxHistoryLines ? null : copyHistoryCursor(owned.nextCursor);
     this.historyFlushPending = true;
-    // 末页之后不会再有页到达，等窗口只是白白多等一帧
-    if (!this.nextHistoryCursor) {
-      this.flushHistory();
-      return;
-    }
-    if (this.historyFlushScheduled) return;
-    this.historyFlushScheduled = true;
-    this.scheduleHistoryFlush(() => {
-      this.historyFlushScheduled = false;
-      this.flushHistory();
-    });
-  }
-
-  private scheduleHistoryFlush(flush: () => void): void {
-    if (this.options.scheduleHistoryFlush) {
-      this.options.scheduleHistoryFlush(flush);
-      return;
-    }
-    setTimeout(flush, HISTORY_BATCH_MS);
+    // 页只累积、不逐页重排；取满（或到预算上限）时落地唯一的一次
+    if (!this.nextHistoryCursor) this.flushHistory();
   }
 
   private flushHistory(): void {
     if (!this.historyFlushPending) return;
-    this.historyFlushPending = false;
     const target = this.target;
     const snapshot = this.latestSnapshot;
     if (!target || !snapshot) return;
+    // 备用屏里重排会 reset 整个 TUI（整屏闪一下）；页留着，等回到主屏后的下一次落地
+    if (isAlternateScreen(target)) return;
+    this.historyFlushPending = false;
     const commit = this.options.writeSnapshot(target, snapshot, this.historyPages, {
       preserveViewport: true,
     });

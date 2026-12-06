@@ -1,17 +1,13 @@
-// 分屏内各 Terminal 实例的登记与联动：尺寸跟随 layout、焦点转发、非焦点 pane 首屏 history。
+// 分屏内各 Terminal 实例的登记与联动：尺寸跟随 layout、焦点转发。
 
-import { useRuntime, useTmuxStore } from '@vibeterm/stores/react';
 import { type RefObject, useCallback, useEffect, useRef } from 'react';
 import { refocusTerminalInput } from '../../utils/terminal-input-focus';
 import type { SplitLayoutGeometry } from '../splitLayoutGeometry';
 import type { TerminalRef } from '../types';
 
 export interface SplitPaneTerminalsInput {
-  deviceId: string;
-  windowId: string;
   focusedPaneId: string;
   inputMode: 'direct' | 'editor';
-  knownPaneIdsKey: string;
   paneSizes: string;
   geometryRef: RefObject<SplitLayoutGeometry | null>;
   focusedTerminalRef: (ref: TerminalRef | null) => void;
@@ -25,18 +21,13 @@ export interface SplitPaneTerminals {
 }
 
 export function useSplitPaneTerminals({
-  deviceId,
-  windowId,
   focusedPaneId,
   inputMode,
-  knownPaneIdsKey,
   paneSizes,
   geometryRef,
   focusedTerminalRef,
 }: SplitPaneTerminalsInput): SplitPaneTerminals {
   const terminalRefs = useRef(new Map<string, TerminalRef | null>());
-  const runtime = useRuntime();
-  const fetchPaneHistory = useTmuxStore((state) => state.fetchPaneHistory);
 
   const focusedPaneIdRef = useRef(focusedPaneId);
   focusedPaneIdRef.current = focusedPaneId;
@@ -70,23 +61,6 @@ export function useSplitPaneTerminals({
     }
     return null;
   }, [focusedPaneId]);
-
-  // 非焦点 pane 首屏：fetch history（焦点 pane 的内容来自 select 流程）；
-  // 每个 pane 只 fetch 一次，window 切换时重置
-  const fetchStateRef = useRef({ key: '', fetched: new Set<string>() });
-  useEffect(() => {
-    if (runtime.transport.capabilities.atomicScreen) return;
-    const windowKey = `${deviceId}:${windowId}`;
-    if (fetchStateRef.current.key !== windowKey) {
-      fetchStateRef.current = { key: windowKey, fetched: new Set() };
-    }
-    for (const paneId of knownPaneIdsKey ? knownPaneIdsKey.split(',') : []) {
-      if (fetchStateRef.current.fetched.has(paneId)) continue;
-      if (paneId === focusedPaneId) continue;
-      fetchStateRef.current.fetched.add(paneId);
-      fetchPaneHistory(deviceId, paneId);
-    }
-  }, [deviceId, windowId, knownPaneIdsKey, focusedPaneId, fetchPaneHistory, runtime]);
 
   // 焦点变化时聚焦对应实例
   useEffect(() => {

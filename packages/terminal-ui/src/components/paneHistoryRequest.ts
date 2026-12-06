@@ -1,8 +1,8 @@
 const MIN_HISTORY_DEADLINE_MS = 15_000;
 const MAX_HISTORY_DEADLINE_MS = 60_000;
 const HISTORY_DEADLINE_LATENCY_FACTOR = 8;
-/** 预取带的下限：视口不足一屏高（分屏里的窄 pane）时至少留 3 行的提前量 */
-const HISTORY_PREFETCH_MIN_ROWS = 3;
+const IDLE_CALLBACK_TIMEOUT_MS = 3_000;
+const IDLE_FALLBACK_DELAY_MS = 200;
 
 /** 在途请求的放弃时限：按链路 RTT 放大，夹在 15s~60s 之间 */
 export function historyRequestDeadlineMs(latencyMs: number | null | undefined): number {
@@ -12,88 +12,124 @@ export function historyRequestDeadlineMs(latencyMs: number | null | undefined): 
   );
 }
 
-export interface HistoryPrefetchViewport {
-  /** 视口顶行在缓冲区里的绝对行号，0 即已经滚到本地回滚的最顶 */
-  viewportY: number;
-  rows: number;
-}
-
-/** 预取带宽度：一屏高度。等滚到顶再取的话每一页都是一次可见的停顿 */
-export function historyPrefetchBandRows(rows: number): number {
-  const height = Number.isFinite(rows) ? Math.floor(rows) : 0;
-  return Math.max(HISTORY_PREFETCH_MIN_ROWS, height);
-}
-
-export function withinHistoryPrefetchBand({ viewportY, rows }: HistoryPrefetchViewport): boolean {
-  return viewportY <= historyPrefetchBandRows(rows);
-}
-
-export interface HistoryPrefetchTimers {
+export interface HistoryBackfillTimers {
   setTimeout: (handler: () => void, ms: number) => number;
   clearTimeout: (id: number) => void;
+  requestIdle: (handler: () => void) => number;
+  cancelIdle: (id: number) => void;
 }
 
-export const browserHistoryPrefetchTimers: HistoryPrefetchTimers = {
+function hasIdleCallback(): boolean {
+  return typeof window.requestIdleCallback === 'function';
+}
+
+export const browserHistoryBackfillTimers: HistoryBackfillTimers = {
   setTimeout: (handler, ms) => window.setTimeout(handler, ms),
   clearTimeout: (id) => {
     window.clearTimeout(id);
   },
+  requestIdle: (handler) =>
+    hasIdleCallback()
+      ? window.requestIdleCallback(handler, { timeout: IDLE_CALLBACK_TIMEOUT_MS })
+      : window.setTimeout(handler, IDLE_FALLBACK_DELAY_MS),
+  cancelIdle: (id) => {
+    if (hasIdleCallback()) window.cancelIdleCallback(id);
+    else window.clearTimeout(id);
+  },
 };
 
-export interface HistoryPrefetchDeps<Cursor> {
+export interface HistoryBackfillDeps<Cursor> {
   /**
-   * pane 当前是否可见（渲染未挂起）。保活池里的隐藏 pane 视口位置是冻结的，
-   * 不拦住的话每到一页都满足带内条件、一直续拉到历史或预算耗尽，
-   * 在用户看不见的地方反复重建越来越大的 history。
+   * pane 当前是否可见（渲染未挂起）。保活池里的隐藏 pane 不在后台取：
+   * 用户看不见的地方没必要耗流量，重新可见时由 schedule() 接着取。
    */
   isVisible(): boolean;
-  /** 下一页的游标；null 表示没有更旧的历史，或分页已被预算叫停 */
+  /** 下一页的游标；null 表示没有更旧的历史，或已到预算上限 */
   getCursor(): Cursor | null;
-  /** 当前视口；null 表示终端还没就绪 */
-  getViewport(): HistoryPrefetchViewport | null;
+  /** pane 是否在备用屏（TUI）：备用屏里不取，等它退出后接着取 */
+  isAltScreen(): boolean;
+  /** 用户此刻是否已经把视口滚离底部 */
+  isScrolledUp(): boolean;
+  /** 把已到齐的页落地（一次重排） */
+  flushPending(): void;
   request(cursor: Cursor): void;
   deadlineMs(): number;
-  timers?: HistoryPrefetchTimers;
+  timers?: HistoryBackfillTimers;
 }
 
 /**
- * 向上翻页时的 history 预取。
+ * 首屏落地且浏览器空闲后，自新到旧把 history 一次取满（预算由 TerminalSurface 管）。
  *
- * 视口进入「距缓冲区顶部一屏」的带内就发请求；一页到达后若视口仍在带内，**立刻**续发
- * 下一页，不再等下一次滚轮事件——这是「两页在途」在本协议下唯一正确的形态：下一页的
- * 游标（beforeLine）只有在上一页到达后才已知，同时发两条同游标的请求只会拿回两份一样
- * 的页，第二份会被 validateHistoryPage 判成断链并触发整屏重取。续发的页因此与前一页
- * 落在同一个 HISTORY_BATCH_MS 窗口里，由 TerminalSurface 合并成一次重排。
+ * 下一页的游标要等上一页到达后才已知，所以「连发」就是每页一到立刻续发下一页，
+ * 页只在 surface 里累积，不重排；全部到齐（游标为空）时 surface 自己做唯一一次重排。
+ * 唯一的例外：取的过程中用户已经向上滚动，则在那一页到达时先落地已到齐的部分一次
+ * （此后到达的页继续累积，等取满再落地一次）。
+ *
+ * 备用屏（Claude Code / codex 等 TUI）里不取：整屏重排会让 TUI 闪一下，而落地之后
+ * 注册表要回放快照以来的 live 帧，只有在页到达的那一刻才有这个回放，所以不能「先取好、
+ * 退出后再落地」，只能等 pane 回到主屏再接着取。
  */
-export class HistoryPrefetchController<Cursor> {
-  private inFlight = false;
+export class HistoryBackfillController<Cursor> {
+  private idleId: number | null = null;
   private deadlineTimer: number | null = null;
-  private readonly timers: HistoryPrefetchTimers;
+  private inFlight = false;
+  private partialFlushed = false;
+  private waitingForMainScreen = false;
+  private disposed = false;
+  private readonly timers: HistoryBackfillTimers;
 
-  constructor(private readonly deps: HistoryPrefetchDeps<Cursor>) {
-    this.timers = deps.timers ?? browserHistoryPrefetchTimers;
+  constructor(private readonly deps: HistoryBackfillDeps<Cursor>) {
+    this.timers = deps.timers ?? browserHistoryBackfillTimers;
   }
 
-  handleWheel(deltaY: number): void {
-    if (deltaY >= 0) return;
-    this.tryRequest();
+  /** 空闲时开始（或接着）取；已在排队或在途时什么都不做 */
+  schedule(): void {
+    if (this.disposed || this.inFlight || this.idleId !== null) return;
+    this.idleId = this.timers.requestIdle(() => {
+      this.idleId = null;
+      this.requestNext();
+    });
+  }
+
+  /** 新一屏快照落地：旧的分页进度作废，重新来过 */
+  handleSnapshot(): void {
+    this.partialFlushed = false;
+    this.waitingForMainScreen = false;
+    this.schedule();
+  }
+
+  /** 每次 live 输出后调用：仅在等备用屏退出时才查模式位，退出即接着取 */
+  handleOutput(): void {
+    if (!this.waitingForMainScreen || this.deps.isAltScreen()) return;
+    this.waitingForMainScreen = false;
+    this.schedule();
   }
 
   handlePageArrived(): void {
     this.clearDeadline();
     this.inFlight = false;
-    this.tryRequest();
+    if (!this.partialFlushed && this.deps.isScrolledUp()) {
+      this.partialFlushed = true;
+      this.deps.flushPending();
+    }
+    this.requestNext();
   }
 
   dispose(): void {
+    this.disposed = true;
     this.clearDeadline();
     this.inFlight = false;
+    if (this.idleId === null) return;
+    this.timers.cancelIdle(this.idleId);
+    this.idleId = null;
   }
 
-  private tryRequest(): void {
-    if (this.inFlight || !this.deps.isVisible()) return;
-    const viewport = this.deps.getViewport();
-    if (!viewport || !withinHistoryPrefetchBand(viewport)) return;
+  private requestNext(): void {
+    if (this.disposed || this.inFlight || !this.deps.isVisible()) return;
+    if (this.deps.isAltScreen()) {
+      this.waitingForMainScreen = true;
+      return;
+    }
     const cursor = this.deps.getCursor();
     if (!cursor) return;
     this.inFlight = true;

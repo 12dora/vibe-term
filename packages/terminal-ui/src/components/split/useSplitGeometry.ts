@@ -25,8 +25,6 @@ export interface SplitGeometryState {
   titleBarStackDepth: number;
   /** 最宽水平并排数：整窗 cols 按它扣除左右留白 */
   horizontalStackDepth: number;
-  /** 集合语义的 pane id 串：避免快照刷新引用变化导致 effect 空转 */
-  knownPaneIdsKey: string;
 }
 
 export function useSplitGeometry(tmuxWindow: TmuxWindow): SplitGeometryState {
@@ -73,6 +71,5 @@ export function useSplitGeometry(tmuxWindow: TmuxWindow): SplitGeometryState {
     paneSizes: paneSizesKey(geometry),
     titleBarStackDepth,
     horizontalStackDepth,
-    knownPaneIdsKey: tmuxWindow.panes.map((pane) => pane.id).join(','),
   };
 }
