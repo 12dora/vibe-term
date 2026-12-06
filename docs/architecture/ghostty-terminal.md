@@ -111,12 +111,33 @@ WebUI 终端底座已从原先的 xterm 直连实现切换为 Ghostty wasm 兼�
 6. 渲染一帧的过程：
    - `render-state.ts` 从 wasm 读回本帧的行 / cell / 调色板 / 光标，并在读取过程中顺带算出**行级 dirty**
      （内核本身恒报 `full`，见 [热路径性能](../development/performance-hot-paths.md) 第 6 节）；
-   - `CanvasRenderer`（`canvas-renderer*.ts`）只重绘变化的行，另有独立的选区层与光标层，以及按需创建的预测回显层（见 [预测回显](./predictive-echo.md)）；
+   - `CanvasRenderer`（`canvas-renderer*.ts`）负责分层：主层画网格内容，另有独立的选区层与光标层，以及按需创建的预测回显层（见 [预测回显](./predictive-echo.md)）。主层有两条实现：有硬件 WebGL2 时走 GPU 主层（`webgl-*.ts`，独立 chunk 懒加载，首帧先由 Canvas 2D 画出），否则走 Canvas 2D 主层（`canvas-main-layer.ts`，按行重绘 + 滚动 blit），见下文「主层渲染」；
    - `TerminalBuffer`（`terminal-buffer.ts`）用同一份行文本维护 xterm 兼容视图（`buffer.active`），
      scrollbar 数据同步 viewport / baseY / length。
 
 因此页面上的终端内容是 Ghostty 维护的终端状态读回后由 canvas 绘制的结果，既不是前端自己解释 ANSI，
 也不是 formatter 出的 HTML。
+
+写入与渲染的节流规则：
+
+- 不可见的保活 pane（`setRenderSuspended(true)`）不解析输出：字节进 `terminal-output-sink.ts` 的待写缓冲（上限 4 MiB），恢复可见时一次 `writeVt` 解析；期间任何读写内核状态的入口（resize、滚动、模式快照、按键 / 粘贴 / 鼠标编码）先把缓冲落地。超过上限丢弃缓冲并走 `TerminalSurface.rebase('pane_gap')` 重取首屏。
+- 输出触发的帧在输出以 ESU（DECRST 2026）收尾、或距上次写入已静默 ≥1 ms 时当帧落光标，否则挂到下一帧（防止光标停在应用重绘中途的笔尖位置）。
+- 链接工作避开输出流（`terminal-link-overlay.ts`）：OSC 8 URI 预热只在指针悬停 / 修饰键查询后的 2 s 窗口内随帧进行；正则检测与下划线只在输出静默 ≥120 ms 后重算，持续不停的输出最多顺延 1 s。输出改写了带下划线的行或视口滚动时先清掉旧下划线。
+
+### 主层渲染
+
+| | GPU 主层（WebGL2） | Canvas 2D 主层 |
+| --- | --- | --- |
+| 启用条件 | 有 WebGL2 且驱动不是软件实现（SwiftShader / llvmpipe 等） | 其余情况；GPU 层上下文丢失、图集 2 s 内重置超过 3 次时本实例永久回退 |
+| 文字 | 字形图集（`glyph-atlas.ts`）：按（文本、字形变体、前景色、跨度）用 `fillText` 光栅一次，裁到墨迹边界，存预乘 RGBA 页（≤4 页，每页 ≤2048²），纹理数组 + 实例化绘制 | 按样式 run `fillText` |
+| 块元素 / 装饰线 | 复用 `drawBlockElement` / `drawCellDecorations` 的几何，转成纯色实例 | 同左，直接 `fillRect` |
+| 增量 | 行实例按 `cells` 数组身份缓存（render-state 对未变的行复用同一数组，滚动位移也复用），只重建变化的行；每帧整屏三次绘制（底色 → 字形 → 前景纯色） | 脏行 ±1 邻行两遍重绘 + 滚动 blit |
+
+- 按真实前景色光栅而不是白色蒙版再着色：Skia 的文本伽马随颜色亮度变化，按色光栅才与直接 `fillText` 一致。代价是逐字真彩渐变会快速占满图集，图集满时整体重置并递增代号（行缓存随之失效），反复重置即回退 2D。
+- 连写字体：同样式连续的 ASCII 标点（`->`、`!=`、`===` 等，≤8 格）作为一个多格条目光栅，保留连字；字母类上下文替换（如 Fira Code 的 `0x`）按格绘制，不再成形。
+- GPU 主层逐格对齐网格；2D 路径的 run 绘制在字体 advance 与 cell 宽不一致时（缺字回落字体、组合记号）会漂移，GPU 路径没有这个问题。
+- 字体到达（`document.fonts` 的 `loadingdone`）时图集整体失效并整屏重画；DPR / 字号变化随 resize 重建图集。
+- 隐藏 pane 挂起渲染时释放 GPU 上下文（浏览器限制同页活动 WebGL 上下文数），恢复时同步重建。
 
 ## 输入链路
 
@@ -140,7 +161,7 @@ WebUI 终端底座已从原先的 xterm 直连实现切换为 Ghostty wasm 兼�
 
 鼠标跟踪模式的约束（避免向未开启鼠标模式的程序注入 `ESC[<35;col;rowM` 之类的报告）：
 
-- 1000 / 1002 / 1003 互斥：内核逐位记录，因此 `mouse-tracking-scanner.ts` 流式扫描输出里的 `CSI ? Pm h|l`，由 `TerminalInputBridge.observeOutput` 按 xterm 语义纠正——任一 DECRST 整体关闭跟踪，DECSET 则切换为该模式；1006 只改编码，不影响跟踪。
+- 1000 / 1002 / 1003 互斥：内核逐位记录，因此每次 `writeVt` 之后 `TerminalInputBridge` 从 wasm 读回 9 / 1000 / 1002 / 1003 四个模式位，与上一次比对后按 xterm 语义纠正——新置位的模式胜出（同一段输出里同时置位多个时取能力最强的 1003 > 1002 > 1000 > 9），只有清位时整体关闭跟踪；1006 只改编码，不影响跟踪。位图比对看不到「关闭一个本已被纠正掉的模式」（如 1000h → 1003h → 1000l，xterm 会关闭，这里保持 1003）与同一段输出内的先后顺序，网关侧的 pane 鼠标过滤兜底。
 - 裸悬停（无按钮 motion）只在 1003 下上报；拖拽 motion 只在按住按钮且为 1002 / 1003 时上报。拖到窗口外松开导致 `mouseup` 丢失时，下一次 `buttons=0` 的移动补发释放并结束拖拽，不再发按钮为空的 motion。
 - `TerminalSurface` 在收到 rebase（缺口、重连、缓存淘汰）的瞬间调用 `clearMouseTrackingModes()` 静音鼠标上报，恢复期间到达的 live 字节与 history 重排之后也会再次静音，直到下一份 canonical 快照落地；快照带 bit7 模式位图时由位图重新决定，旧版 gateway（无 bit7）保持关闭。静音期间指针行为等同普通终端（本地选区可用）。
 
@@ -148,7 +169,7 @@ WebUI 终端底座已从原先的 xterm 直连实现切换为 Ghostty wasm 兼�
 
 终端里的链接分两类，命中、下划线与打开都由同一套规则决定（`link-open-policy.ts`）：
 
-- **显式链接（OSC 8）**：应用用 `ESC ] 8 ; params ; URI ST` 声明的链接。Claude Code、Codex 把所有 URL（含 markdown `[文字](URL)`）都这样输出，长 URL 被 TUI 硬换行成多段时每段都带完整 URI。节点网关的输出解析器把 OSC 8 重编码为 ST 终止的规范形式后转发（参数 ≤ 256 B、URI ≤ 4096 B，超限、畸形或含控制字节整段丢弃并补发关闭序列）；快照与历史页走 `capture-pane -e`，本身带 OSC 8。前端在读行时随 `ghostty_cell_get_multi` 取每格的 hyperlink 标记，URI 只对带标记的格子经 `ghostty_grid_ref_hyperlink_uri` 读取，按行 `cells` 身份缓存（`explicit-links.ts`）。缓存只在内核与已渲染行一致时写入：`renderNow` 取完行后立即预热，避免 BSU 清屏重绘、渲染前写入等窗口把错误 URI 缓存到会被复用的行上。只接受 `http:` / `https:`，`file:` 按文件链接校验，其它协议不算链接。
+- **显式链接（OSC 8）**：应用用 `ESC ] 8 ; params ; URI ST` 声明的链接。Claude Code、Codex 把所有 URL（含 markdown `[文字](URL)`）都这样输出，长 URL 被 TUI 硬换行成多段时每段都带完整 URI。节点网关的输出解析器把 OSC 8 重编码为 ST 终止的规范形式后转发（参数 ≤ 256 B、URI ≤ 4096 B，超限、畸形或含控制字节整段丢弃并补发关闭序列）；快照与历史页走 `capture-pane -e`，本身带 OSC 8。前端在读行时从 raw cell 位里取每格的 hyperlink 标记，URI 只对带标记的格子经 `ghostty_grid_ref_hyperlink_uri` 读取，按行 `cells` 身份缓存（`explicit-links.ts`）。缓存只在内核与已渲染行一致时写入，避免 BSU 清屏重绘、渲染前写入等窗口把错误 URI 缓存到会被复用的行上：指针悬停窗口内 `renderNow` 取完行后立即预热，其余时候在输出静默后的下划线重算里预热，悬停 / 点击查询时内核若同步也会先预热。只接受 `http:` / `https:`，`file:` 按文件链接校验，其它协议不算链接。
 - **文本链接**：对没有 OSC 8 的格子按正则识别 URL 与文件路径（`link-detector.ts`），与显式链接重叠时以显式为准。
 
 打开规则：
@@ -205,7 +226,9 @@ WebUI 终端底座已从原先的 xterm 直连实现切换为 Ghostty wasm 兼�
 - `packages/ghostty-terminal/src/selection-viewport-rect.ts`
   - `unionSelectionViewportRect`：选区单元格矩形并成 client 包围盒，裁到画布可见区。
 - `packages/ghostty-terminal/src/{render-state,canvas-renderer,terminal-render-coordinator}.ts`
-  - 渲染状态读回与行级 dirty 判定、canvas 绘制（含选区层 / 光标层 / 预测层）、帧调度。
+  - 渲染状态读回与行级 dirty 判定、分层绘制（含选区层 / 光标层 / 预测层）、帧调度。
+- `packages/ghostty-terminal/src/{accelerated-layer,canvas-main-layer,glyph-atlas,webgl-*}.ts`
+  - 主层的两条实现：GPU 主层的选择 / 回退与懒加载、Canvas 2D 主层、字形图集、WebGL2 实例化绘制。
 - `packages/ghostty-terminal/src/headless.ts`
   - 服务端 headless 模拟器（gateway 的 `run_command` / 读屏用，见
     [终端 Agent](./terminal-agent.md) §5）。
@@ -219,7 +242,7 @@ WebUI 终端底座已从原先的 xterm 直连实现切换为 Ghostty wasm 兼�
 ## 当前边界
 
 - 当前只覆盖 VibeTerm 真实使用到的能力，不追求完整 xterm API 等价。
-- 渲染是 canvas：按行 dirty 重绘，选区、光标与预测回显各自成层；不做 DOM 逐 cell。
+- 渲染是 canvas：主层 WebGL2（字形图集）或 Canvas 2D（按行 dirty 重绘），选区、光标与预测回显各自成层；不做 DOM 逐 cell。
 - 同一个 wasm 内核还被 gateway 以 headless 形式复用（服务端读屏与 `run_command`）。
 
 ## 结论

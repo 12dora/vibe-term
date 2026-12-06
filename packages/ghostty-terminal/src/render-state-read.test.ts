@@ -6,6 +6,7 @@ import {
   iterateRows,
   updateRenderState,
 } from './render-state';
+import { ensureRenderStateScratch } from './render-state-read';
 
 function withExports(bindings: GhosttyBindings, exports: WebAssembly.Exports): GhosttyBindings {
   return new Proxy(bindings, {
@@ -20,7 +21,7 @@ function withExports(bindings: GhosttyBindings, exports: WebAssembly.Exports): G
 }
 
 describe('render-state batch reads', () => {
-  test('每个扫描 cell 各调用一次 row-cell 与 raw-cell get_multi', async () => {
+  test('每个扫描 cell 调用一次 row-cell get_multi，raw cell 在 JS 侧解码', async () => {
     const real = await getGhosttyBindings();
     const terminal = real.createTerminal(8, 2, 20);
     let rowCellMultiCalls = 0;
@@ -42,16 +43,18 @@ describe('render-state batch reads', () => {
     const state = createRenderState(bindings);
 
     try {
+      ensureRenderStateScratch(state);
+      const selfCheckCalls = rawCellMultiCalls;
       bindings.writeVt(terminal, 'plain\x1b[31mred');
       updateRenderState(state, terminal);
       Array.from(iterateRows(state));
       expect(rowCellMultiCalls).toBe(16);
-      expect(rawCellMultiCalls).toBe(16);
+      expect(rawCellMultiCalls).toBe(selfCheckCalls);
 
       updateRenderState(state, terminal);
       Array.from(iterateRows(state));
       expect(rowCellMultiCalls).toBe(16);
-      expect(rawCellMultiCalls).toBe(16);
+      expect(rawCellMultiCalls).toBe(selfCheckCalls);
     } finally {
       disposeRenderStateResources(state);
       real.freeTerminal(terminal);

@@ -57,3 +57,26 @@ export function sizeLayerSurfaces(surfaces: readonly LayerSurface[], size: Layer
     context.imageSmoothingEnabled = false;
   }
 }
+
+/** 清空整层后按 cell 矩形铺纯色（选区层）。 */
+export function paintCellRects(
+  { canvas, context }: LayerSurface,
+  rects: readonly { row: number; x: number; width: number }[],
+  color: string,
+  deviceCellWidth: number,
+  deviceCellHeight: number
+): void {
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  if (rects.length === 0) {
+    return;
+  }
+  context.fillStyle = color;
+  for (const rect of rects) {
+    context.fillRect(
+      rect.x * deviceCellWidth,
+      rect.row * deviceCellHeight,
+      rect.width * deviceCellWidth,
+      deviceCellHeight
+    );
+  }
+}

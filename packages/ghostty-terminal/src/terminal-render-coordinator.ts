@@ -18,7 +18,8 @@ import { DEFAULT_ROWS } from './terminal-constants';
 import type { TerminalScrollbarState } from './terminal-dom';
 import { type LinkViewState, TerminalLinkResolver } from './terminal-link-resolver';
 import type { TerminalLinkHit } from './terminal-pointer';
-import { TerminalRenderLoop, ThrottledTask } from './terminal-render-loop';
+import { TerminalLinkOverlay } from './terminal-link-overlay';
+import { TerminalRenderLoop } from './terminal-render-loop';
 import type {
   GhosttyCellDimensions,
   GhosttyRenderCell,
@@ -28,13 +29,11 @@ import type {
   GhosttyTheme,
 } from './types';
 
-// 链接下划线重算节流：只扫可见区，且相邻两次重算至少间隔此值（trailing 保证终态正确）。
-const LINK_OVERLAY_THROTTLE_MS = 150;
+// 输出静默达到此值即认为应用这一帧已写完，光标当帧落笔。
+const CURSOR_QUIET_MS = 1;
 const LINE_CACHE_MIN_LIMIT = 2000;
 const LINE_CACHE_VIEWPORT_MULTIPLIER = 20;
-// 光标落定的兜底上限：应用若持续不停地写（流永不静默），最多把光标压这么久就按当刻
-// 状态落笔，保证它不会长期停在过期位置。正常 TUI（10–30Hz）每帧之间都有几十毫秒静默，
-// 走的是静默落定路径，这个上限不会触发。
+// 光标落定的兜底上限：应用持续不停地写（流永不静默）时，最多把光标压这么久就按当刻状态落笔。
 const CURSOR_SETTLE_MAX_MS = 250;
 
 // 一帧渲染产出的、宿主需要同步的外部状态。
@@ -59,19 +58,15 @@ export type RenderCoordinatorHost = {
   onSelectionText(text: string | null): void;
 };
 
-// 渲染编排：拉取 WASM 快照 → 维护绝对行号的行模型缓存 → 交给 CanvasRenderer 出帧，
-// 并按节流重算链接下划线 overlay。行模型缓存同时服务选择文本、命中高亮与链接检测。
+// 渲染编排：拉取 WASM 快照 → 维护绝对行号的行模型缓存 → 交给 CanvasRenderer 出帧；链接工作见 TerminalLinkOverlay。
 export class TerminalRenderCoordinator {
   private renderer: CanvasRenderer | null = null;
   private readonly lineCache = new Map<number, SelectionLineModel>();
   private lineCacheLimit = LINE_CACHE_MIN_LIMIT;
-  // 行模型按 cells 数组的对象身份缓存：render-state 对内容未变的行会复用同一个 cells
-  // 数组，于是整帧只为真正变化的行重建模型；数组换新即自动 miss，不存在过期风险。
+  // 行模型按 cells 数组身份缓存：render-state 对未变的行复用同一数组，只为变化的行重建。
   private readonly lineModelByCells = new WeakMap<GhosttyRenderCell[], SelectionLineModel>();
   private readonly links: TerminalLinkResolver;
-  private readonly linkOverlayTask = new ThrottledTask(LINK_OVERLAY_THROTTLE_MS, () => {
-    this.updateLinkOverlay();
-  });
+  private readonly linkOverlay: TerminalLinkOverlay;
   private readonly loop = new TerminalRenderLoop(() => {
     this.renderNow();
   });
@@ -84,10 +79,11 @@ export class TerminalRenderCoordinator {
   // 重画整批丢弃并消费掉行脏位，屏幕永久卡在上一帧（Claude Code 输入框「变绿」）。
   private cursorPendingOutput = false;
   private rowsPendingOutput = false;
+  private outputFrameEnded = false;
+  private lastOutputAt = 0;
   private cursorSettleFrame: number | null = null;
   private cursorDeferredSince = 0;
   private renderSuspended = false;
-  private linkOverlayDrawnOffset = -1;
   private viewportOffset = 0;
   private viewportRows = DEFAULT_ROWS;
   private renderedRows: GhosttyRenderRow[] = [];
@@ -103,10 +99,16 @@ export class TerminalRenderCoordinator {
     private readonly host: RenderCoordinatorHost
   ) {
     this.links = new TerminalLinkResolver(bindings, terminalHandle);
+    this.linkOverlay = new TerminalLinkOverlay(this.links, {
+      target: () => this.renderer,
+      view: () => this.linkView(),
+      lastOutputAt: () => this.lastOutputAt,
+    });
   }
 
   attach(renderer: CanvasRenderer): void {
     this.renderer = renderer;
+    renderer.setRepaintHandler?.(() => this.forceFullRepaint());
   }
 
   get cursor(): GhosttyRenderCursor | null {
@@ -130,9 +132,12 @@ export class TerminalRenderCoordinator {
     this.loop.schedule();
   }
 
-  noteOutput(): void {
+  // frameEnded：这批输出以 ESU（DECRST 2026）收尾，应用这一帧已经写完。
+  noteOutput(frameEnded = false): void {
     this.cursorPendingOutput = true;
     this.rowsPendingOutput = true;
+    this.outputFrameEnded = frameEnded;
+    this.lastOutputAt = performance.now();
   }
 
   // 由应用输出（write）触发的渲染。与 schedule() 的唯一区别是标记「这一帧可能是中间态」：
@@ -151,10 +156,11 @@ export class TerminalRenderCoordinator {
 
     this.renderSuspended = suspended;
     this.loop.setRenderSuspended(suspended);
+    this.renderer?.setSuspended?.(suspended);
     if (suspended) {
       this.cancelSelectionRepaint();
       this.cancelCursorSettle();
-      this.linkOverlayTask.cancel();
+      this.linkOverlay.cancel();
       return;
     }
 
@@ -216,7 +222,7 @@ export class TerminalRenderCoordinator {
     this.lineCache.clear();
     this.rowShiftInvalidated = true;
     this.selectionActive = false;
-    this.linkOverlayTask.cancel();
+    this.linkOverlay.cancel();
   }
 
   getLineModel(line: number): SelectionLineModel {
@@ -255,8 +261,14 @@ export class TerminalRenderCoordinator {
   }
 
   linkAt(clientX: number, clientY: number): TerminalLinkHit | null {
+    this.linkOverlay.noteHover();
     const point = this.hitTest(clientX, clientY);
-    return point ? this.links.hitAt(point, this.linkView()) : null;
+    if (!point) {
+      return null;
+    }
+    const view = this.linkView();
+    this.links.warm(view);
+    return this.links.hitAt(point, view);
   }
 
   // rowsPendingOutput / rowShiftInvalidated 同时为 false 即内核网格与 renderedRows 一致。
@@ -275,11 +287,11 @@ export class TerminalRenderCoordinator {
     if (this.renderSuspended) {
       return;
     }
-    this.linkOverlayTask.schedule();
+    this.linkOverlay.schedule();
   }
 
   cancelLinkOverlay(): void {
-    this.linkOverlayTask.cancel();
+    this.linkOverlay.cancel();
     this.links.clearMatches();
   }
 
@@ -315,7 +327,7 @@ export class TerminalRenderCoordinator {
     this.viewportOffset = scrollbar.offset;
     this.viewportRows = Math.max(2, meta.rows || fallbackRows);
     this.renderedRows = rows;
-    this.links.warm(this.linkView());
+    this.linkOverlay.afterRows(this.linkView());
     const boundedLineCacheLimit = Math.max(
       LINE_CACHE_MIN_LIMIT,
       this.viewportRows * LINE_CACHE_VIEWPORT_MULTIPLIER
@@ -364,24 +376,20 @@ export class TerminalRenderCoordinator {
       selectionText,
     });
 
-    this.refreshLinkOverlay(renderer, scrollbar.offset);
-  }
-
-  // 滚动后旧下划线位置立刻失效：先清空避免错位残影，再等节流重算。
-  private refreshLinkOverlay(renderer: { clearLinkUnderlines(): void }, offset: number): void {
-    if (this.linkOverlayDrawnOffset !== -1 && this.linkOverlayDrawnOffset !== offset) {
-      this.linkOverlayDrawnOffset = -1;
-      renderer.clearLinkUnderlines();
-    }
-    this.scheduleLinkOverlayUpdate();
+    this.linkOverlay.afterRender(scrollbar.offset, rows);
   }
 
   // 这一帧的光标状态是否可信：非输出触发的帧（主题/尺寸/滚动/强制全画）恒可信；
-  // 输出触发的帧只有在被压过头（CURSOR_SETTLE_MAX_MS）时才兜底放行。
+  // 输出触发的帧在输出以 ESU 收尾或已静默 CURSOR_QUIET_MS 时当帧可信，
+  // 否则挂起到下一帧，被压过头（CURSOR_SETTLE_MAX_MS）时兜底放行。
   private consumeCursorSettled(): boolean {
     const fromOutput = this.cursorPendingOutput;
     this.cursorPendingOutput = false;
-    if (!fromOutput) {
+    if (
+      !fromOutput ||
+      this.outputFrameEnded ||
+      performance.now() - this.lastOutputAt >= CURSOR_QUIET_MS
+    ) {
       this.cursorDeferredSince = 0;
       return true;
     }
@@ -434,7 +442,7 @@ export class TerminalRenderCoordinator {
     this.renderer = null;
     this.lineCache.clear();
     this.renderedRows = [];
-    this.linkOverlayTask.cancel();
+    this.linkOverlay.cancel();
     this.links.dispose();
   }
 
@@ -485,13 +493,4 @@ export class TerminalRenderCoordinator {
     }
   }
 
-  private updateLinkOverlay(): void {
-    const renderer = this.renderer;
-    if (!renderer) {
-      return;
-    }
-
-    this.linkOverlayDrawnOffset = this.viewportOffset;
-    renderer.drawLinkUnderlines(this.links.segments(this.linkView()));
-  }
 }

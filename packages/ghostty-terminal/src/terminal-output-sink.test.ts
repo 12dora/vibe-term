@@ -1,0 +1,186 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  MAX_PENDING_OUTPUT_BYTES,
+  TerminalOutputSink,
+  endsWithSynchronizedFrameEnd,
+} from './terminal-output-sink';
+
+const BSU = '\x1b[?2026h';
+const ESU = '\x1b[?2026l';
+
+// 假内核只模拟 2026：按序列在数据里最后一次出现的位置决定写入后的状态。
+function createSink() {
+  const written: Array<string | Uint8Array> = [];
+  const frames: boolean[] = [];
+  let synchronized = false;
+  let schedules = 0;
+  const sink = new TerminalOutputSink({
+    writeVt: (data) => {
+      written.push(data);
+      const text = typeof data === 'string' ? data : new TextDecoder().decode(data);
+      const begin = text.lastIndexOf(BSU);
+      const end = text.lastIndexOf(ESU);
+      if (begin >= 0 || end >= 0) synchronized = begin > end;
+    },
+    input: {
+      isAltScreenActive: () => false,
+      isSynchronizedOutputActive: () => synchronized,
+      invalidateModeCache: () => {},
+      reconcileTrackingModes: () => {},
+      clearMouseTrackingModes: () => {},
+    },
+    render: {
+      noteOutput: (frameEnded = false) => {
+        frames.push(frameEnded);
+      },
+      schedule: () => {
+        schedules += 1;
+      },
+    },
+  });
+  return {
+    sink,
+    written,
+    frames,
+    get schedules() {
+      return schedules;
+    },
+  };
+}
+
+describe('endsWithSynchronizedFrameEnd', () => {
+  test('只看末尾字节', () => {
+    expect(endsWithSynchronizedFrameEnd(`abc${ESU}`)).toBe(true);
+    expect(endsWithSynchronizedFrameEnd(`${ESU}abc`)).toBe(false);
+    expect(endsWithSynchronizedFrameEnd(new TextEncoder().encode(`x${ESU}`))).toBe(true);
+    expect(endsWithSynchronizedFrameEnd(new TextEncoder().encode('6l'))).toBe(false);
+    expect(endsWithSynchronizedFrameEnd('')).toBe(false);
+  });
+});
+
+describe('TerminalOutputSink 帧结束信号', () => {
+  test('普通输出 frameEnded=false', () => {
+    const harness = createSink();
+    harness.sink.write('hello');
+    expect(harness.frames).toEqual([false]);
+    expect(harness.schedules).toBe(1);
+  });
+
+  test('以 ESU 收尾的输出 frameEnded=true（字符串与字节）', () => {
+    const harness = createSink();
+    harness.sink.write(`${BSU}frame${ESU}`);
+    harness.sink.write(new TextEncoder().encode(`${BSU}frame${ESU}`));
+    expect(harness.frames).toEqual([true, true]);
+  });
+
+  test('BSU 跨 write 打开、ESU 不在末尾的那次 write 也算帧结束', () => {
+    const harness = createSink();
+    harness.sink.write(`${BSU}part one`);
+    harness.sink.write(`part two${ESU}\x1b[?25h`);
+    expect(harness.frames).toEqual([false, true]);
+  });
+
+  test('帧仍未结束：frameEnded=false 且不调度渲染', () => {
+    const harness = createSink();
+    harness.sink.write(`${BSU}part one`);
+    harness.sink.write('part two');
+    expect(harness.frames).toEqual([false, false]);
+    expect(harness.schedules).toBe(0);
+  });
+});
+
+describe('TerminalOutputSink 隐藏期间积压', () => {
+  test('挂起期间不解析，恢复时一次性解析拼接结果', () => {
+    const harness = createSink();
+    harness.sink.setSuspended(true);
+    harness.sink.write('a');
+    harness.sink.write('b');
+    harness.sink.write(`c${ESU}`);
+    expect(harness.written).toEqual([]);
+
+    harness.sink.setSuspended(false);
+
+    expect(harness.written).toEqual([`abc${ESU}`]);
+    expect(harness.frames).toEqual([true]);
+  });
+
+  test('混合字符串与字节时拼成字节；字节块按副本持有', () => {
+    const harness = createSink();
+    const reused = new TextEncoder().encode('xy');
+    harness.sink.setSuspended(true);
+    harness.sink.write('ab');
+    harness.sink.write(reused);
+    reused.fill(0x21);
+
+    harness.sink.setSuspended(false);
+
+    expect(harness.written.length).toBe(1);
+    expect(new TextDecoder().decode(harness.written[0] as Uint8Array)).toBe('abxy');
+  });
+
+  test('flush 在挂起期间也会解析，之后的写入继续积压', () => {
+    const harness = createSink();
+    harness.sink.setSuspended(true);
+    harness.sink.write('a');
+    harness.sink.flush();
+    harness.sink.write('b');
+
+    expect(harness.written).toEqual(['a']);
+    harness.sink.setSuspended(false);
+    expect(harness.written).toEqual(['a', 'b']);
+  });
+
+  test('discard 丢弃积压', () => {
+    const harness = createSink();
+    harness.sink.setSuspended(true);
+    harness.sink.write('stale');
+    harness.sink.discard();
+    harness.sink.setSuspended(false);
+    expect(harness.written).toEqual([]);
+  });
+
+  test('溢出：丢弃积压、只通知一次，discard 之后重新计数', () => {
+    const harness = createSink();
+    let overflows = 0;
+    harness.sink.onOverflow(() => {
+      overflows += 1;
+    });
+    const half = new Uint8Array(MAX_PENDING_OUTPUT_BYTES / 2);
+    harness.sink.setSuspended(true);
+
+    harness.sink.write(half);
+    harness.sink.write(half);
+    expect(overflows).toBe(0);
+    harness.sink.write('x');
+    harness.sink.write(half);
+    expect(overflows).toBe(1);
+
+    harness.sink.discard();
+    harness.sink.write('snapshot');
+    harness.sink.setSuspended(false);
+    expect(harness.written).toEqual(['snapshot']);
+
+    harness.sink.setSuspended(true);
+    harness.sink.write(half);
+    harness.sink.write(half);
+    harness.sink.write(half);
+    expect(overflows).toBe(2);
+  });
+
+  test('溢出后的写入在 discard 前一律丢弃', () => {
+    const harness = createSink();
+    let overflows = 0;
+    harness.sink.onOverflow(() => {
+      overflows += 1;
+    });
+    harness.sink.setSuspended(true);
+    harness.sink.write(new Uint8Array(MAX_PENDING_OUTPUT_BYTES + 1));
+    harness.sink.write('after overflow');
+    harness.sink.discard();
+    harness.sink.write(new Uint8Array(MAX_PENDING_OUTPUT_BYTES + 1));
+
+    expect(overflows).toBe(2);
+    harness.sink.setSuspended(false);
+    expect(harness.written).toEqual([]);
+  });
+});

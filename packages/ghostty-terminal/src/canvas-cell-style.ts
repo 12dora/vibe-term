@@ -69,6 +69,19 @@ export function blendFaint(fg: GhosttyColorRgb, bg: GhosttyColorRgb): GhosttyCol
   };
 }
 
+// 前景色的打包整数（inverse 换手、faint 混合后），与 foregroundCss 解析出的颜色一致。
+export function foregroundColorKey(cell: GhosttyRenderCell, colors: SnapshotColors): number {
+  const fg = cellForegroundColor(cell, colors);
+  if (!cell.style.faint) {
+    return colorKey(fg);
+  }
+  const bg = cellBackgroundColor(cell, colors);
+  const r = Math.round(fg.r + (bg.r - fg.r) * FAINT_MIX);
+  const g = Math.round(fg.g + (bg.g - fg.g) * FAINT_MIX);
+  const b = Math.round(fg.b + (bg.b - fg.b) * FAINT_MIX);
+  return (r << 16) | (g << 8) | b;
+}
+
 // 只有「单码位且落在块元素区」的 cell 才自绘，其余交给字体。
 export function blockElementCodepoint(cell: GhosttyRenderCell): number {
   if (cell.codepoints.length !== 1) {

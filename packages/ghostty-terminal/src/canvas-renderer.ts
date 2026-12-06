@@ -1,18 +1,19 @@
-import { drawBlockElement, drawCellDecorations } from './canvas-block-elements';
 import {
-  CellStyleResolver,
-  blockElementCodepoint,
-  cellBackgroundColor,
-  hasDecorations,
-  hasVisibleGlyph,
-  isSpacerCell,
-} from './canvas-cell-style';
+  type AcceleratedLayerLoader,
+  type AcceleratedMainLayer,
+  AcceleratedSlot,
+  loadAcceleratedLayer,
+} from './accelerated-layer';
+import { CellStyleResolver } from './canvas-cell-style';
 import {
   type LayerSurface,
+  type LayerSurfaceSize,
   createLayerSurface,
   gridLayerSize,
+  paintCellRects,
   sizeLayerSurfaces,
 } from './canvas-layer-surface';
+import { Canvas2DMainLayer, type MainLayerMetrics } from './canvas-main-layer';
 import { type LinkUnderlineSegment, drawLinkUnderlineSegments } from './canvas-link-underlines';
 import {
   expandNeighborRows,
@@ -22,18 +23,15 @@ import {
 } from './canvas-renderer-draw-plan';
 import {
   canvasSurfaceUnchanged,
-  copyCanvasCssBox,
   measureMaxTextRun,
   resolveGlyphBox,
   sameSelectionRects,
   toDeviceCell,
 } from './canvas-renderer-metrics';
-import { ScratchSurfacePool } from './canvas-scratch-pool';
 import { CursorLayer } from './cursor-layer';
 import { PredictionLayer, type PredictionPalette } from './prediction-layer';
 import type {
   GhosttyCellDimensions,
-  GhosttyRenderCell,
   GhosttyRenderRow,
   GhosttyRenderSnapshotMeta,
   GhosttySelectionRect,
@@ -48,6 +46,8 @@ type CanvasRendererOptions = {
   fontSize: number;
   /** 五张 canvas 的 CSS 尺寸变化后回调（cols×cellW / rows×cellH），供平移内容表面同步。 */
   onSurfaceSize?: (width: number, height: number) => void;
+  /** GPU 主层的加载器；null 只用 Canvas 2D。缺省按环境懒加载 WebGL2。 */
+  acceleration?: AcceleratedLayerLoader | null;
 };
 
 type CanvasRendererFrame = {
@@ -70,6 +70,7 @@ type CanvasRendererFrame = {
 
 type CanvasRendererDebugState = {
   kind: 'canvas';
+  backend: 'canvas2d' | 'webgl';
   frameCount: number;
   lastDrawnRows: number[];
 };
@@ -77,8 +78,7 @@ type CanvasRendererDebugState = {
 export class CanvasRenderer {
   readonly kind = 'canvas';
 
-  private mainCanvas: HTMLCanvasElement;
-  private mainContext: CanvasRenderingContext2D;
+  private readonly main: Canvas2DMainLayer;
   private readonly linkSurface: LayerSurface;
   private readonly selectionSurface: LayerSurface;
   // 主画布之外的层；DOM 顺序 link、prediction、selection、cursor，prediction 在首个非空 overlay 时才创建。
@@ -86,28 +86,21 @@ export class CanvasRenderer {
   private theme: GhosttyTheme;
   private readonly fontSize: number;
   private cellDimensions: GhosttyCellDimensions = { width: 9, height: 17 };
-  // 设备像素整数 cell。所有绘制坐标必须落在整数物理像素上：相邻 fillRect 在
-  // 小数边界各自抗锯齿半覆盖，叠加后边界像素覆盖不满，会在大面积色块中透出
-  // 底色形成横竖细线。
-  private deviceCellWidth = 9;
-  private deviceCellHeight = 17;
-  // 字号（fontSize×dpr，用于 ctx.font），及由「真实字体度量」算出的垂直定位：
-  // 用 em-box=fontSize 当字形盒会忽略实际 ascent/descent，降部溢出 cell 被逐行 clearRect
-  // 擦掉（f/y/g 掐尾）。改用 measureText 的 fontBoundingBox 把字形盒在 cell 内垂直居中。
-  // 三者随 cell/dpr 在 resize() 内一并刷新。
-  private deviceFontSize = 13;
-  private textTopGap = 0; // 字形盒顶到 cell 顶的间距
-  private textBaselineY = 0; // alphabetic baseline 相对 cell 顶的 y
-  private glyphBoxHeight = 0; // 字形盒高 = ascent + descent
-  private dpr = 1;
-  private cols = 0;
-  private rows = 0;
+  private metrics: MainLayerMetrics = {
+    cols: 0,
+    rows: 0,
+    dpr: 1,
+    deviceCellWidth: 9,
+    deviceCellHeight: 17,
+    deviceFontSize: 13,
+    textTopGap: 0,
+    textBaselineY: 0,
+    glyphBoxHeight: 0,
+    maxTextRun: 1,
+  };
   private frameCount = 0;
   private lastDrawnRows: number[] = [];
   private readonly cellStyle: CellStyleResolver;
-  private maxTextRun = 1;
-  private assignedMainFillStyle: string | null = null;
-  private assignedMainFont: string | null = null;
   // 上一帧的完整输入：拖拽期间 dpr/cell 变化时用它整帧重画（见 drawSelectionOnly）。
   private lastFrame: CanvasRendererFrame | null = null;
   private drawnSelectionRects: GhosttySelectionRect[] = [];
@@ -116,8 +109,9 @@ export class CanvasRenderer {
   private readonly predictionLayer = new PredictionLayer();
   private readonly screenElement: HTMLElement;
   private readonly onSurfaceSize: ((width: number, height: number) => void) | null;
-  // 每个渲染器独占的 blit 中转画布池（见 canvas-scratch-pool.ts）。
-  private readonly scratchPool = new ScratchSurfacePool();
+  // GPU 主层：工厂到达后启用，失效（上下文丢失 / 图集反复溢出）后本实例永久回到 Canvas 2D。
+  private readonly accelSlot: AcceleratedSlot;
+  private repaint: (() => void) | null = null;
 
   constructor(options: CanvasRendererOptions) {
     this.onSurfaceSize = options.onSurfaceSize ?? null;
@@ -133,13 +127,52 @@ export class CanvasRenderer {
     const link = createLayerSurface(screenElement, 'link');
     const selection = createLayerSurface(screenElement, 'selection');
     const cursor = createLayerSurface(screenElement, 'cursor');
-    this.mainCanvas = main.canvas;
-    this.mainContext = main.context;
+    this.main = new Canvas2DMainLayer(main, this.cellStyle);
     this.linkSurface = link;
     this.selectionSurface = selection;
     this.screenElement = screenElement;
     this.auxSurfaces = [link, selection, cursor];
     this.cursorLayer = new CursorLayer(cursor.canvas, cursor.context);
+
+    const loader = options.acceleration === undefined ? loadAcceleratedLayer : options.acceleration;
+    this.accelSlot = new AcceleratedSlot(loader, {
+      layerOptions: () => ({
+        screenElement: this.screenElement,
+        before: this.linkSurface.canvas,
+        fontFamily: options.fontFamily,
+        cellStyle: this.cellStyle,
+      }),
+      // GPU 接管期间 2D 主画布不再承载内容：缩成 1×1 释放位图，回退时 resize 会把它撑回去并整屏重画。
+      onActivated: () => {
+        this.main.canvas.width = 1;
+        this.main.canvas.height = 1;
+        this.main.canvas.style.visibility = 'hidden';
+        this.main.resetStateCache();
+      },
+      onDeactivated: () => {
+        this.main.canvas.style.visibility = '';
+      },
+      repaint: () => this.repaint?.(),
+    });
+  }
+
+  /** 渲染器自身使画面过期（切换主层、字体到达）时，由渲染协调器同步整屏重画。 */
+  setRepaintHandler(repaint: (() => void) | null): void {
+    this.repaint = repaint;
+  }
+
+  get backend(): 'canvas2d' | 'webgl' {
+    return this.accel ? 'webgl' : 'canvas2d';
+  }
+
+  private get accel(): AcceleratedMainLayer | null {
+    return this.accelSlot.layer;
+  }
+
+  // 不可见的保活面板不占 GPU 上下文（浏览器对活动 WebGL 上下文数有上限）：挂起时释放，
+  // 恢复时同步重建，随后由协调器的强制全画画满。
+  setSuspended(suspended: boolean): void {
+    this.accelSlot.setSuspended(suspended);
   }
 
   setTheme(theme: GhosttyTheme): void {
@@ -171,9 +204,21 @@ export class CanvasRenderer {
       return;
     }
 
+    if (this.accel) {
+      if (!this.accel.paint(frame.rows, frame.meta.colors)) {
+        this.accelSlot.abandon(false);
+        this.render({ ...frame, forceFull: true });
+        return;
+      }
+      const full = effectiveDirty === 'full';
+      this.lastDrawnRows = frame.rows.filter((row) => full || row.dirty).map((row) => row.y);
+      this.updateCursor(frame, wiped);
+      return;
+    }
+
     const scrollDelta = frame.scrollDelta ?? 0;
-    const wantsBlit = wantsScrollBlit(effectiveDirty, scrollDelta, this.rows);
-    const scrollBlitted = wantsBlit ? this.blitRows(scrollDelta) : false;
+    const wantsBlit = wantsScrollBlit(effectiveDirty, scrollDelta, this.metrics.rows);
+    const scrollBlitted = wantsBlit ? this.main.blitRows(scrollDelta, this.metrics) : false;
     const drawAllRows = shouldDrawAllRows(effectiveDirty, wantsBlit, scrollBlitted);
     const dirtyRows = drawAllRows ? frame.rows : frame.rows.filter((row) => row.dirty);
 
@@ -186,10 +231,10 @@ export class CanvasRenderer {
     const renderRows = expandNeighborRows(frame.rows, dirtyRows, drawAllRows);
 
     for (const row of renderRows) {
-      this.drawRowBackground(row, frame.meta.colors);
+      this.main.drawRowBackground(row, frame.meta.colors, this.metrics);
     }
     for (const row of renderRows) {
-      this.drawRowForeground(row, frame.meta.colors);
+      this.main.drawRowForeground(row, frame.meta.colors, this.metrics);
     }
 
     for (const row of dirtyRows) {
@@ -199,8 +244,8 @@ export class CanvasRenderer {
     this.updateCursor(frame, wiped);
   }
 
-  // 把上一帧挂起的光标状态落笔。由渲染协调器在「距上一次输出已过一帧、流已静默」
-  // 时调用：此刻 WASM 里的光标就是应用这一帧的最终落点。
+  // 把上一帧挂起的光标状态落笔。由渲染协调器在流已静默时调用：
+  // 此刻 WASM 里的光标就是应用这一帧的最终落点。
   commitCursor(): void {
     this.noteVacatedRow(this.cursorLayer.commit());
   }
@@ -208,22 +253,20 @@ export class CanvasRenderer {
   getDebugState(): CanvasRendererDebugState {
     return {
       kind: this.kind,
+      backend: this.backend,
       frameCount: this.frameCount,
       lastDrawnRows: [...this.lastDrawnRows],
     };
   }
 
   dispose(): void {
-    // 停放的中转画布此刻是本实例交换出来的旧主画布，随本实例一起释放；下面各层里的
-    // mainCanvas 则可能是当初分配的那张 scratch（ping-pong 后二者身份互换）。
-    this.scratchPool.release();
-    this.mainCanvas.remove();
+    this.accelSlot.dispose();
+    this.repaint = null;
+    this.main.dispose();
     for (const { canvas } of this.auxSurfaces) {
       canvas.remove();
     }
     this.cellStyle.dispose();
-    this.assignedMainFillStyle = null;
-    this.assignedMainFont = null;
     this.drawnSelectionRects = [];
     this.lastFrame = null;
     this.cursorLayer.dispose();
@@ -238,17 +281,19 @@ export class CanvasRenderer {
     const dpr = Math.max(1, globalThis.devicePixelRatio ?? 1);
     const deviceCellWidth = toDeviceCell(this.cellDimensions.width, dpr);
     const deviceCellHeight = toDeviceCell(this.cellDimensions.height, dpr);
+    const current = this.metrics;
+    const surface = this.accel?.canvas ?? this.main.canvas;
 
     if (
       canvasSurfaceUnchanged(
         {
-          cols: this.cols,
-          rows: this.rows,
-          dpr: this.dpr,
-          deviceCellWidth: this.deviceCellWidth,
-          deviceCellHeight: this.deviceCellHeight,
-          canvasWidth: this.mainCanvas.width,
-          canvasHeight: this.mainCanvas.height,
+          cols: current.cols,
+          rows: current.rows,
+          dpr: current.dpr,
+          deviceCellWidth: current.deviceCellWidth,
+          deviceCellHeight: current.deviceCellHeight,
+          canvasWidth: surface.width,
+          canvasHeight: surface.height,
         },
         { cols: nextCols, rows: nextRows, dpr, deviceCellWidth, deviceCellHeight }
       )
@@ -257,49 +302,62 @@ export class CanvasRenderer {
     }
 
     // 网格变了：overlay 的 viewport 坐标整体失效，位图随下面的 canvas.width 赋值一起清空。
-    const gridChanged = this.cols !== 0 && (nextCols !== this.cols || nextRows !== this.rows);
-    this.cols = nextCols;
-    this.rows = nextRows;
-    this.dpr = dpr;
-    this.deviceCellWidth = deviceCellWidth;
-    this.deviceCellHeight = deviceCellHeight;
-    this.deviceFontSize = this.fontSize * dpr;
+    const gridChanged = current.cols !== 0 && (nextCols !== current.cols || nextRows !== current.rows);
+    const deviceFontSize = this.fontSize * dpr;
     this.cursorLayer.setMetrics(deviceCellWidth, deviceCellHeight, dpr);
-    this.cellStyle.resetFonts(this.deviceFontSize);
+    this.cellStyle.resetFonts(deviceFontSize);
     // 量真实字体度量（含升/降部的字形盒），把字形盒整体在 cell 内垂直居中（见 resolveGlyphBox）。
-    this.mainContext.font = this.cellStyle.regularFont();
-    const metrics = this.mainContext.measureText('Mg|qyÅ');
-    this.maxTextRun = measureMaxTextRun(
-      (text) => this.mainContext.measureText(text).width,
+    const context = this.main.context;
+    context.font = this.cellStyle.regularFont();
+    const fontMetrics = context.measureText('Mg|qyÅ');
+    const maxTextRun = measureMaxTextRun(
+      (text) => context.measureText(text).width,
       nextCols,
       deviceCellWidth
     );
-    const glyphBox = resolveGlyphBox(metrics, this.deviceFontSize, deviceCellHeight);
-    this.glyphBoxHeight = glyphBox.glyphBoxHeight;
-    this.textTopGap = glyphBox.textTopGap;
-    this.textBaselineY = glyphBox.textBaselineY;
+    const glyphBox = resolveGlyphBox(fontMetrics, deviceFontSize, deviceCellHeight);
+    this.metrics = {
+      cols: nextCols,
+      rows: nextRows,
+      dpr,
+      deviceCellWidth,
+      deviceCellHeight,
+      deviceFontSize,
+      textTopGap: glyphBox.textTopGap,
+      textBaselineY: glyphBox.textBaselineY,
+      glyphBoxHeight: glyphBox.glyphBoxHeight,
+      maxTextRun,
+    };
 
     const size = gridLayerSize(nextCols, nextRows, deviceCellWidth, deviceCellHeight, dpr);
-    const main = { canvas: this.mainCanvas, context: this.mainContext };
-    sizeLayerSurfaces([main, ...this.auxSurfaces], size);
+    this.sizeSurfaces(size);
     this.onSurfaceSize?.(size.cssWidth, size.cssHeight);
-    this.assignedMainFillStyle = null;
-    this.assignedMainFont = null;
     this.syncPredictionMetrics(gridChanged);
 
     return true;
   }
 
+  private sizeSurfaces(size: LayerSurfaceSize): void {
+    if (this.accel) {
+      sizeLayerSurfaces(this.auxSurfaces, size);
+      this.accel.resize(size, this.metrics);
+      return;
+    }
+    sizeLayerSurfaces([this.main.surface, ...this.auxSurfaces], size);
+    this.main.resetStateCache();
+  }
+
   private syncPredictionMetrics(gridChanged: boolean): void {
+    const { cols, rows, deviceCellWidth, deviceCellHeight, dpr } = this.metrics;
     this.predictionLayer.setMetrics({
-      cols: this.cols,
-      rows: this.rows,
-      deviceCellWidth: this.deviceCellWidth,
-      deviceCellHeight: this.deviceCellHeight,
-      textTopGap: this.textTopGap,
-      textBaselineY: this.textBaselineY,
-      glyphBoxHeight: this.glyphBoxHeight,
-      dpr: this.dpr,
+      cols,
+      rows,
+      deviceCellWidth,
+      deviceCellHeight,
+      textTopGap: this.metrics.textTopGap,
+      textBaselineY: this.metrics.textBaselineY,
+      glyphBoxHeight: this.metrics.glyphBoxHeight,
+      dpr,
       font: this.cellStyle.regularFont(),
     });
     if (gridChanged) {
@@ -332,10 +390,9 @@ export class CanvasRenderer {
     );
     this.auxSurfaces.push(surface);
     this.predictionLayer.attach(surface);
-    if (this.cols > 0) {
-      const { cols, rows, deviceCellWidth, deviceCellHeight, dpr } = this;
-      const size = gridLayerSize(cols, rows, deviceCellWidth, deviceCellHeight, dpr);
-      sizeLayerSurfaces([surface], size);
+    const { cols, rows, deviceCellWidth, deviceCellHeight, dpr } = this.metrics;
+    if (cols > 0) {
+      sizeLayerSurfaces([surface], gridLayerSize(cols, rows, deviceCellWidth, deviceCellHeight, dpr));
     }
   }
 
@@ -352,11 +409,11 @@ export class CanvasRenderer {
     const { canvas, context } = this.linkSurface;
     context.clearRect(0, 0, canvas.width, canvas.height);
     drawLinkUnderlineSegments(context, segments, this.theme.foreground, {
-      dpr: this.dpr,
-      deviceCellWidth: this.deviceCellWidth,
-      deviceCellHeight: this.deviceCellHeight,
-      textTopGap: this.textTopGap,
-      glyphBoxHeight: this.glyphBoxHeight,
+      dpr: this.metrics.dpr,
+      deviceCellWidth: this.metrics.deviceCellWidth,
+      deviceCellHeight: this.metrics.deviceCellHeight,
+      textTopGap: this.metrics.textTopGap,
+      glyphBoxHeight: this.metrics.glyphBoxHeight,
     });
   }
 
@@ -387,12 +444,14 @@ export class CanvasRenderer {
 
   private layoutStale(): boolean {
     const dpr = Math.max(1, globalThis.devicePixelRatio ?? 1);
+    const { cols, rows, deviceCellWidth, deviceCellHeight } = this.metrics;
+    const surface = this.accel?.canvas ?? this.main.canvas;
     return (
-      this.dpr !== dpr ||
-      this.deviceCellWidth !== toDeviceCell(this.cellDimensions.width, dpr) ||
-      this.deviceCellHeight !== toDeviceCell(this.cellDimensions.height, dpr) ||
-      this.mainCanvas.width !== this.cols * this.deviceCellWidth ||
-      this.mainCanvas.height !== this.rows * this.deviceCellHeight
+      this.metrics.dpr !== dpr ||
+      deviceCellWidth !== toDeviceCell(this.cellDimensions.width, dpr) ||
+      deviceCellHeight !== toDeviceCell(this.cellDimensions.height, dpr) ||
+      surface.width !== cols * deviceCellWidth ||
+      surface.height !== rows * deviceCellHeight
     );
   }
 
@@ -409,164 +468,8 @@ export class CanvasRenderer {
 
     this.drawnSelectionRects = rects.map((rect) => ({ ...rect }));
     this.drawnSelectionColor = color;
-    const { canvas, context } = this.selectionSurface;
-    context.clearRect(0, 0, canvas.width, canvas.height);
-
-    if (rects.length === 0) {
-      return;
-    }
-
-    context.fillStyle = color;
-    for (const rect of rects) {
-      context.fillRect(
-        rect.x * this.deviceCellWidth,
-        rect.row * this.deviceCellHeight,
-        rect.width * this.deviceCellWidth,
-        this.deviceCellHeight
-      );
-    }
-  }
-
-  // 背景遍：清本行带、铺默认底色、逐 cell 铺非默认底色。不画任何字形。
-  private drawRowBackground(
-    row: GhosttyRenderRow,
-    colors: GhosttyRenderSnapshotMeta['colors']
-  ): void {
-    const y = row.y * this.deviceCellHeight;
-    const width = this.cols * this.deviceCellWidth;
-    const defaultBackground = this.cellStyle.toCss(colors.background);
-
-    this.mainContext.clearRect(0, y, width, this.deviceCellHeight);
-    this.setMainFillStyle(defaultBackground);
-    this.mainContext.fillRect(0, y, width, this.deviceCellHeight);
-
-    for (let index = 0; index < row.cells.length; index += 1) {
-      const cell = row.cells[index];
-      if (isSpacerCell(cell)) {
-        continue;
-      }
-
-      const bg = cellBackgroundColor(cell, colors);
-      if (
-        bg.r !== colors.background.r ||
-        bg.g !== colors.background.g ||
-        bg.b !== colors.background.b
-      ) {
-        const css = this.cellStyle.toCss(bg);
-        if (this.canBatchBackground(cell)) {
-          let end = index + 1;
-          while (end < row.cells.length) {
-            const next = row.cells[end];
-            if (
-              !this.canBatchBackground(next) ||
-              next.x !== cell.x + (end - index) ||
-              this.cellStyle.toCss(cellBackgroundColor(next, colors)) !== css
-            ) {
-              break;
-            }
-            end += 1;
-          }
-          this.setMainFillStyle(css);
-          this.mainContext.fillRect(
-            cell.x * this.deviceCellWidth,
-            y,
-            (end - index) * this.deviceCellWidth,
-            this.deviceCellHeight
-          );
-          index = end - 1;
-        } else {
-          this.setMainFillStyle(css);
-          this.mainContext.fillRect(
-            cell.x * this.deviceCellWidth,
-            y,
-            this.cellDeviceWidth(cell),
-            this.deviceCellHeight
-          );
-        }
-      }
-    }
-  }
-
-  private cellDeviceWidth(cell: GhosttyRenderCell): number {
-    return cell.widthKind === 'wide' ? this.deviceCellWidth * 2 : this.deviceCellWidth;
-  }
-
-  private canBatchBackground(cell: GhosttyRenderCell): boolean {
-    return (
-      cell.widthKind === 'narrow' && blockElementCodepoint(cell) < 0 && !hasDecorations(cell.style)
-    );
-  }
-
-  private canBatchGlyph(cell: GhosttyRenderCell): boolean {
-    return !cell.style.invisible && this.canBatchBackground(cell);
-  }
-
-  // 前景遍：逐 cell 画字形/块元素/装饰线。在所有行背景铺完后调用，故字形可越界相邻 cell
-  // 而不被邻 cell 的不透明背景擦掉（允许「奇怪」Unicode 的升/降部溢出）。
-  private drawRowForeground(
-    row: GhosttyRenderRow,
-    colors: GhosttyRenderSnapshotMeta['colors']
-  ): void {
-    const y = row.y * this.deviceCellHeight;
-    const lineThickness = Math.max(1, Math.round(this.dpr));
-
-    for (let index = 0; index < row.cells.length; index += 1) {
-      const cell = row.cells[index];
-      if (!hasVisibleGlyph(cell)) {
-        continue;
-      }
-
-      const x = cell.x * this.deviceCellWidth;
-      const cellWidth = this.cellDeviceWidth(cell);
-
-      const fillStyle = this.cellStyle.foregroundCss(cell, colors);
-      if (this.canBatchGlyph(cell)) {
-        const font = this.cellStyle.resolveFont(cell.style);
-        let text = cell.text;
-        let end = index + 1;
-        while (end < row.cells.length) {
-          const next = row.cells[end];
-          if (
-            end - index >= this.maxTextRun ||
-            !this.canBatchGlyph(next) ||
-            next.x !== cell.x + (end - index) ||
-            this.cellStyle.foregroundCss(next, colors) !== fillStyle ||
-            this.cellStyle.resolveFont(next.style) !== font
-          ) {
-            break;
-          }
-          text += next.text || ' ';
-          end += 1;
-        }
-        this.setMainFillStyle(fillStyle);
-        this.setMainFont(font);
-        this.mainContext.fillText(text, x, y + this.textBaselineY);
-        index = end - 1;
-        continue;
-      }
-
-      this.setMainFillStyle(fillStyle);
-      this.drawCellGlyph(cell, x, y, cellWidth);
-      drawCellDecorations(this.mainContext, cell.style, x, y, cellWidth, {
-        cellHeight: this.deviceCellHeight,
-        textTopGap: this.textTopGap,
-        glyphBoxHeight: this.glyphBoxHeight,
-        lineThickness,
-      });
-    }
-  }
-
-  // fillStyle 由调用方设好。块元素（▀▄█▌▐░▒▓ 等）不能交给字体：字形最多覆盖 1em，
-  // 而 cell 高为 1.2em，行列间会留缝（logo/色块图中的明显间隙），必须按 cell 精确自绘。
-  private drawCellGlyph(cell: GhosttyRenderCell, x: number, y: number, cellWidth: number): void {
-    const blockCodepoint = blockElementCodepoint(cell);
-    if (blockCodepoint >= 0) {
-      drawBlockElement(this.mainContext, blockCodepoint, x, y, cellWidth, this.deviceCellHeight);
-      return;
-    }
-
-    this.setMainFont(this.cellStyle.resolveFont(cell.style));
-    this.mainContext.fillText(cell.text, x, y + this.textBaselineY);
+    const { deviceCellWidth, deviceCellHeight } = this.metrics;
+    paintCellRects(this.selectionSurface, rects, color, deviceCellWidth, deviceCellHeight);
   }
 
   // 光标层的每帧入口：解析光标色后交给 CursorLayer（落定语义见该模块注释）。
@@ -584,84 +487,6 @@ export class CanvasRenderer {
     if (row !== null) {
       this.lastDrawnRows.push(row);
     }
-  }
-
-  private blitRows(scrollDelta: number): boolean {
-    if (typeof this.mainContext.drawImage !== 'function') {
-      return false;
-    }
-
-    const shiftedRows = Math.abs(scrollDelta);
-    const retainedHeight = (this.rows - shiftedRows) * this.deviceCellHeight;
-    if (retainedHeight <= 0) {
-      return false;
-    }
-
-    const parent = this.mainCanvas.parentElement;
-    if (!parent) {
-      return false;
-    }
-
-    const scratch = this.scratchPool.acquire(this.mainCanvas.ownerDocument);
-    const width = this.mainCanvas.width;
-    if (scratch.canvas.width !== width || scratch.canvas.height !== this.mainCanvas.height) {
-      scratch.canvas.width = width;
-      scratch.canvas.height = this.mainCanvas.height;
-    }
-    if (scratch.canvas.parentElement !== parent) {
-      parent.insertBefore(scratch.canvas, this.mainCanvas);
-    }
-
-    copyCanvasCssBox(this.mainCanvas.style, scratch.canvas.style);
-    scratch.context.setTransform(1, 0, 0, 1, 0, 0);
-    scratch.context.textBaseline = 'alphabetic';
-    scratch.context.imageSmoothingEnabled = false;
-
-    const sourceY = scrollDelta > 0 ? shiftedRows * this.deviceCellHeight : 0;
-    const destinationY = scrollDelta > 0 ? 0 : shiftedRows * this.deviceCellHeight;
-    scratch.context.globalCompositeOperation = 'copy';
-    scratch.context.drawImage(
-      this.mainCanvas,
-      0,
-      sourceY,
-      width,
-      retainedHeight,
-      0,
-      destinationY,
-      width,
-      retainedHeight
-    );
-    scratch.context.globalCompositeOperation = 'source-over';
-
-    const previousCanvas = this.mainCanvas;
-    const previousContext = this.mainContext;
-    previousCanvas.dataset.layer = 'scratch';
-    previousCanvas.style.opacity = '0';
-    scratch.canvas.dataset.layer = 'main';
-    scratch.canvas.style.opacity = '1';
-    this.mainCanvas = scratch.canvas;
-    this.mainContext = scratch.context;
-    // 让位的旧主画布成为本实例新的中转画布，池里始终只有一张全尺寸位图。
-    this.scratchPool.park({ canvas: previousCanvas, context: previousContext });
-    this.assignedMainFillStyle = null;
-    this.assignedMainFont = null;
-    return true;
-  }
-
-  private setMainFillStyle(fillStyle: string): void {
-    if (this.assignedMainFillStyle === fillStyle) {
-      return;
-    }
-    this.mainContext.fillStyle = fillStyle;
-    this.assignedMainFillStyle = fillStyle;
-  }
-
-  private setMainFont(font: string): void {
-    if (this.assignedMainFont === font) {
-      return;
-    }
-    this.mainContext.font = font;
-    this.assignedMainFont = font;
   }
 }
 

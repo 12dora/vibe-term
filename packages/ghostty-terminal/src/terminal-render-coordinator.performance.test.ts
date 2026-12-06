@@ -122,14 +122,14 @@ describe('TerminalRenderCoordinator performance guards', () => {
         loop: { frame: number | null };
         selectionFrame: number | null;
         cursorSettleFrame: number | null;
-        linkOverlayTask: { timer: ReturnType<typeof setTimeout> | null };
+        linkOverlay: { task: { timer: ReturnType<typeof setTimeout> | null } };
       };
       expect(harness.frames).toHaveLength(framesBeforeSuspend);
       expect(harness.snapshots).toHaveLength(snapshotsBeforeSuspend);
       expect(pending.loop.frame).toBeNull();
       expect(pending.selectionFrame).toBeNull();
       expect(pending.cursorSettleFrame).toBeNull();
-      expect(pending.linkOverlayTask.timer).toBeNull();
+      expect(pending.linkOverlay.task.timer).toBeNull();
 
       harness.coordinator.setRenderSuspended(false);
 
@@ -303,16 +303,18 @@ describe('TerminalRenderCoordinator performance guards', () => {
     });
     try {
       const probe = harness.coordinator as unknown as {
-        updateLinkOverlay(): void;
+        linkOverlay: { update(offset: number): void };
+        viewportOffset: number;
       };
+      const updateLinkOverlay = () => probe.linkOverlay.update(probe.viewportOffset);
 
       harness.bindings.scrollViewportTop(harness.terminal);
       harness.coordinator.renderNow();
-      probe.updateLinkOverlay();
+      updateLinkOverlay();
 
       harness.bindings.scrollViewportDelta(harness.terminal, 1);
       harness.coordinator.renderNow();
-      probe.updateLinkOverlay();
+      updateLinkOverlay();
 
       expect(harness.coordinator.linkAt(8, 8)).toEqual({
         kind: 'url',

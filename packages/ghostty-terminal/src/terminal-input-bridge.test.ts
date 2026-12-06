@@ -1,12 +1,14 @@
 // 滚轮余量的复位契约：resetPointerAccumulation（清除选择时调用）必须把纵向与横向
 // 两条像素累加器一起清零，否则残留的半格余量会让下一次滚动提前跨格。
-import { describe, expect, test } from 'bun:test';
-import type { GhosttyBindings } from './ghostty-wasm';
+import { afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { type GhosttyBindings, getGhosttyBindings } from './ghostty-wasm';
+import { MOUSE_TRACKING_MODES } from './terminal-constants';
 import {
   type InputBridgeHost,
   type TerminalHandles,
   TerminalInputBridge,
 } from './terminal-input-bridge';
+import { TerminalOutputSink } from './terminal-output-sink';
 import { GHOSTTY_MOUSE_BUTTON_LEFT } from './terminal-pointer';
 import type { GhosttyViewportGesture } from './types';
 
@@ -65,6 +67,7 @@ type Harness = {
   emitted: string[];
   modeQueries: number[];
   clock: ReturnType<typeof createClock>;
+  flushes: { count: number };
   setMode(mode: number, enabled: boolean): void;
 };
 
@@ -78,6 +81,7 @@ function createHarness(
   const modeQueries: number[] = [];
   const activeModes = new Set(modes);
   const clock = createClock();
+  const flushes = { count: 0 };
 
   const bindings = {
     isTerminalModeEnabled: (_terminal: number, mode: number) => {
@@ -115,6 +119,9 @@ function createHarness(
       scrolled.push(amount);
       return scrollResult;
     },
+    flushPendingOutput: () => {
+      flushes.count += 1;
+    },
   };
 
   return {
@@ -124,6 +131,7 @@ function createHarness(
     emitted,
     modeQueries,
     clock,
+    flushes,
     setMode: (mode: number, enabled: boolean) => {
       if (enabled) {
         activeModes.add(mode);
@@ -355,62 +363,217 @@ describe('TerminalInputBridge 滚轮上报的合并窗口', () => {
   });
 });
 
-describe('TerminalInputBridge.observeOutput 鼠标跟踪互斥', () => {
-  // WASM 内核逐位记录模式：1003h 之后 1000l 只会清掉 1000 位，1003 仍然残留
-  test('DECRST 1000 在 1003 之后：整体关闭，悬停与滚轮上报都停止', () => {
-    const { bridge, setMode } = createHarness(new Set([1003, 1006]));
+// 真实内核：写入走 TerminalOutputSink 的同一条路径（writeVt → 作废缓存 → 位图纠正 → alt-screen 退出清理）。
+describe('TerminalInputBridge.reconcileTrackingModes 鼠标跟踪互斥', () => {
+  let bindings: GhosttyBindings;
+  const disposers: Array<() => void> = [];
+
+  beforeAll(async () => {
+    bindings = await getGhosttyBindings();
+  });
+
+  afterEach(() => {
+    for (const dispose of disposers.splice(0)) dispose();
+  });
+
+  function createKernel() {
+    const handles: TerminalHandles = {
+      terminal: bindings.createTerminal(80, 24, 100),
+      keyEncoder: bindings.createKeyEncoder(),
+      mouseEncoder: bindings.createMouseEncoder(),
+    };
+    disposers.push(() => {
+      bindings.freeMouseEncoder(handles.mouseEncoder);
+      bindings.freeKeyEncoder(handles.keyEncoder);
+      bindings.freeTerminal(handles.terminal);
+    });
+    const bridge = new TerminalInputBridge(bindings, handles, {
+      cellDimensions: () => ({ width: CELL_WIDTH, height: CELL_HEIGHT }),
+      screenBounds: () => ({ left: 0, top: 0, width: 960, height: 480 }),
+      isInputDisabled: () => false,
+      emitData: () => {},
+      viewportCols: () => 80,
+      viewportRows: () => 24,
+      scrollLines: () => true,
+      flushPendingOutput: () => {},
+    });
+    const sink = new TerminalOutputSink({
+      writeVt: (data) => bindings.writeVt(handles.terminal, data),
+      input: bridge,
+      render: { noteOutput: () => {}, schedule: () => {} },
+    });
+    disposers.push(() => sink.dispose());
+    const tracking = () => MOUSE_TRACKING_MODES.filter((mode) => bridge.isModeEnabled(mode));
+    const kernelTracking = () =>
+      MOUSE_TRACKING_MODES.filter((mode) => bindings.isTerminalModeEnabled(handles.terminal, mode));
+    return { bridge, sink, tracking, kernelTracking };
+  }
+
+  test('1000h 之后 1003h：新模式取代旧模式，内核只留 1003', () => {
+    const { sink, tracking, kernelTracking } = createKernel();
+
+    sink.write('\x1b[?1000h\x1b[?1006h');
+    expect(tracking()).toEqual([1000]);
+    sink.write('\x1b[?1003h');
+
+    expect(tracking()).toEqual([1003]);
+    expect(kernelTracking()).toEqual([1003]);
+  });
+
+  test('1003h 之后 1000h：降级到 1000，悬停不再上报', () => {
+    const { bridge, sink, tracking } = createKernel();
+
+    sink.write('\x1b[?1003h');
+    sink.write('\x1b[?1000h');
+
+    expect(tracking()).toEqual([1000]);
     expect(bridge.routingState().mouseReporting).toBe(true);
+  });
 
-    setMode(1000, false);
-    bridge.observeOutput('\x1b[?1000l');
+  test('同一段里置位多个跟踪模式：取能力最强者', () => {
+    const { sink, tracking } = createKernel();
 
-    expect(bridge.isModeEnabled(1003)).toBe(false);
+    sink.write('\x1b[?9h\x1b[?1002h\x1b[?1000;1003h');
+
+    expect(tracking()).toEqual([1003]);
+  });
+
+  test('关闭当前跟踪模式即整体关闭，1006 保留', () => {
+    const { bridge, sink, tracking } = createKernel();
+
+    sink.write('\x1b[?1000h\x1b[?1003h\x1b[?1006h');
+    sink.write('\x1b[?1003l');
+
+    expect(tracking()).toEqual([]);
     expect(bridge.routingState().mouseReporting).toBe(false);
     expect(bridge.isModeEnabled(1006)).toBe(true);
   });
 
-  test('1002 / 1003 的 DECRST 同样整体关闭', () => {
-    for (const reset of ['\x1b[?1002l', '\x1b[?1003l']) {
-      const { bridge } = createHarness(new Set([1002, 1003, 1006]));
-      bridge.observeOutput(reset);
-      expect(bridge.routingState().mouseReporting).toBe(false);
-    }
+  test('关闭 + 开启同段到达：新开启的模式生效', () => {
+    const { sink, tracking } = createKernel();
+
+    sink.write('\x1b[?1003h');
+    sink.write('\x1b[?1003l\x1b[?1002h');
+
+    expect(tracking()).toEqual([1002]);
+  });
+
+  // 位图无变化即不可见：内核里 1000 早已因互斥被清零，DECRST 1000 不改变任何位
+  test('对非当前模式的 DECRST 不可见，跟踪保持', () => {
+    const { sink, tracking } = createKernel();
+
+    sink.write('\x1b[?1003h');
+    sink.write('\x1b[?1000l');
+
+    expect(tracking()).toEqual([1003]);
+  });
+
+  test('跨 write 拆开的序列照样生效', () => {
+    const { sink, tracking } = createKernel();
+
+    sink.write('\x1b[?10');
+    expect(tracking()).toEqual([]);
+    sink.write('03h');
+    expect(tracking()).toEqual([1003]);
+
+    sink.write('\x1b[?100');
+    expect(tracking()).toEqual([1003]);
+    sink.write('3l');
+    expect(tracking()).toEqual([]);
+  });
+
+  test('RIS 清空跟踪后可重新开启', () => {
+    const { sink, tracking } = createKernel();
+
+    sink.write('\x1b[?1003h');
+    sink.write('\x1bc');
+    expect(tracking()).toEqual([]);
+
+    sink.write('\x1b[?1000h');
+    expect(tracking()).toEqual([1000]);
   });
 
   test('1006l 只改编码，跟踪保持', () => {
-    const { bridge, setMode } = createHarness(new Set([1003, 1006]));
+    const { bridge, sink, tracking } = createKernel();
 
-    setMode(1006, false);
-    bridge.observeOutput('\x1b[?1006l');
+    sink.write('\x1b[?1003h\x1b[?1006h');
+    sink.write('\x1b[?1006l');
 
-    expect(bridge.isModeEnabled(1003)).toBe(true);
-    expect(bridge.routingState().mouseReporting).toBe(true);
+    expect(tracking()).toEqual([1003]);
+    expect(bridge.isModeEnabled(1006)).toBe(false);
   });
 
-  test('DECSET 切换跟踪级别：新模式取代旧模式', () => {
-    const { bridge, setMode } = createHarness(new Set([1003, 1006]));
+  test('退出 alt-screen 清掉跟踪模式，之后可重新开启', () => {
+    const { bridge, sink, tracking } = createKernel();
 
-    setMode(1000, true);
-    bridge.observeOutput('\x1b[?1000h');
+    sink.write('\x1b[?1049h\x1b[?1003h\x1b[?1006h');
+    expect(bridge.isAltScreenActive()).toBe(true);
+    sink.write('\x1b[?1049l');
 
-    expect(bridge.isModeEnabled(1000)).toBe(true);
-    expect(bridge.isModeEnabled(1003)).toBe(false);
-    expect(bridge.isModeEnabled(1006)).toBe(true);
+    expect(tracking()).toEqual([]);
+    sink.write('\x1b[?1002h');
+    expect(tracking()).toEqual([1002]);
   });
 
-  test('跨 write 拆开的序列照样生效，并丢弃挂起的滚轮字节', () => {
-    const { bridge, emitted, clock } = createHarness(new Set([1000, 1003, 1006]));
+  test('快照恢复的多个跟踪位归一到能力最强者，之后的写入照常纠正', () => {
+    const { bridge, sink, tracking } = createKernel();
+
+    bridge.restoreModeSnapshot({
+      ...bridge.exportModeSnapshot(),
+      mouseNormal: true,
+      mouseButton: true,
+    });
+    expect(tracking()).toEqual([1002]);
+
+    sink.write('\x1b[?1002l');
+    expect(tracking()).toEqual([]);
+  });
+});
+
+describe('TerminalInputBridge 鼠标跟踪纠正（假内核）', () => {
+  test('跟踪关闭时丢弃挂起的滚轮字节', () => {
+    const { bridge, emitted, clock, setMode } = createHarness(new Set([1000, 1006]));
+    bridge.reconcileTrackingModes();
     bridge.handleViewportGesture(wheel(0, CELL_HEIGHT));
     clock.advance(2);
     bridge.handleViewportGesture(wheel(0, CELL_HEIGHT));
 
-    bridge.observeOutput('\x1b[?10');
-    expect(bridge.routingState().mouseReporting).toBe(true);
-    bridge.observeOutput('03l');
+    setMode(1000, false);
+    bridge.invalidateModeCache();
+    bridge.reconcileTrackingModes();
 
     clock.advance(50);
     expect(emitted).toEqual(['mouse:5']);
     expect(bridge.routingState().mouseReporting).toBe(false);
+  });
+
+  test('读写内核状态的入口先解析挂起的输出', () => {
+    const { bridge, flushes } = createHarness();
+    const steps: Array<[string, () => void]> = [
+      ['isModeEnabled', () => bridge.isModeEnabled(1000)],
+      ['encodePaste', () => bridge.encodePaste('x')],
+      ['encodeSyntheticKey', () => bridge.encodeSyntheticKey('KeyA')],
+      [
+        'emitMouseInput',
+        () =>
+          bridge.emitMouseInput({
+            action: 'press',
+            button: GHOSTTY_MOUSE_BUTTON_LEFT,
+            clientX: 40,
+            clientY: 30,
+            mods: 0,
+            anyButtonPressed: true,
+          }),
+      ],
+      ['restoreModeSnapshot', () => bridge.restoreModeSnapshot(bridge.exportModeSnapshot())],
+      ['clearMouseTrackingModes', () => bridge.clearMouseTrackingModes()],
+    ];
+
+    for (const [name, step] of steps) {
+      const before = flushes.count;
+      step();
+      expect({ name, flushed: flushes.count > before }).toEqual({ name, flushed: true });
+    }
   });
 
   test('clearMouseTrackingModes 之后悬停链路无上报，1006 保留', () => {

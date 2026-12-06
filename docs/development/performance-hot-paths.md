@@ -177,6 +177,24 @@ metadata diff 用「目标 window 直查 + 懒建全局索引」而非「全量 
 
 **复现 / 验收**：`bun run dev`（隔离 socket）→ `tmux -L vibeterm-bench new-session -d -s slow "python3 scripts/slow-mouse-tui.py 30"` → 建设备 → `cd apps/fe && bun run bench/scroll-bench.ts --device <id> --events 100 --gap 8 --headed --synthetic`，看输出里 `line0` 的 `APPLIED/DROPPED` 前后差。远端拓扑用 `apps/fe/tests/helpers/relay-boot.ts` 起中继 + 租户节点，`--mesh <state.json> --session <名>`。
 
+### 11. 全屏重绘的主线程成本
+
+192×58 高彩全屏 TUI（每 6 字换一次前景 / 背景色）30 fps 时，主线程大头依次是 `fillText`（run 级文字整形）、逐 cell 读 render-state、wasm 解析，另有每帧链接检测与每段输出的 JS 二次扫描。对应改动：
+
+- **GPU 主层**：有硬件 WebGL2 时文字走字形图集 + 实例化绘制（设计见 [Ghostty 终端](../architecture/ghostty-terminal.md)「主层渲染」），`fillText` 只在新字形首次出现时调用；软件 GL 下合成需要逐帧 `ReadPixels` 回读、主线程反被阻塞，因此按驱动名排除，留在 Canvas 2D。
+- **逐 cell 读取**：raw cell 按两个 u32 在 JS 里解码（不再每格分配 BigInt、不再调 `ghostty_cell_get_multi`），单码点格的码点直接取自 raw，`GRAPHEMES_BUF` 只用于多码点字素簇；每格 wasm 调用 4 → 2 次。位布局在建 scratch 时用合成值对照 wasm 自检，不一致（如升级 wasm 后 Cell 布局变化）则永久走原路径。上面「打包行 ABI」评估结论不变：需要 fork 上游并重编 wasm，没有做。
+- **链接**：输出流动期间不做正则检测与 OSC 8 预热（见上述架构文档的节流规则）。
+- **鼠标模式**：删掉 `MouseTrackingScanner` 对每段输出的 JS 扫描，改为写入后读回模式位。
+- **隐藏 pane**：挂起渲染期间输出只进缓冲，可见时一次解析。
+
+| 指标（headless Chromium，30 fps） | 改前 | 改后 |
+| --- | ---: | ---: |
+| `CanvasRenderer.render` 每帧 JS，Canvas 2D | 4.45 ms | 同左（路径未变） |
+| `CanvasRenderer.render` 每帧 JS，GPU 主层 | — | 1.56 ms |
+| 逐 cell 读取，bun 微基准（彩色 ASCII / CJK） | 2.83 / 4.62 ms | 2.06 / 2.39 ms |
+
+headless 下 WebGL 是 SwiftShader，GPU 主层的出屏耗时不代表真实 GPU，上表只比较主线程 JS；真实 GPU 上的帧时间需要实机复测。
+
 ## Rust / WASM 移植评估
 
 **结论：现在不做。** 依据是实测，不是偏好。

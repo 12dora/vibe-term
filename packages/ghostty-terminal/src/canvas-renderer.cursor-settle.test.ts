@@ -86,6 +86,9 @@ let previousDocument: unknown;
 let previousRaf: unknown;
 let previousCancelRaf: unknown;
 let rafQueue: Array<() => void> = [];
+let previousNow: () => number;
+// 冻结的单调时钟：同一应用帧内的写入与 rAF 之间不流逝时间，静默由测试显式推进。
+let clock = 1000;
 
 function runFrame(): void {
   const queue = rafQueue;
@@ -97,6 +100,7 @@ function runFrame(): void {
 
 interface Harness {
   write(data: string): void;
+  writeFrame(data: string): void;
   frame(): void;
   cursorPaints(): number;
   cursorCells(): string[];
@@ -143,6 +147,11 @@ function createHarness(): Harness {
       bindings.writeVt(terminal, data);
       coordinator.scheduleFromOutput();
     },
+    writeFrame(data: string): void {
+      bindings.writeVt(terminal, data);
+      coordinator.noteOutput(true);
+      coordinator.schedule();
+    },
     frame(): void {
       runFrame();
     },
@@ -184,6 +193,9 @@ beforeEach(async () => {
   previousCancelRaf = globalThis.cancelAnimationFrame;
   (globalThis as { devicePixelRatio?: number }).devicePixelRatio = 1;
   rafQueue = [];
+  previousNow = performance.now;
+  clock = 1000;
+  performance.now = () => clock;
   globalThis.requestAnimationFrame = ((callback: () => void) => {
     rafQueue.push(callback);
     return rafQueue.length;
@@ -192,6 +204,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  performance.now = previousNow;
   (globalThis as { devicePixelRatio?: unknown }).devicePixelRatio = previousDpr;
   (globalThis as { document?: unknown }).document = previousDocument;
   globalThis.requestAnimationFrame = previousRaf as typeof globalThis.requestAnimationFrame;
@@ -267,6 +280,44 @@ describe('光标层只在输出静默后落笔', () => {
 
       expect(harness.cursorPaints()).toBeGreaterThan(before);
       expect(harness.cursorCells().at(-1)).toBe('4,9');
+    } finally {
+      harness.dispose();
+    }
+  });
+
+  test('以 ESU 收尾的输出当帧落笔，不再晚一帧', () => {
+    const harness = createHarness();
+    try {
+      writeAppFrame(harness, 12);
+      harness.frame();
+      const before = harness.cursorPaints();
+
+      harness.writeFrame('\x1b[?2026h\x1b[H\x1b[J✻ Thinking… (13 s)\r\n>> \x1b[?2026l');
+      harness.frame();
+
+      expect(harness.cursorPaints()).toBe(before + 1);
+      expect(harness.cursorCells().at(-1)).toBe('3,1');
+    } finally {
+      harness.dispose();
+    }
+  });
+
+  test('距上次写入已静默 1 ms 的输出当帧落笔；刚写入的仍挂到下一帧', () => {
+    const harness = createHarness();
+    try {
+      writeAppFrame(harness, 12);
+      harness.frame();
+      const before = harness.cursorPaints();
+
+      harness.write('\x1b[5;7H');
+      harness.frame();
+      expect(harness.cursorPaints()).toBe(before);
+
+      harness.write('\x1b[6;8H');
+      clock += 1;
+      harness.frame();
+      expect(harness.cursorPaints()).toBe(before + 1);
+      expect(harness.cursorCells().at(-1)).toBe('7,5');
     } finally {
       harness.dispose();
     }

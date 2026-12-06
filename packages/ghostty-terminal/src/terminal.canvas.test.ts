@@ -1209,18 +1209,24 @@ describe('GhosttyTerminalController canvas baseline', () => {
     expect(mouse.pendingLink).toBeNull();
   });
 
-  // 内核对 1000/1002/1003 逐位记录：1003h 之后收到 1000l，1003 位仍在，悬停会继续上报
-  test('DECRST 1000 after 1003 turns tracking off entirely', async () => {
+  // 内核对 1000/1002/1003 逐位记录：1000h 之后 1003h 两位都在，关掉 1003 后 1000 不得残留
+  test('DECRST of the active tracking mode turns tracking off entirely', async () => {
     dom = installCanvasDom();
-    const { bindings, terminal, screen } = await setupMouseTerminal([1003, 1006]);
-    bindings.writeVt = () => {
-      bindings.modeState?.delete(1000);
+    const { bindings, terminal, screen } = await setupMouseTerminal([1006]);
+    bindings.writeVt = (_terminal: number, data: string) => {
+      for (const [, mode, action] of data.matchAll(/\x1b\[\?(\d+)([hl])/g)) {
+        if (action === 'h') bindings.modeState?.add(Number(mode));
+        else bindings.modeState?.delete(Number(mode));
+      }
     };
 
+    terminal.write('\x1b[?1000h');
+    terminal.write('\x1b[?1003h');
     hoverAt(screen, 50);
     expect(bindings.mouseEventCalls?.length ?? 0).toBe(1);
+    expect(bindings.modeState?.has(1000)).toBeFalse();
 
-    terminal.write('\x1b[?1000l');
+    terminal.write('\x1b[?1003l');
     hoverAt(screen, 150);
 
     expect(bindings.mouseEventCalls?.length ?? 0).toBe(1);
@@ -2379,7 +2385,7 @@ describe('GhosttyTerminalController clipboard and selection API', () => {
     expect(terminal.getSelectionViewportRect()).toBeNull();
   });
 
-  test('render suspension keeps writes warm and paints exactly once on resume', async () => {
+  test('render suspension defers parsing and paints exactly once on resume', async () => {
     dom = installCanvasDom();
     const bindings = createFakeBindings();
     const written: Array<string | Uint8Array> = [];
@@ -2399,17 +2405,109 @@ describe('GhosttyTerminalController clipboard and selection API', () => {
     const rendersBeforeSuspend = fullRenders;
 
     terminal.setRenderSuspended(true);
-    terminal.write('output while hidden');
+    terminal.write('output ');
+    terminal.write('while hidden');
     terminal.refresh();
     terminal.forceFullRepaint();
 
-    expect(written).toEqual(['output while hidden']);
+    expect(written).toEqual([]);
     expect(fullRenders).toBe(rendersBeforeSuspend);
     expect(dom.pendingAnimationFrames()).toBe(0);
 
     terminal.setRenderSuspended(false);
 
+    expect(written).toEqual(['output while hidden']);
     expect(fullRenders).toBe(rendersBeforeSuspend + 1);
+    terminal.dispose();
+  });
+
+  test('hidden output is parsed before resize and mode export', async () => {
+    dom = installCanvasDom();
+    const bindings = createFakeBindings();
+    const calls: string[] = [];
+    bindings.writeVt = (_terminal: number, data: string) => {
+      calls.push(`write:${data}`);
+      if (data.includes('\x1b[?1003h')) bindings.modeState?.add(1003);
+    };
+    const resizeTerminal = bindings.resizeTerminal;
+    bindings.resizeTerminal = (...args: any[]) => {
+      calls.push('resize');
+      return resizeTerminal(...args);
+    };
+    const { terminal } = await setupTerminal(bindings);
+
+    terminal.setRenderSuspended(true);
+    terminal.write('before resize');
+    terminal.resize(terminal.cols + 2, terminal.rows);
+    terminal.write('\x1b[?1003h');
+    expect(terminal.exportModeSnapshot().mouseAny).toBeTrue();
+    terminal.write('still hidden');
+
+    expect(calls).toEqual(['write:before resize', 'resize', 'write:\x1b[?1003h']);
+    terminal.dispose();
+  });
+
+  test('reset discards hidden output and re-arms the overflow hook', async () => {
+    dom = installCanvasDom();
+    const bindings = createFakeBindings();
+    const written: Array<string | Uint8Array> = [];
+    bindings.writeVt = (_terminal: number, data: string | Uint8Array) => {
+      written.push(data);
+    };
+    const { terminal } = await setupTerminal(bindings);
+    let overflows = 0;
+    terminal.onOutputOverflow(() => {
+      overflows += 1;
+    });
+    const huge = new Uint8Array(4 * 1024 * 1024 + 1);
+
+    terminal.setRenderSuspended(true);
+    terminal.write('stale');
+    terminal.reset();
+    terminal.write(huge);
+    terminal.write(huge);
+    expect(overflows).toBe(1);
+
+    terminal.reset();
+    terminal.write('snapshot');
+    terminal.write(huge);
+    expect(overflows).toBe(2);
+
+    terminal.reset();
+    terminal.write('fresh snapshot');
+    terminal.setRenderSuspended(false);
+    expect(written).toEqual(['fresh snapshot']);
+    terminal.dispose();
+  });
+
+  test('frameEnded reaches the render coordinator for ESU tails and BSU→ESU transitions', async () => {
+    dom = installCanvasDom();
+    const bindings = createFakeBindings();
+    bindings.writeVt = (_terminal: number, data: string) => {
+      const begin = data.lastIndexOf('\x1b[?2026h');
+      const end = data.lastIndexOf('\x1b[?2026l');
+      if (begin > end) bindings.modeState?.add(2026);
+      else if (end > begin) bindings.modeState?.delete(2026);
+    };
+    const { terminal } = await setupTerminal(bindings);
+    const frames: boolean[] = [];
+    const coordinator = terminal.renderCoordinator;
+    const noteOutput = coordinator.noteOutput.bind(coordinator);
+    coordinator.noteOutput = (frameEnded = false) => {
+      frames.push(frameEnded);
+      noteOutput(frameEnded);
+    };
+
+    terminal.write('plain');
+    terminal.write('\x1b[?2026hframe\x1b[?2026l');
+    terminal.write('\x1b[?2026hpart');
+    terminal.write('rest\x1b[?2026l\x1b[?25h');
+    terminal.setRenderSuspended(true);
+    terminal.write('\x1b[?2026hhidden');
+    terminal.write('\x1b[?2026l');
+    terminal.setRenderSuspended(false);
+
+    expect(frames).toEqual([false, true, false, true, true]);
     terminal.dispose();
   });
 

@@ -1,7 +1,6 @@
 import { getGhosttyKeyCode, getUnshiftedCodepoint } from './ghostty-keycodes';
 import { type GhosttyBindings, keyboardEventToGhosttyMods } from './ghostty-wasm';
 import { MouseReportBatcher, type MouseReportBatcherOptions } from './mouse-report-batcher';
-import { MouseTrackingScanner } from './mouse-tracking-scanner';
 import {
   DEFAULT_CELL_HEIGHT,
   DEFAULT_CELL_WIDTH,
@@ -57,6 +56,8 @@ export type InputBridgeHost = {
   viewportRows(): number;
   // biome-ignore lint/suspicious/noConfusingVoidType: Compatibility with legacy hosts that return void
   scrollLines(amount: number): boolean | void;
+  // 读写内核状态前把挂起（隐藏 pane）期间攒下的输出先解析掉。
+  flushPendingOutput(): void;
 };
 
 // 模式快照的字段 ↔ DEC 私有模式号映射；export/restore 共用，顺序即 restore 的下发顺序。
@@ -105,7 +106,8 @@ export class TerminalInputBridge {
   // 传给 encodeMouseEvent 的模式查询入口：一次手势内命中同一代缓存，N 行上报只查一轮。
   private readonly modeLookup = (mode: number): boolean => this.isModeEnabled(mode);
   private readonly mouseReports: MouseReportBatcher;
-  private readonly trackingScanner = new MouseTrackingScanner();
+  // 上次纠正后内核里的跟踪模式位图（位序同 MOUSE_TRACKING_MODES，高位能力更强）。
+  private trackingBits = 0;
 
   constructor(
     private readonly bindings: GhosttyBindings,
@@ -143,6 +145,7 @@ export class TerminalInputBridge {
   }
 
   isModeEnabled(mode: number): boolean {
+    this.host.flushPendingOutput();
     const cached = this.modeCache.get(mode);
     if (cached !== undefined) {
       return cached;
@@ -198,41 +201,57 @@ export class TerminalInputBridge {
   }
 
   restoreModeSnapshot(snapshot: GhosttyTerminalModeSnapshot): void {
+    this.host.flushPendingOutput();
     this.mouseReports.discard();
     for (const [field, mode] of MODE_SNAPSHOT_FIELDS) {
       this.bindings.setTerminalMode(this.handles.terminal, mode, snapshot[field]);
     }
     this.invalidateModeCache();
+    this.trackingBits = 0;
+    this.reconcileTrackingModes();
     this.bindings.resetMouseEncoder(this.handles.mouseEncoder);
     this.mouse.lastMotionCell = null;
   }
 
-  // 把一段 VT 输出里的鼠标跟踪 DECSET/DECRST 按 xterm 互斥语义落到内核：
-  // 内核对 1000/1002/1003 逐位独立记录，DECRST 1000 之后 1003 仍会残留，悬停继续上报。
-  // 1006 只改编码，不在此列。
-  observeOutput(data: string | Uint8Array): void {
-    const change = this.trackingScanner.feed(data);
-    if (change === null) {
+  // 鼠标跟踪模式（9/1000/1002/1003）按 xterm 互斥语义落到内核：内核逐位独立记录，DECRST 1000
+  // 之后残留的 1003 会让悬停继续上报。每次写入后比对位图：有新置位的模式则它胜出（同一段里
+  // 多个则取能力最强者），其余清零；只有清零则整体关闭。1006 只改编码，不在此列。
+  // 位图看不到段内先后与无位变化的序列：同段内先开后关、对非当前模式的 DECRST 均不可见。
+  reconcileTrackingModes(): void {
+    let bits = 0;
+    for (let index = 0; index < MOUSE_TRACKING_MODES.length; index += 1) {
+      if (this.isModeEnabled(MOUSE_TRACKING_MODES[index] as number)) {
+        bits |= 1 << index;
+      }
+    }
+    if (bits === this.trackingBits) {
       return;
     }
-    for (const mode of MOUSE_TRACKING_MODES) {
-      this.bindings.setTerminalMode(
-        this.handles.terminal,
-        mode,
-        change.enabled && mode === change.mode
-      );
+    const added = bits & ~this.trackingBits;
+    const target = added === 0 ? 0 : 1 << (31 - Math.clz32(added));
+    this.trackingBits = target;
+    if (bits === target) {
+      return;
+    }
+    for (let index = 0; index < MOUSE_TRACKING_MODES.length; index += 1) {
+      const bit = 1 << index;
+      if ((bits & bit) !== (target & bit)) {
+        this.bindings.setTerminalMode(
+          this.handles.terminal,
+          MOUSE_TRACKING_MODES[index] as number,
+          (target & bit) !== 0
+        );
+      }
     }
     this.invalidateModeCache();
   }
 
-  resetOutputObserver(): void {
-    this.trackingScanner.reset();
-  }
-
   clearMouseTrackingModes(): void {
+    this.host.flushPendingOutput();
     for (const mode of MOUSE_TRACKING_MODES) {
       this.bindings.setTerminalMode(this.handles.terminal, mode, false);
     }
+    this.trackingBits = 0;
     this.invalidateModeCache();
     this.resetMouseEncoder();
     this.mouse.lastMotionCell = null;
@@ -262,6 +281,7 @@ export class TerminalInputBridge {
     }
 
     const utf8 = event.key.length === 1 && !event.ctrlKey && !event.metaKey ? event.key : null;
+    this.host.flushPendingOutput();
 
     return this.bindings.encodeKeyEvent(this.handles.keyEncoder, this.handles.terminal, {
       action,
@@ -291,11 +311,13 @@ export class TerminalInputBridge {
   }
 
   encodePaste(data: string): string | null {
+    this.host.flushPendingOutput();
     return this.bindings.encodePaste(this.handles.terminal, data);
   }
 
   // 非滚轮上报（按下 / 移动 / 抬起）与滚轮共用一条输入流：先把窗口里的滚轮字节发掉再发自己。
   emitMouseInput(request: MouseInputRequest): boolean {
+    this.host.flushPendingOutput();
     this.mouseReports.flush();
     const payload = this.encodeMouseInput(request);
     if (payload === null) {

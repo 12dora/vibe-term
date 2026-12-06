@@ -10,8 +10,34 @@ import {
   materializeCell,
   reuseUnchangedRow,
 } from './render-state-cell';
-import { readColorAt } from './render-state-color';
-import type { GhosttyCellWidthKind, GhosttyRenderCell, GhosttyRenderRow } from './types';
+import { internColorByKey } from './render-state-color';
+import {
+  packBoolBytes,
+  rawCellCodepoint,
+  rawCellHasHyperlink,
+  rawCellHasText,
+  rawCellWide,
+} from './render-state-raw-cell';
+import {
+  GRAPHEME_SCRATCH_CODEPOINTS,
+  RAW_CELL_BATCH_COUNT,
+  ROW_CELL_BATCH_COUNT,
+  type RenderStateScratch,
+  ensureRenderStateScratch,
+} from './render-state-scratch';
+import type {
+  GhosttyCellWidthKind,
+  GhosttyColorRgb,
+  GhosttyRenderCell,
+  GhosttyRenderCellStyle,
+  GhosttyRenderRow,
+} from './types';
+
+export {
+  type RenderStateScratch,
+  ensureRenderStateScratch,
+  releaseRenderStateScratch,
+} from './render-state-scratch';
 
 const GHOSTTY_SUCCESS = 0;
 const GHOSTTY_INVALID_VALUE = -2;
@@ -19,186 +45,15 @@ const GHOSTTY_INVALID_VALUE = -2;
 const GHOSTTY_RENDER_STATE_ROW_DATA_DIRTY = 1;
 const GHOSTTY_RENDER_STATE_ROW_DATA_RAW = 2;
 
-const GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW = 1;
-const GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE = 2;
-const GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN = 3;
 const GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF = 4;
 const GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR = 5;
-const GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR = 6;
 
 const GHOSTTY_ROW_DATA_WRAP = 1;
 const GHOSTTY_ROW_DATA_WRAP_CONTINUATION = 2;
-const GHOSTTY_CELL_DATA_WIDE = 3;
-const GHOSTTY_CELL_DATA_HAS_TEXT = 4;
-const GHOSTTY_CELL_DATA_HAS_HYPERLINK = 7;
-
-const ROW_CELL_KEYS = [
-  GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW,
-  GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN,
-  GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE,
-  GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR,
-  GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR,
-] as const;
-const RAW_CELL_KEYS = [
-  GHOSTTY_CELL_DATA_WIDE,
-  GHOSTTY_CELL_DATA_HAS_TEXT,
-  GHOSTTY_CELL_DATA_HAS_HYPERLINK,
-] as const;
-const ROW_CELL_BATCH_COUNT = ROW_CELL_KEYS.length;
-const RAW_CELL_BATCH_COUNT = RAW_CELL_KEYS.length;
-const GRAPHEME_SCRATCH_CODEPOINTS = 64;
-
-const STYLE_FLAG_FIELDS = [
-  'bold',
-  'italic',
-  'faint',
-  'blink',
-  'inverse',
-  'invisible',
-  'strikethrough',
-  'overline',
-] as const;
 
 const CELL_WIDTH_KINDS: GhosttyCellWidthKind[] = ['narrow', 'wide', 'spacer-tail', 'spacer-head'];
 const graphemeScratch: number[] = new Array(GRAPHEME_SCRATCH_CODEPOINTS).fill(0);
 const cellProbe = createCellProbe();
-
-export type RenderStateScratch = {
-  base: number;
-  size: number;
-  u32: number;
-  u8: number;
-  cellRaw: number;
-  cellGraphemeLen: number;
-  cellStyle: number;
-  cellFg: number;
-  cellBg: number;
-  rawCellWide: number;
-  rawCellHasText: number;
-  rawCellHasHyperlink: number;
-  rowCellKeys: number;
-  rowCellValues: number;
-  rawCellKeys: number;
-  rawCellValues: number;
-  multiWritten: number;
-  colors: number;
-  graphemes: number;
-  colorsSize: number;
-  styleSize: number;
-  styleSizeOffset: number;
-  styleFlagOffsets: number[];
-  styleUnderlineOffset: number;
-  colorsPaletteOffset: number;
-  colorsBackgroundOffset: number;
-  colorsForegroundOffset: number;
-  colorsCursorOffset: number;
-  colorsCursorHasValueOffset: number;
-};
-
-function alignUp(value: number, alignment: number): number {
-  return Math.ceil(value / alignment) * alignment;
-}
-
-function writeBatchLayout(
-  view: DataView,
-  keysPtr: number,
-  valuesPtr: number,
-  keys: readonly number[],
-  values: readonly number[]
-): void {
-  for (let index = 0; index < keys.length; index += 1) {
-    view.setUint32(keysPtr + index * 4, keys[index], true);
-    view.setUint32(valuesPtr + index * 4, values[index], true);
-  }
-}
-
-export function ensureRenderStateScratch(
-  resources: GhosttyRenderStateResources
-): RenderStateScratch {
-  if (resources.scratch) {
-    return resources.scratch;
-  }
-
-  const bindings = resources.bindings;
-  const styleSize = bindings.typeSize('GhosttyStyle');
-  const colorSize = bindings.typeSize('GhosttyColorRgb');
-  const colorsSize = bindings.typeSize('GhosttyRenderStateColors');
-  const styleOffset = 16;
-  const fgOffset = styleOffset + styleSize;
-  const bgOffset = fgOffset + colorSize;
-  const rawCellWideOffset = alignUp(bgOffset + colorSize, 4);
-  const rawCellHasTextOffset = rawCellWideOffset + 4;
-  const rawCellHasHyperlinkOffset = rawCellHasTextOffset + 1;
-  const rowCellKeysOffset = alignUp(rawCellHasHyperlinkOffset + 1, 4);
-  const rowCellValuesOffset = rowCellKeysOffset + ROW_CELL_BATCH_COUNT * 4;
-  const rawCellKeysOffset = rowCellValuesOffset + ROW_CELL_BATCH_COUNT * 4;
-  const rawCellValuesOffset = rawCellKeysOffset + RAW_CELL_BATCH_COUNT * 4;
-  const multiWrittenOffset = rawCellValuesOffset + RAW_CELL_BATCH_COUNT * 4;
-  const colorsOffset = alignUp(multiWrittenOffset + 4, 8);
-  const graphemesOffset = alignUp(colorsOffset + colorsSize, 8);
-  const usedSize = graphemesOffset + GRAPHEME_SCRATCH_CODEPOINTS * 4;
-  const allocationSize = usedSize + 8;
-  const base = bindings.allocBytes(allocationSize);
-  const aligned = alignUp(base, 8);
-
-  const scratch: RenderStateScratch = {
-    base,
-    size: allocationSize,
-    u32: aligned + 8,
-    u8: aligned + 12,
-    cellRaw: aligned,
-    cellGraphemeLen: aligned + 8,
-    cellStyle: aligned + styleOffset,
-    cellFg: aligned + fgOffset,
-    cellBg: aligned + bgOffset,
-    rawCellWide: aligned + rawCellWideOffset,
-    rawCellHasText: aligned + rawCellHasTextOffset,
-    rawCellHasHyperlink: aligned + rawCellHasHyperlinkOffset,
-    rowCellKeys: aligned + rowCellKeysOffset,
-    rowCellValues: aligned + rowCellValuesOffset,
-    rawCellKeys: aligned + rawCellKeysOffset,
-    rawCellValues: aligned + rawCellValuesOffset,
-    multiWritten: aligned + multiWrittenOffset,
-    colors: aligned + colorsOffset,
-    graphemes: aligned + graphemesOffset,
-    colorsSize,
-    styleSize,
-    styleSizeOffset: bindings.field('GhosttyStyle', 'size').offset,
-    styleFlagOffsets: STYLE_FLAG_FIELDS.map((name) => bindings.field('GhosttyStyle', name).offset),
-    styleUnderlineOffset: bindings.field('GhosttyStyle', 'underline').offset,
-    colorsPaletteOffset: bindings.field('GhosttyRenderStateColors', 'palette').offset,
-    colorsBackgroundOffset: bindings.field('GhosttyRenderStateColors', 'background').offset,
-    colorsForegroundOffset: bindings.field('GhosttyRenderStateColors', 'foreground').offset,
-    colorsCursorOffset: bindings.field('GhosttyRenderStateColors', 'cursor').offset,
-    colorsCursorHasValueOffset: bindings.field('GhosttyRenderStateColors', 'cursor_has_value')
-      .offset,
-  };
-
-  const view = bindings.view();
-  writeBatchLayout(view, scratch.rowCellKeys, scratch.rowCellValues, ROW_CELL_KEYS, [
-    scratch.cellRaw,
-    scratch.cellGraphemeLen,
-    scratch.cellStyle,
-    scratch.cellFg,
-    scratch.cellBg,
-  ]);
-  writeBatchLayout(view, scratch.rawCellKeys, scratch.rawCellValues, RAW_CELL_KEYS, [
-    scratch.rawCellWide,
-    scratch.rawCellHasText,
-    scratch.rawCellHasHyperlink,
-  ]);
-  resources.scratch = scratch;
-  return scratch;
-}
-
-export function releaseRenderStateScratch(resources: GhosttyRenderStateResources): void {
-  const scratch = resources.scratch;
-  if (!scratch) {
-    return;
-  }
-  resources.bindings.freeBytes(scratch.base, scratch.size);
-  resources.scratch = null;
-}
 
 function throwRowCellBatchError(result: number, written: number): never {
   switch (written) {
@@ -225,7 +80,8 @@ function readGraphemeText(
   rowCellsHandle: number,
   scratch: RenderStateScratch,
   heldView: DataView,
-  graphemeLen: number
+  graphemeLen: number,
+  reusable?: GhosttyRenderCell
 ): string {
   if (graphemeLen === 0) {
     return '';
@@ -247,13 +103,103 @@ function readGraphemeText(
     for (let index = 0; index < graphemeLen; index += 1) {
       graphemeScratch[index] = view.getUint32(bufPtr + index * 4, true);
     }
-    return codepointsToText(graphemeScratch, graphemeLen);
+    return reusable && sameCodepoints(reusable.codepoints, graphemeLen)
+      ? reusable.text
+      : codepointsToText(graphemeScratch, graphemeLen);
   } finally {
     if (!inline) {
       bindings.freeBytes(bufPtr, allocationSize);
     }
   }
 }
+
+function sameCodepoints(codepoints: number[], length: number): boolean {
+  if (codepoints.length !== length) {
+    return false;
+  }
+  for (let index = 0; index < length; index += 1) {
+    if (codepoints[index] !== graphemeScratch[index]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// 单码点 cell 直接取 raw 里的 codepoint（与 GRAPHEMES_BUF[0] 同源），省掉一次导出调用；
+// 与上一帧同位置码点相同时复用其字符串，避免非 ASCII 字符每帧重新分配。
+function singleCodepointText(codepoint: number, reusable: GhosttyRenderCell | undefined): string {
+  graphemeScratch[0] = codepoint;
+  if (reusable && reusable.codepoints.length === 1 && reusable.codepoints[0] === codepoint) {
+    return reusable.text;
+  }
+  return codepointsToText(graphemeScratch, 1);
+}
+
+function colorWordKey(word: number): number {
+  return ((word & 0xff) << 16) | (word & 0xff00) | ((word >>> 16) & 0xff);
+}
+
+// 单项记忆：同一行里相邻 cell 多半同色同样式，命中时省掉内插表查询。fg/bg 共用颜色表，
+// 一侧 miss 触发整表清空时作废另一侧，保证拿到的实例与直接查表完全一致。
+class RowInternMemo {
+  fgKey = -1;
+  fg: GhosttyColorRgb | null = null;
+  bgKey = -1;
+  bg: GhosttyColorRgb | null = null;
+  styleKey = -1;
+  style: GhosttyRenderCellStyle | null = null;
+
+  reset(): void {
+    this.fg = null;
+    this.bg = null;
+    this.style = null;
+  }
+
+  foreground(colorCache: Map<number, GhosttyColorRgb>, key: number): GhosttyColorRgb {
+    if (this.fg !== null && this.fgKey === key) {
+      return this.fg;
+    }
+    const size = colorCache.size;
+    const color = internColorByKey(colorCache, key, key >>> 16, (key >>> 8) & 0xff, key & 0xff);
+    if (colorCache.size < size) {
+      this.bg = null;
+    }
+    this.fgKey = key;
+    this.fg = color;
+    return color;
+  }
+
+  background(colorCache: Map<number, GhosttyColorRgb>, key: number): GhosttyColorRgb {
+    if (this.bg !== null && this.bgKey === key) {
+      return this.bg;
+    }
+    const size = colorCache.size;
+    const color = internColorByKey(colorCache, key, key >>> 16, (key >>> 8) & 0xff, key & 0xff);
+    if (colorCache.size < size) {
+      this.fg = null;
+    }
+    this.bgKey = key;
+    this.bg = color;
+    return color;
+  }
+
+  cellStyle(
+    styleCache: Map<number, GhosttyRenderCellStyle>,
+    flags: number,
+    underline: number
+  ): GhosttyRenderCellStyle {
+    const key = underline * 256 + flags;
+    if (this.style !== null && this.styleKey === key) {
+      return this.style;
+    }
+    const style = styleCache.get(key) ?? internStyle(styleCache, key, flags, underline);
+    this.styleKey = key;
+    this.style = style;
+    return style;
+  }
+}
+
+const rowMemo = new RowInternMemo();
 
 function readSkippedBackground(
   bindings: GhosttyBindings,
@@ -283,12 +229,66 @@ function readCellColors(
   probe: CellProbe
 ): void {
   const { colorCache } = resources;
-  probe.fgColor = batchWritten > 3 ? readColorAt(colorCache, scratch.cellFg, view) : null;
+  probe.fgColor =
+    batchWritten > 3
+      ? rowMemo.foreground(colorCache, colorWordKey(view.getUint32(scratch.cellFg, true)))
+      : null;
   const bgAvailable =
     batchWritten > 4 ||
     (batchWritten === 3 &&
       readSkippedBackground(resources.bindings, resources.rowCellsHandle, scratch.cellBg));
-  probe.bgColor = bgAvailable ? readColorAt(colorCache, scratch.cellBg, view) : null;
+  probe.bgColor = bgAvailable
+    ? rowMemo.background(colorCache, colorWordKey(view.getUint32(scratch.cellBg, true)))
+    : null;
+}
+
+function readRawCellViaWasm(
+  resources: GhosttyRenderStateResources,
+  scratch: RenderStateScratch,
+  heldView: DataView,
+  codepointCount: number,
+  probe: CellProbe
+): DataView {
+  const { bindings, rowCellsHandle } = resources;
+  let view = heldView;
+  const rawCell = view.getBigUint64(scratch.cellRaw, true);
+  probe.text = readGraphemeText(bindings, rowCellsHandle, scratch, view, codepointCount);
+  if (codepointCount > GRAPHEME_SCRATCH_CODEPOINTS) {
+    view = bindings.view();
+  }
+
+  const rawResult = bindings.exports.ghostty_cell_get_multi(
+    rawCell,
+    RAW_CELL_BATCH_COUNT,
+    scratch.rawCellKeys,
+    scratch.rawCellValues,
+    scratch.multiWritten
+  );
+  if (rawResult !== GHOSTTY_SUCCESS) {
+    throwRawCellBatchError(rawResult, view.getUint32(scratch.multiWritten, true));
+  }
+  probe.widthKind = CELL_WIDTH_KINDS[view.getInt32(scratch.rawCellWide, true)] ?? 'narrow';
+  probe.hasText = view.getUint8(scratch.rawCellHasText) !== 0;
+  probe.hasHyperlink = view.getUint8(scratch.rawCellHasHyperlink) !== 0;
+  return view;
+}
+
+function readStyleFlags(scratch: RenderStateScratch, view: DataView, stylePtr: number): number {
+  const packedOffset = scratch.styleFlagsPackedOffset;
+  if (packedOffset >= 0) {
+    const packed = packBoolBytes(
+      view.getUint32(stylePtr + packedOffset, true),
+      view.getUint32(stylePtr + packedOffset + 4, true)
+    );
+    if (packed >= 0) {
+      return packed;
+    }
+  }
+  let flags = 0;
+  for (let index = 0; index < scratch.styleFlagOffsets.length; index += 1) {
+    flags |= Number(view.getUint8(stylePtr + scratch.styleFlagOffsets[index]) !== 0) << index;
+  }
+  return flags;
 }
 
 function readRowCells(
@@ -303,6 +303,7 @@ function readRowCells(
   let view = bindings.view();
   let changed = false;
   let x = 0;
+  rowMemo.reset();
 
   while (bindings.nextRenderStateRowCell(rowCellsHandle)) {
     view.setUint32(stylePtr + scratch.styleSizeOffset, scratch.styleSize, true);
@@ -322,38 +323,31 @@ function readRowCells(
     }
 
     const probe = cellProbe;
-    const rawCell = view.getBigUint64(scratch.cellRaw, true);
+    const reusable = previousCells?.[x];
     const codepointCount = view.getUint32(scratch.cellGraphemeLen, true);
-    probe.text = readGraphemeText(bindings, rowCellsHandle, scratch, view, codepointCount);
     probe.codepointCount = codepointCount;
-    if (codepointCount > GRAPHEME_SCRATCH_CODEPOINTS) {
-      view = bindings.view();
+    if (scratch.rawCellDecode) {
+      const lo = view.getUint32(scratch.cellRaw, true);
+      const hi = view.getUint32(scratch.cellRaw + 4, true);
+      probe.text =
+        codepointCount === 1
+          ? singleCodepointText(rawCellCodepoint(lo), reusable)
+          : readGraphemeText(bindings, rowCellsHandle, scratch, view, codepointCount, reusable);
+      if (codepointCount > GRAPHEME_SCRATCH_CODEPOINTS) {
+        view = bindings.view();
+      }
+      probe.widthKind = CELL_WIDTH_KINDS[rawCellWide(hi)];
+      probe.hasText = rawCellHasText(lo);
+      probe.hasHyperlink = rawCellHasHyperlink(hi);
+    } else {
+      view = readRawCellViaWasm(resources, scratch, view, codepointCount, probe);
     }
 
-    const rawResult = wasm.ghostty_cell_get_multi(
-      rawCell,
-      RAW_CELL_BATCH_COUNT,
-      scratch.rawCellKeys,
-      scratch.rawCellValues,
-      scratch.multiWritten
-    );
-    if (rawResult !== GHOSTTY_SUCCESS) {
-      throwRawCellBatchError(rawResult, view.getUint32(scratch.multiWritten, true));
-    }
-    probe.widthKind = CELL_WIDTH_KINDS[view.getInt32(scratch.rawCellWide, true)] ?? 'narrow';
-    probe.hasText = view.getUint8(scratch.rawCellHasText) !== 0;
-    probe.hasHyperlink = view.getUint8(scratch.rawCellHasHyperlink) !== 0;
-
-    let flags = 0;
-    for (let index = 0; index < scratch.styleFlagOffsets.length; index += 1) {
-      flags |= Number(view.getUint8(stylePtr + scratch.styleFlagOffsets[index]) !== 0) << index;
-    }
+    const styleFlags = readStyleFlags(scratch, view, stylePtr);
     const underline = view.getInt32(stylePtr + scratch.styleUnderlineOffset, true);
-    const styleKey = underline * 256 + flags;
-    probe.style = styleCache.get(styleKey) ?? internStyle(styleCache, styleKey, flags, underline);
+    probe.style = rowMemo.cellStyle(styleCache, styleFlags, underline);
     readCellColors(resources, scratch, view, batchWritten, probe);
 
-    const reusable = previousCells?.[x];
     if (reusable && isCellUnchanged(reusable, probe)) {
       cells.push(reusable);
     } else {

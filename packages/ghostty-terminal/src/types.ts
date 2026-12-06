@@ -304,6 +304,8 @@ export interface CompatibleTerminalLike {
   onLinkActivated?: (callback: (url: string) => void) => TerminalDisposable;
   /** 回调收到的是经 cwd/授权根解析后的绝对路径 */
   onFileLinkActivated?: (callback: (path: string) => void) => TerminalDisposable;
+  /** 隐藏期间积压的输出超出上限被丢弃：宿主须重拉快照重同步；reset 之后才会再次触发 */
+  onOutputOverflow?: (callback: () => void) => TerminalDisposable;
   setFileLinkContext?: (
     context: { cwd?: string | null; rootPaths: readonly string[] } | null
   ) => void;

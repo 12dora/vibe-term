@@ -220,8 +220,13 @@ function buildSurface(
   report: StageReporter,
   context: TerminalSurfaceCreationContext<TerminalRenderTarget>
 ): TerminalSurface<TerminalRenderTarget> {
-  return new TerminalSurface<TerminalRenderTarget>({
-    createTarget: () => buildRenderTarget(ctx, report, context.isCancelled),
+  const surface = new TerminalSurface<TerminalRenderTarget>({
+    createTarget: async () => {
+      const target = await buildRenderTarget(ctx, report, context.isCancelled);
+      // 隐藏期间积压溢出、字节已丢：与输出缺口同一条快照重同步路径
+      target.terminal.onOutputOverflow(() => surface.rebase('pane_gap'));
+      return target;
+    },
     writeSnapshot: writeCanonicalSnapshot,
     restoreViewport: restoreCanonicalViewport,
     writeLive: writeLiveOutput,
@@ -229,6 +234,7 @@ function buildSurface(
     onRecoveryRequired: context.onRecoveryRequired,
     onSnapshotApplied: context.onSnapshotApplied,
   });
+  return surface;
 }
 
 // 快照必须按其自带的 rows/cols 解析才不会错行，但写完后终端就停在 capture 时的尺寸上；

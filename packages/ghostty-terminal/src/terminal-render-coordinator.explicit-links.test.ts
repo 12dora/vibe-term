@@ -55,11 +55,11 @@ async function createHarness(data: string, cols = 40, rows = 4) {
     dispose: () => {},
   } as unknown as Parameters<TerminalRenderCoordinator['attach']>[0]);
   const probe = coordinator as unknown as {
-    updateLinkOverlay(): void;
+    viewportOffset: number;
     linkView(): LinkViewState;
     renderedRows: GhosttyRenderRow[];
     links: TerminalLinkResolver;
-    linkOverlayTask: { timer: ReturnType<typeof setTimeout> | null };
+    linkOverlay: { task: { timer: ReturnType<typeof setTimeout> | null }; update(offset: number): void };
   };
   const grid = (probe.links as unknown as { explicit: { grid: GhosttyHyperlinkReader } }).explicit
     .grid;
@@ -90,12 +90,13 @@ async function createHarness(data: string, cols = 40, rows = 4) {
       const row = probe.renderedRows[index];
       probe.renderedRows[index] = { ...row, cells: [...row.cells] };
     },
-    updateOverlay: () => probe.updateLinkOverlay(),
+    updateOverlay: () => probe.linkOverlay.update(probe.viewportOffset),
     // 模拟 terminal.write：写入内核并标记「有未渲染的输出」，但不渲染（BSU 挂起 / rAF 未到）
     writeWithoutRender: (data: string) => {
       bindings.writeVt(terminal, data);
       coordinator.noteOutput();
     },
+    hover: () => coordinator.linkAt(0, (rows + 1) * CELL_HEIGHT),
     linkAt: (col: number, row: number) =>
       coordinator.linkAt(col * CELL_WIDTH + 1, row * CELL_HEIGHT + 1),
     dispose: () => {
@@ -171,6 +172,8 @@ describe('内核与渲染不同步时的 explicit 缓存', () => {
   test('BSU 清屏重绘：清屏期间屏幕仍是上一帧、命中上一帧的链接，不毒化；ESU 后复用同一行身份仍可命中', async () => {
     const harness = await createHarness(LINKED);
     try {
+      // 指针已在终端上（悬停窗口内）：每帧渲染后预热。
+      harness.hover();
       harness.coordinator.renderNow();
       const cellsBefore = harness.probe.renderedRows[0].cells;
 
@@ -193,6 +196,8 @@ describe('内核与渲染不同步时的 explicit 缓存', () => {
   test('渲染前改写成别的链接：不同步期间仍按屏幕上的上一帧命中，渲染后读到新 URI', async () => {
     const harness = await createHarness(LINKED);
     try {
+      // 指针已在终端上（悬停窗口内）：每帧渲染后预热。
+      harness.hover();
       harness.coordinator.renderNow();
       const relinked = 'ab\x1b]8;;https://other.example/b\x1b\\other\x1b]8;;\x1b\\ z';
       harness.writeWithoutRender(`\r\x1b[2K${relinked}`);
@@ -216,7 +221,7 @@ describe('内核与渲染不同步时的 explicit 缓存', () => {
       harness.coordinator.scheduleLinkOverlayUpdate();
       harness.bindings.resizeTerminal(harness.terminal, 20, 2, { width: 8, height: 16 });
       harness.coordinator.invalidateLines();
-      expect(harness.probe.linkOverlayTask.timer).toBeNull();
+      expect(harness.probe.linkOverlay.task.timer).toBeNull();
 
       harness.forgetRowCache(0);
       const readsBefore = harness.kernelReads.count;
@@ -270,6 +275,8 @@ describe('内核与渲染不同步时的 explicit 缓存', () => {
         harness.setOnSnapshot(() => {});
         harness.writeWithoutRender(`\r\x1b[2K${relinked}`);
       });
+      // 指针已在终端上（悬停窗口内）：每帧渲染后预热。
+      harness.hover();
       harness.coordinator.renderNow();
       const cellsA = harness.probe.renderedRows[0].cells;
       expect(harness.linkAt(3, 0)).toEqual(EXPECTED_HIT);
@@ -288,7 +295,7 @@ describe('内核与渲染不同步时的 explicit 缓存', () => {
     harness.coordinator.renderNow();
     harness.coordinator.scheduleLinkOverlayUpdate();
     harness.coordinator.dispose();
-    expect(harness.probe.linkOverlayTask.timer).toBeNull();
+    expect(harness.probe.linkOverlay.task.timer).toBeNull();
     harness.dispose();
   });
 });
@@ -298,6 +305,8 @@ describe('渲染末尾预热 explicit 缓存', () => {
   test('持续输出（每次查询都不同步）时，已渲染过的链接行仍可命中、有下划线', async () => {
     const harness = await createHarness(`${LINKED}\r\nspin`);
     try {
+      // 指针已在终端上（悬停窗口内）：每帧渲染后预热。
+      harness.hover();
       harness.coordinator.renderNow();
       for (const frame of ['|', '/', '-']) {
         harness.writeWithoutRender(`\x1b[2;1H\x1b[2Kspin ${frame}`);

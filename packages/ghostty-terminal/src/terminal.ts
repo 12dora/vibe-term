@@ -7,7 +7,6 @@ import {
   disposeRenderStateResources,
 } from './render-state';
 import type { SelectionMode } from './selection-model';
-import { SynchronizedOutputFallback } from './synchronized-output-fallback';
 import { TerminalBuffer } from './terminal-buffer';
 import { DEFAULT_COLS, DEFAULT_ROWS, GHOSTTY_MODE_ANY_MOUSE } from './terminal-constants';
 import { TerminalDomSurface } from './terminal-dom';
@@ -25,6 +24,7 @@ import {
   pointerLikeEventToGhosttyMods,
 } from './terminal-input-bridge';
 import { TerminalLinkActivation } from './terminal-link-activation';
+import { TerminalOutputSink } from './terminal-output-sink';
 import {
   GHOSTTY_MOUSE_BUTTON_LEFT,
   type PointerClientPoint,
@@ -75,6 +75,7 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
   private readonly renderCoordinator: TerminalRenderCoordinator;
   private readonly selection: TerminalSelection;
   private readonly predictionRuntime: TerminalPrediction;
+  private readonly output: TerminalOutputSink;
   private readonly inputState = createTerminalInputState();
   private readonly dataListeners = new Set<(data: string) => void>();
   private readonly selectionListeners = new Set<(text: string | null) => void>();
@@ -83,10 +84,6 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
   private readonly domEventDisposers: Array<() => void> = [];
   private fileLinkContext: FileLinkContext | null = null;
   private lastNotifiedSelectionText: string | null = null;
-  private readonly syncOutputFallback = new SynchronizedOutputFallback(() =>
-    this.renderCoordinator.schedule()
-  );
-  private renderSuspended = false;
   private disposed = false;
   private disableStdin: boolean;
   private customKeyEventHandler: (event: KeyboardEvent) => boolean = () => true;
@@ -112,6 +109,7 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
       viewportCols: () => this.cols,
       viewportRows: () => this.rows,
       scrollLines: (amount) => this.scrollLines(amount),
+      flushPendingOutput: () => this.output.flush(),
     });
     this.renderCoordinator = new TerminalRenderCoordinator(
       bindings,
@@ -130,11 +128,17 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
         onSelectionText: (text) => this.updateSelectionTextProbe(text),
       }
     );
+    this.output = new TerminalOutputSink({
+      writeVt: (data) => this.bindings.writeVt(this.handles.terminal, data),
+      input: this.input,
+      render: this.renderCoordinator,
+    });
     this.selection = new TerminalSelection({
       getLineModel: (line) => this.renderCoordinator.getLineModel(line),
       hitTest: (clientX, clientY) => this.renderCoordinator.hitTest(clientX, clientY),
       getScreenBounds: () => this.dom.screenBounds(),
       scrollViewportBy: (delta) => {
+        this.output.flush();
         const before = this.bindings.readScrollbar(this.handles.terminal).offset;
         this.bindings.scrollViewportDelta(this.handles.terminal, delta);
         return this.bindings.readScrollbar(this.handles.terminal).offset !== before;
@@ -249,6 +253,11 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
     return this.links.onFile(callback);
   }
 
+  // 隐藏期间积压超出上限、字节已丢弃：宿主须重拉快照重同步（reset 后才会再次触发）。
+  onOutputOverflow(callback: () => void): TerminalDisposable {
+    return this.output.onOverflow(callback);
+  }
+
   attachCustomKeyEventHandler(callback: (event: KeyboardEvent) => boolean): void {
     // 宿主的 handler 可能自己把输入发出去（如 Shift+Enter 直接走 store 发 ESC[13;2u），
     // 不经过 emitData：先把合并窗口里挂起的滚轮上报字节发掉，否则顺序会被这条插队。
@@ -317,38 +326,16 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
       return;
     }
 
-    // 写入前的 alt-screen 走模式缓存（上次写入后已填好），写入后立刻作废：
-    // 之后的查询都命中新一代缓存，两次写入之间的悬停/滚轮不再重复问 WASM。
-    const prevAltScreen = this.input.isAltScreenActive();
-    this.bindings.writeVt(this.handles.terminal, data);
-    this.renderCoordinator.noteOutput();
-    this.input.observeOutput(data);
-    this.input.invalidateModeCache();
-    if (prevAltScreen && !this.input.isAltScreenActive()) {
-      this.clearMouseTrackingModes();
-    }
-    // BSU（DECSET 2026）激活期间挂起写触发的渲染：一次原子重绘的字节可能分多个
-    // write 到达，rAF 到点就画会把中间态刷上屏（no-flicker TUI 表现为逐行扫描）。
-    // ESU 到达的那次 write 会走正常渲染调度；只留低频兜底防应用悬挂。
-    if (this.input.isSynchronizedOutputActive()) {
-      if (!this.renderSuspended) {
-        this.syncOutputFallback.arm();
-      }
-      return;
-    }
-    this.syncOutputFallback.cancel();
-    this.renderCoordinator.schedule();
+    this.output.write(data);
   }
 
+  // 隐藏 pane 只攒输出不解析；恢复可见时先一次性解析，再由渲染编排强制整屏重绘。
   setRenderSuspended(suspended: boolean): void {
-    if (this.disposed || this.renderSuspended === suspended) {
+    if (this.disposed || this.output.suspended === suspended) {
       return;
     }
 
-    this.renderSuspended = suspended;
-    if (suspended) {
-      this.syncOutputFallback.cancel();
-    }
+    this.output.setSuspended(suspended);
     this.renderCoordinator.setRenderSuspended(suspended);
   }
 
@@ -365,13 +352,15 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
       return;
     }
 
+    // RIS 取代积压的输出：先丢弃，免得下面任何一步把它解析进即将被重置的内核。
+    this.output.discard();
     this.renderCoordinator.invalidateLines();
     this.predictionRuntime.invalidate();
     this.clearSelectionState(false);
     this.input.resetPointerGesture();
     this.bindings.resetTerminal(this.handles.terminal);
-    this.input.resetOutputObserver();
     this.input.invalidateModeCache();
+    this.input.reconcileTrackingModes();
     this.renderCoordinator.schedule();
   }
 
@@ -405,6 +394,8 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
     if (nextCols === this.cols && nextRows === this.rows) {
       return;
     }
+    // 积压的输出按旧尺寸产生，必须先于 resize 解析。
+    this.output.flush();
     // 先落内核再提交本地状态：WASM 抛错时 cols/rows 保持旧值，同尺寸重试仍会走到这里；
     // 反过来先写字段会让「控制器尺寸 == 目标尺寸」永久成立而早退，尺寸再也对不回去。
     this.bindings.resizeTerminal(this.handles.terminal, nextCols, nextRows, this.dom.cell);
@@ -427,6 +418,7 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
       return false;
     }
 
+    this.output.flush();
     const before = this.bindings.readScrollbar(this.handles.terminal).offset;
     this.bindings.scrollViewportDelta(this.handles.terminal, amount);
     if (this.bindings.readScrollbar(this.handles.terminal).offset === before) {
@@ -452,6 +444,7 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
       return false;
     }
 
+    this.output.flush();
     const before = this.bindings.readScrollbar(this.handles.terminal).offset;
     apply();
     this.renderCoordinator.renderNow();
@@ -465,6 +458,7 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
       return 0;
     }
 
+    this.output.flush();
     const { total, offset, len } = this.bindings.readScrollbar(this.handles.terminal);
     return Math.max(0, Math.max(0, total - len) - offset);
   }
@@ -661,6 +655,7 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
   }
 
   setTheme(theme: GhosttyTerminalInitOptions['theme']): void {
+    this.output.flush();
     this.bindings.setTerminalTheme(this.handles.terminal, theme);
     this.options.theme = theme;
     this.dom.applyTheme(theme);
@@ -697,7 +692,7 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
     this.clearDomEventListeners();
     this.dom.cancelScrollbarFade();
     this.renderCoordinator.cancelLinkOverlay();
-    this.syncOutputFallback.cancel();
+    this.output.dispose();
 
     for (const addon of this.addons) {
       addon.dispose();

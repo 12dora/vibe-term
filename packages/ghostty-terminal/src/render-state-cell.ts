@@ -102,7 +102,9 @@ export function codepointsToText(buffer: number[], length: number): string {
     return ASCII_TEXT[buffer[0]];
   }
   try {
-    return String.fromCodePoint(...buffer.slice(0, length));
+    return length === 1
+      ? String.fromCodePoint(buffer[0])
+      : String.fromCodePoint(...buffer.slice(0, length));
   } catch {
     return '';
   }
