@@ -1,5 +1,9 @@
 import { describe, expect, mock, spyOn, test } from 'bun:test';
-import { TerminalPredictionHostImpl, readPredictionCell } from './terminal-prediction';
+import {
+  TerminalPredictionHostImpl,
+  findAppCursor,
+  readPredictionCell,
+} from './terminal-prediction';
 import type {
   GhosttyCellWidthKind,
   GhosttyRenderCell,
@@ -33,6 +37,10 @@ function makeCell(x: number, text: string, widthKind: GhosttyCellWidthKind = 'na
     fgColor: null,
     bgColor: null,
   } satisfies GhosttyRenderCell;
+}
+
+function inverse(cell: GhosttyRenderCell): GhosttyRenderCell {
+  return { ...cell, style: { ...STYLE, inverse: true } };
 }
 
 function makeRow(y: number, cells: GhosttyRenderCell[]): GhosttyRenderRow {
@@ -72,7 +80,7 @@ const LINES = [
 ];
 
 function createHost() {
-  const modes = mock(() => ({ altScreen: true, mouseReporting: false, synchronizedOutput: true }));
+  const modes = mock(() => ({ altScreen: true, mouseReporting: false }));
   const applyOverlay = mock((_overlay: PredictionOverlay | null) => {});
   const textWidth = mock((text: string): 1 | 2 => (text === '中' ? 2 : 1));
   const host = new TerminalPredictionHostImpl({ modes, applyOverlay, textWidth });
@@ -81,15 +89,22 @@ function createHost() {
 
 function render(
   host: TerminalPredictionHostImpl,
-  options: { top?: number; bottom?: boolean; cursor?: GhosttyRenderCursor | null } = {}
+  options: {
+    top?: number;
+    bottom?: boolean;
+    sync?: boolean;
+    cursor?: GhosttyRenderCursor | null;
+    lines?: GhosttyRenderRow[];
+  } = {}
 ): void {
   host.noteRender({
     cols: 5,
     rows: 2,
     viewportTop: options.top ?? 7,
     viewportAtBottom: options.bottom ?? true,
+    synchronizedOutput: options.sync ?? false,
     cursor: options.cursor === undefined ? makeCursor() : options.cursor,
-    lines: LINES,
+    lines: options.lines ?? LINES,
   });
 }
 
@@ -127,7 +142,7 @@ describe('TerminalPredictionHostImpl 帧数据', () => {
     expect(host.frame()).toBeNull();
   });
 
-  test('模式位首次读取才查内核，三个字段共用一次查询', () => {
+  test('模式位首次读取才查内核，两个字段共用一次查询', () => {
     const { host, modes } = createHost();
     render(host);
     expect(modes).toHaveBeenCalledTimes(0);
@@ -136,8 +151,24 @@ describe('TerminalPredictionHostImpl 帧数据', () => {
     expect(modes).toHaveBeenCalledTimes(0);
     expect(frame.altScreen).toBeTrue();
     expect(frame.mouseReporting).toBeFalse();
-    expect(frame.synchronizedOutput).toBeTrue();
     expect(modes).toHaveBeenCalledTimes(1);
+  });
+
+  test('同步输出取渲染那一刻的状态', () => {
+    const { host } = createHost();
+    render(host, { sync: true });
+    expect(host.frame()?.synchronizedOutput).toBeTrue();
+    render(host);
+    expect(host.frame()?.synchronizedOutput).toBeFalse();
+  });
+
+  test('真实光标隐藏时给出应用自绘光标，可见时为 null', () => {
+    const { host } = createHost();
+    const lines = [makeRow(0, [makeCell(0, '>'), inverse(makeCell(1, ' ')), makeCell(2, '')])];
+    render(host, { lines });
+    expect(host.frame()?.appCursor).toBeNull();
+    render(host, { lines, cursor: makeCursor({ visible: false }) });
+    expect(host.frame()?.appCursor).toEqual({ row: 0, col: 1 });
   });
 
   test('generation 随 invalidate 递增，但只随下一帧发布', () => {
@@ -258,5 +289,42 @@ describe('onFrame / setOverlay / textWidth', () => {
     expect(host.frame()).toBeNull();
     render(host, { cursor: null });
     expect(seen).toHaveLength(1);
+  });
+});
+
+describe('findAppCursor', () => {
+  const row = (y: number, spec: string) =>
+    makeRow(
+      y,
+      Array.from(spec, (char, x) =>
+        char === '#' ? inverse(makeCell(x, 'x')) : makeCell(x, char === '.' ? '' : char)
+      )
+    );
+
+  test('唯一孤立反色格即光标', () => {
+    expect(findAppCursor([row(0, '....'), row(1, '> a#.')], 5)).toEqual({ row: 1, col: 3 });
+  });
+
+  test('连续反色（状态栏 / 选区）不算光标，另有孤立格时仍能找到', () => {
+    expect(findAppCursor([row(0, '####'), row(1, '....')], 4)).toBeNull();
+    expect(findAppCursor([row(0, '####'), row(1, '.#..')], 4)).toEqual({ row: 1, col: 1 });
+  });
+
+  test('多于一个孤立反色格时无法判定', () => {
+    expect(findAppCursor([row(0, '#.#.')], 4)).toBeNull();
+  });
+
+  test('宽字符反色连同 spacer 视为一个字', () => {
+    const wide = makeRow(0, [
+      makeCell(0, 'a'),
+      inverse(makeCell(1, '中', 'wide')),
+      inverse(makeCell(2, '', 'spacer-tail')),
+      makeCell(3, ''),
+    ]);
+    expect(findAppCursor([wide], 4)).toEqual({ row: 0, col: 1 });
+  });
+
+  test('超出列宽的格子不参与', () => {
+    expect(findAppCursor([row(0, '...#')], 3)).toBeNull();
   });
 });

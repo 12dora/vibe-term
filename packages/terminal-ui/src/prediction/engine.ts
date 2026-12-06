@@ -5,12 +5,12 @@ import {
   type Prediction,
   type RunCell,
   type Verdict,
+  anchoredFrame,
   cellMatches,
   collectPrior,
   cursorPosition,
   inViewport,
   isBlank,
-  isPredictionSuppressed,
   isSubstantive,
   judgeOnCursorRow,
   overlaps,
@@ -19,8 +19,9 @@ import {
   skipPending,
   span,
 } from './cells';
+import { InputBreak } from './input-break';
 
-export { PREDICTION_MAX_GRAPHEMES, isPredictionSuppressed, printableGraphemes } from './cells';
+export { PREDICTION_MAX_GRAPHEMES, anchoredFrame, printableGraphemes } from './cells';
 
 export const PREDICTION_MIN_EXPIRY_MS = 1500;
 export const PREDICTION_MISMATCH_WINDOW_MS = 30_000;
@@ -44,6 +45,8 @@ export interface PredictionEngine {
   /** 无新帧时按时钟检查过期与待定误判 */
   tick(): void;
   setRttMs(rttMs: number | null): void;
+  /** 全屏 / 鼠标上报 / 应用自绘光标的 TUI 内是否预测 */
+  setPredictInTui(enabled: boolean): void;
   /** 快照替换 / 重连 / 关闭：丢弃全部预测，不计入误判 */
   reset(): void;
   overlay(): PredictionOverlay | null;
@@ -75,6 +78,8 @@ class Engine implements PredictionEngine {
   private suspectSeenAgain = false;
   private cachedOverlay: PredictionOverlay | null = null;
   private cachedVersion = -1;
+  private inTui = true;
+  private readonly inputBreak = new InputBreak();
 
   constructor(
     private readonly textWidth: (text: string) => 1 | 2,
@@ -96,25 +101,35 @@ class Engine implements PredictionEngine {
       this.endEpoch();
       return;
     }
-    this.observe(frame);
-    if (isPredictionSuppressed(frame)) {
+    const view = anchoredFrame(frame, this.inTui);
+    this.observe(view ?? frame);
+    if (!view) {
       this.clearAll();
       return;
     }
-    if (at < this.suspendedUntil || !this.predictInput(data, frame, at)) this.endEpoch();
+    if (at < this.suspendedUntil) this.endEpoch();
+    else if (!this.predictInput(data, view, at)) this.noteBreak(view);
   }
 
   breakRun(): void {
-    this.endEpoch();
+    this.noteBreak(this.lastFrame);
   }
 
   onFrame(frame: PredictionFrame): void {
-    this.observe(frame);
-    if (isPredictionSuppressed(frame)) {
+    const view = anchoredFrame(frame, this.inTui);
+    this.observe(view ?? frame);
+    if (!view) {
       this.clearAll();
       return;
     }
-    this.validateAll(frame, this.now());
+    this.validateAll(view, this.now());
+    this.inputBreak.settle(cursorPosition(view), (epoch) =>
+      this.predictions.some((p) => p.epoch <= epoch)
+    );
+  }
+
+  setPredictInTui(enabled: boolean): void {
+    this.inTui = enabled;
   }
 
   tick(): void {
@@ -155,6 +170,7 @@ class Engine implements PredictionEngine {
   reset(): void {
     this.clearAll();
     this.generation = null;
+    this.inputBreak.reset();
   }
 
   overlay(): PredictionOverlay | null {
@@ -210,6 +226,17 @@ class Engine implements PredictionEngine {
     this.lastFrame = frame;
   }
 
+  private noteBreak(frame: PredictionFrame | null): void {
+    this.inputBreak.note(this.next ?? (frame ? cursorPosition(frame) : null), this.epoch);
+    this.endEpoch();
+  }
+
+  /** 新 epoch 的首字：打断它的输入已被服务器处理且窗口内无误判时直接可见，否则先暂定 */
+  private openEpoch(): void {
+    if (this.run.length > 0 || this.predictions.some((p) => p.epoch === this.epoch)) return;
+    if (this.inputBreak.take() && this.recentMismatches === 0) this.confirmedEpochs.add(this.epoch);
+  }
+
   private endEpoch(): void {
     const cursorShown =
       this.next !== null &&
@@ -254,7 +281,9 @@ class Engine implements PredictionEngine {
       return Array.from(data).every(() => this.predictBackspace(frame, at));
     }
     const graphemes = printableGraphemes(data);
-    return graphemes?.every((g) => this.predictChar(g, frame, at)) ?? false;
+    if (!graphemes) return false;
+    this.openEpoch();
+    return graphemes.every((g) => this.predictChar(g, frame, at));
   }
 
   /** 连续输入已全部落定、真实光标却不在接续位置（被别处挪走）：放弃旧锚点，重新暂定 */

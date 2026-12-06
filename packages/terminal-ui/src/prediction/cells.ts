@@ -57,15 +57,21 @@ export function printableGraphemes(data: string): string[] | null {
   return graphemes.length > PREDICTION_MAX_GRAPHEMES ? null : graphemes;
 }
 
-export function isPredictionSuppressed(frame: PredictionFrame): boolean {
-  return (
-    frame.altScreen ||
-    frame.cursor.passwordInput ||
-    !frame.cursor.visible ||
-    frame.mouseReporting ||
-    frame.synchronizedOutput ||
-    !frame.viewportAtBottom
-  );
+/**
+ * 可预测时返回锚定后的帧，否则 null。真实光标隐藏时改用应用自绘的光标（Ink / ratatui 输入框）；
+ * inTui 关闭时沿用旧规则：备用屏、鼠标上报、隐藏光标一律不预测。
+ */
+export function anchoredFrame(frame: PredictionFrame, inTui: boolean): PredictionFrame | null {
+  if (frame.cursor.passwordInput || frame.synchronizedOutput || !frame.viewportAtBottom) {
+    return null;
+  }
+  if (!inTui) {
+    return frame.cursor.visible && !frame.altScreen && !frame.mouseReporting ? frame : null;
+  }
+  if (frame.cursor.visible) return frame;
+  const app = frame.appCursor;
+  if (!app) return null;
+  return { ...frame, cursor: { ...frame.cursor, row: app.row, col: app.col, visible: true } };
 }
 
 export function isBlank(cell: PredictionCell | null): boolean {

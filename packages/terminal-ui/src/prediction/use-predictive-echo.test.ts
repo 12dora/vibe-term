@@ -21,6 +21,8 @@ class FakeHost implements TerminalPredictionHost {
   listeners = new Set<(frame: PredictionFrame) => void>();
   cells = new Map<number, PredictionCell>();
   cursorCol = 0;
+  cursorVisible = true;
+  appCursor: { row: number; col: number } | null = null;
   generation = 1;
   rendered = true;
 
@@ -38,10 +40,11 @@ class FakeHost implements TerminalPredictionHost {
     return {
       cols: 80,
       rows: 24,
-      cursor: { row: 0, col: this.cursorCol, visible: true, passwordInput: false },
+      cursor: { row: 0, col: this.cursorCol, visible: this.cursorVisible, passwordInput: false },
       altScreen: false,
       mouseReporting: false,
       synchronizedOutput: false,
+      appCursor: this.cursorVisible ? null : this.appCursor,
       viewportAtBottom: true,
       viewportTop: 0,
       generation: this.generation,
@@ -124,20 +127,31 @@ describe('PredictiveEchoController', () => {
     expect(t.host.overlays).toEqual([]);
   });
 
-  test('激活后确认一次再输入即下发带下划线的预测与预测光标', () => {
+  test('激活后输入即下发带下划线的预测与预测光标，回显后清除', () => {
     const t = setup();
     t.controller.setActive(true);
     expect(t.host.listeners.size).toBe(1);
-    confirmEpoch(t);
-    expect(t.host.overlays).toEqual([]);
-    t.controller.noteInput('b');
+    t.controller.noteInput('a');
     expect(t.host.lastOverlay).toEqual({
-      cells: [{ row: 0, col: 1, text: 'b', wide: false, underline: true }],
-      cursor: { row: 0, col: 2 },
+      cells: [{ row: 0, col: 0, text: 'a', wide: false, underline: true }],
+      cursor: { row: 0, col: 1 },
     });
-    t.host.echo('b');
+    t.host.echo('a');
     expect(t.host.lastOverlay).toBeNull();
     expect(t.host.overlays.length).toBe(2);
+  });
+
+  test('关闭 TUI 预测后隐藏光标的帧不预测', () => {
+    const t = setup();
+    t.controller.setActive(true);
+    t.controller.setPredictInTui(false);
+    t.host.cursorVisible = false;
+    t.host.appCursor = { row: 0, col: 0 };
+    t.controller.noteInput('a');
+    expect(t.host.overlays).toEqual([]);
+    t.controller.setPredictInTui(true);
+    t.controller.noteInput('b');
+    expect(t.host.lastOverlay?.cells.map((cell) => cell.text)).toEqual(['b']);
   });
 
   test('无帧的过期由定时器兜底清除', () => {
@@ -173,10 +187,8 @@ describe('PredictiveEchoController', () => {
     t.controller.noteInput('b');
     t.controller.reset();
     expect(t.host.lastOverlay).toBeNull();
+    t.host.echo('b');
     t.controller.noteInput('c');
-    expect(t.host.lastOverlay).toBeNull();
-    t.host.echo('c');
-    t.controller.noteInput('d');
     expect(t.host.lastOverlay?.cells.length).toBe(1);
     t.controller.setActive(false);
     expect(t.host.lastOverlay).toBeNull();
@@ -213,8 +225,9 @@ describe('粘贴不预测', () => {
     const t = setup();
     t.controller.setActive(true);
     confirmEpoch(t);
+    const count = t.host.overlays.length;
     t.controller.noteInput('b', true);
-    expect(t.host.overlays).toEqual([]);
+    expect(t.host.overlays.length).toBe(count);
     expect(t.timers.size).toBe(0);
   });
 
@@ -222,16 +235,14 @@ describe('粘贴不预测', () => {
     const t = setup();
     t.controller.setActive(true);
     confirmEpoch(t);
+    const count = t.host.overlays.length;
     t.textarea.dispatchEvent(new Event('paste'));
     t.controller.noteInput('b');
-    expect(t.host.overlays).toEqual([]);
+    expect(t.host.overlays.length).toBe(count);
     await Promise.resolve();
     t.host.echo('b');
     t.controller.noteInput('c');
-    expect(t.host.overlays).toEqual([]);
-    t.host.echo('c');
-    t.controller.noteInput('d');
-    expect(t.host.lastOverlay?.cells.map((cell) => cell.text)).toEqual(['d']);
+    expect(t.host.lastOverlay?.cells.map((cell) => cell.text)).toEqual(['c']);
   });
 
   test('pasteWithoutPrediction 只在 paste 调用期间标记实例', () => {

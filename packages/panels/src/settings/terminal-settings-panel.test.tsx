@@ -92,4 +92,10 @@ describe('TerminalSettingsPanel predictive echo', () => {
     expect(html).toContain('开启');
     expect(html).toContain('关闭');
   });
+
+  test('全屏应用内预测开关默认开启', () => {
+    const html = render(<TerminalSettingsPanel showPreview={false} showShortcuts={false} />);
+    const tag = html.match(/<[^>]*data-testid="predictive-echo-in-tui"[^>]*>/)?.[0] ?? '';
+    expect(tag).toContain('aria-checked="true"');
+  });
 });

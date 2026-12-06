@@ -531,7 +531,8 @@
           "auto": "Auto",
           "on": "On",
           "off": "Off",
-          "hint": "Show typing immediately on high-latency connections; underlined text awaits server confirmation"
+          "hint": "Show typing immediately on high-latency connections; underlined text awaits server confirmation",
+          "inTui": "Predict in full-screen apps"
         },
         "preview": "Preview",
         "savedInBrowser": "These settings are saved in this browser only.",

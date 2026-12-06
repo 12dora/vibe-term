@@ -616,4 +616,21 @@ describe('predictive echo', () => {
     store.getState().setPredictiveEcho('bogus' as never);
     expect(store.getState().predictiveEcho).toBe('auto');
   });
+
+  test('TUI prediction defaults on and persists when turned off', () => {
+    const prefix = `ui-predictive-echo-tui-${Date.now()}-`;
+    const store = createUIStore({ storagePrefix: prefix });
+    expect(store.getState().predictiveEchoInTui).toBe(true);
+    store.getState().setPredictiveEchoInTui(false);
+    expect(createUIStore({ storagePrefix: prefix }).getState().predictiveEchoInTui).toBe(false);
+  });
+
+  test('TUI prediction falls back to on for missing or invalid persisted values', () => {
+    const prefix = `ui-predictive-echo-tui-bad-${Date.now()}-`;
+    storage.setItem(
+      `${prefix}vibeterm-ui`,
+      JSON.stringify({ state: { predictiveEchoInTui: 'no' }, version: 0 })
+    );
+    expect(createUIStore({ storagePrefix: prefix }).getState().predictiveEchoInTui).toBe(true);
+  });
 });

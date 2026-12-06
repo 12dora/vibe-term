@@ -31,11 +31,11 @@ export {
 export {
   createUIStore,
   type KeyboardBehaviorMode,
-  type PredictiveEchoMode,
   type SidebarTab,
   type TerminalCopyMode,
   type UIStore,
 } from './ui';
+export type { PredictiveEchoMode } from './predictive-echo';
 export {
   isSidebarDeviceVisible,
   isSidebarFilesVisible,

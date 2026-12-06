@@ -2,6 +2,7 @@ import { DEFAULT_FONT_ID, type ThemePreset, isThemePreset } from '@vibeterm/them
 import { type StoreApi, create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { RuntimeCore } from './runtime';
+import { type PredictiveEchoMode, normalizePredictiveEchoMode } from './predictive-echo';
 import { pruneStaleSidebarFilesVisibility } from './sidebar-device-visibility';
 import { migrateStorageKey } from './storage-migration';
 import {
@@ -116,16 +117,6 @@ function normalizeTerminalCopyMode(value: unknown): TerminalCopyMode {
     : 'button';
 }
 
-export type PredictiveEchoMode = 'auto' | 'on' | 'off';
-
-const PREDICTIVE_ECHO_MODES: readonly PredictiveEchoMode[] = ['auto', 'on', 'off'];
-
-function normalizePredictiveEchoMode(value: unknown): PredictiveEchoMode {
-  return PREDICTIVE_ECHO_MODES.includes(value as PredictiveEchoMode)
-    ? (value as PredictiveEchoMode)
-    : 'auto';
-}
-
 export interface UIState {
   sidebarCollapsed: boolean;
   sidebarTab: SidebarTab;
@@ -151,6 +142,8 @@ export interface UIState {
   keyboardBehaviorMode: KeyboardBehaviorMode;
   terminalCopyMode: TerminalCopyMode;
   predictiveEcho: PredictiveEchoMode;
+  /** 全屏 / 鼠标上报 / 隐藏光标（应用自绘光标）的 TUI 内也做预测回显 */
+  predictiveEchoInTui: boolean;
   editorHistory: string[];
   editorDrafts: Record<string, string>;
   // 终端字体（每设备本地持久化）：字号/行高仅作用于终端，字体族经 --font-mono 全应用统一。
@@ -177,6 +170,7 @@ export interface UIState {
   setKeyboardBehaviorMode: (mode: KeyboardBehaviorMode) => void;
   setTerminalCopyMode: (mode: TerminalCopyMode) => void;
   setPredictiveEcho: (mode: PredictiveEchoMode) => void;
+  setPredictiveEchoInTui: (enabled: boolean) => void;
   setEditorSendWithEnter: (enabled: boolean) => void;
   setTheme: (theme: 'light' | 'dark') => void;
   setThemePreset: (preset: ThemePreset | null) => void;
@@ -209,6 +203,7 @@ function mergePersistedUIState(persisted: unknown, current: UIState): UIState {
     themePreset,
     terminalCopyMode,
     predictiveEcho,
+    predictiveEchoInTui,
     ...rest
   } = (persisted ?? {}) as Partial<UIState> & { sidebarSections?: unknown };
   return {
@@ -217,6 +212,7 @@ function mergePersistedUIState(persisted: unknown, current: UIState): UIState {
     sidebarTab: normalizeSidebarTab(sidebarTab),
     terminalCopyMode: normalizeTerminalCopyMode(terminalCopyMode),
     predictiveEcho: normalizePredictiveEchoMode(predictiveEcho),
+    predictiveEchoInTui: typeof predictiveEchoInTui === 'boolean' ? predictiveEchoInTui : true,
     sidebarDeviceExpanded: normalizeBooleanMap(sidebarDeviceExpanded),
     sidebarDeviceVisibility: normalizeBooleanMap(sidebarDeviceVisibility),
     sidebarFilesVisibility: normalizeBooleanMap(sidebarFilesVisibility),
@@ -245,6 +241,7 @@ type UIPersistedState = Pick<
   | 'keyboardBehaviorMode'
   | 'terminalCopyMode'
   | 'predictiveEcho'
+  | 'predictiveEchoInTui'
   | 'editorHistory'
   | 'editorDrafts'
   | 'terminalFontSize'
@@ -270,6 +267,7 @@ function partializeUIState(state: UIState): UIPersistedState {
     keyboardBehaviorMode: state.keyboardBehaviorMode,
     terminalCopyMode: state.terminalCopyMode,
     predictiveEcho: state.predictiveEcho,
+    predictiveEchoInTui: state.predictiveEchoInTui,
     editorHistory: state.editorHistory,
     editorDrafts: state.editorDrafts,
     terminalFontSize: state.terminalFontSize,
@@ -352,6 +350,7 @@ export function createUIStore(
         keyboardBehaviorMode: 'follow',
         terminalCopyMode: 'button',
         predictiveEcho: 'auto',
+        predictiveEchoInTui: true,
         editorHistory: [],
         editorDrafts: {},
         terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE,
@@ -378,6 +377,7 @@ export function createUIStore(
         setKeyboardBehaviorMode: (mode) => set({ keyboardBehaviorMode: mode }),
         setTerminalCopyMode: (mode) => set({ terminalCopyMode: mode }),
         setPredictiveEcho: (mode) => set({ predictiveEcho: normalizePredictiveEchoMode(mode) }),
+        setPredictiveEchoInTui: (enabled) => set({ predictiveEchoInTui: enabled === true }),
         setEditorSendWithEnter: (enabled) => set({ editorSendWithEnter: enabled }),
         setTheme: (theme) => set({ theme }),
         setThemePreset: (preset) => set({ themePreset: normalizeThemePreset(preset) }),

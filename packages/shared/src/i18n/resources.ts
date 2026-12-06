@@ -543,7 +543,8 @@ export const I18N_RESOURCES = {
           "auto": "Auto",
           "on": "On",
           "off": "Off",
-          "hint": "Show typing immediately on high-latency connections; underlined text awaits server confirmation"
+          "hint": "Show typing immediately on high-latency connections; underlined text awaits server confirmation",
+          "inTui": "Predict in full-screen apps"
         },
         "preview": "Preview",
         "savedInBrowser": "These settings are saved in this browser only.",
@@ -4762,7 +4763,8 @@ export const I18N_RESOURCES = {
           "auto": "自动",
           "on": "开启",
           "off": "关闭",
-          "hint": "网络延迟较高时先在本地显示输入，带下划线的字符等待服务器确认"
+          "hint": "网络延迟较高时先在本地显示输入，带下划线的字符等待服务器确认",
+          "inTui": "全屏应用内预测"
         },
         "preview": "预览",
         "savedInBrowser": "这些设置仅保存在当前浏览器中。",
@@ -8961,7 +8963,8 @@ export const I18N_RESOURCES = {
           "auto": "自動",
           "on": "オン",
           "off": "オフ",
-          "hint": "遅延が大きい接続では入力を先に表示し、下線付きの文字はサーバーの確認待ちです"
+          "hint": "遅延が大きい接続では入力を先に表示し、下線付きの文字はサーバーの確認待ちです",
+          "inTui": "全画面アプリでも予測"
         },
         "preview": "プレビュー",
         "savedInBrowser": "これらの設定はこのブラウザにのみ保存されます。",

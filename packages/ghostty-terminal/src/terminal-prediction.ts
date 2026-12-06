@@ -4,6 +4,7 @@ import { GHOSTTY_MODE_ALT_SCREEN_LEGACY } from './terminal-constants';
 import type { TerminalInputBridge } from './terminal-input-bridge';
 import type { RenderSnapshot, TerminalRenderCoordinator } from './terminal-render-coordinator';
 import type {
+  GhosttyRenderCell,
   GhosttyRenderCursor,
   GhosttyRenderRow,
   PredictionCell,
@@ -15,7 +16,6 @@ import type {
 export type PredictionModeState = {
   altScreen: boolean;
   mouseReporting: boolean;
-  synchronizedOutput: boolean;
 };
 
 export type PredictionHostDeps = {
@@ -29,6 +29,7 @@ export type PredictionRenderInput = {
   rows: number;
   viewportTop: number;
   viewportAtBottom: boolean;
+  synchronizedOutput: boolean;
   cursor: GhosttyRenderCursor | null;
   lines: readonly GhosttyRenderRow[];
 };
@@ -54,9 +55,40 @@ export function readPredictionCell(
   return { text: cell.text || ' ', wide: cell.widthKind === 'wide' };
 }
 
+function isInverseAt(cells: readonly GhosttyRenderCell[], col: number): boolean {
+  const cell = cells[col];
+  if (!cell) return false;
+  if (cell.widthKind === 'spacer-tail') return cells[col - 1]?.style.inverse === true;
+  return cell.style.inverse;
+}
+
+// 应用自绘光标（Ink / ratatui 输入框）：整个视口里唯一一个左右都不反色的单字反色格。
+// 没有或多于一个（菜单高亮、选区、状态栏）都返回 null，交由调用方不预测。
+export function findAppCursor(
+  lines: readonly GhosttyRenderRow[],
+  cols: number
+): { row: number; col: number } | null {
+  let found: { row: number; col: number } | null = null;
+  for (let row = 0; row < lines.length; row += 1) {
+    const cells = lines[row]?.cells;
+    if (!cells) continue;
+    const end = Math.min(cells.length, cols);
+    for (let col = 0; col < end; col += 1) {
+      const cell = cells[col];
+      if (!cell.style.inverse || cell.widthKind === 'spacer-tail') continue;
+      const next = col + (cell.widthKind === 'wide' ? 2 : 1);
+      if (isInverseAt(cells, col - 1) || isInverseAt(cells, next)) continue;
+      if (found) return null;
+      found = { row, col };
+    }
+  }
+  return found;
+}
+
 // 预测宿主：控制器在每次渲染完成时把「这一帧」的引用交进来（noteRender 只存引用，不分配），
 // 帧对象在有订阅者或被 frame() 取用时才构造；格子读取走 cellAt 按需访问渲染行，
-// 模式位（alt screen / 鼠标上报 / 同步输出）首次读取时才查内核，且复用输入桥的按代缓存。
+// 模式位（alt screen / 鼠标上报）首次读取时才查内核，且复用输入桥的按代缓存；
+// 同步输出按渲染那一刻的状态记录，之后到达的 BSU 不影响已出的帧。
 // generation 在 reset / resize 时递增，并随下一帧发布：帧内数据与代号始终属于同一次渲染。
 export class TerminalPredictionHostImpl implements TerminalPredictionHost {
   private readonly listeners = new Set<(frame: PredictionFrame) => void>();
@@ -66,6 +98,7 @@ export class TerminalPredictionHostImpl implements TerminalPredictionHost {
   private rows = 0;
   private viewportTop = 0;
   private viewportAtBottom = true;
+  private synchronizedOutput = false;
   private cursor: GhosttyRenderCursor | null = null;
   private lines: readonly GhosttyRenderRow[] = [];
   private cachedFrame: PredictionFrame | null = null;
@@ -108,6 +141,7 @@ export class TerminalPredictionHostImpl implements TerminalPredictionHost {
     this.rows = input.rows;
     this.viewportTop = input.viewportTop;
     this.viewportAtBottom = input.viewportAtBottom;
+    this.synchronizedOutput = input.synchronizedOutput;
     this.cursor = input.cursor;
     this.lines = input.lines;
     this.renderedGeneration = this.generation;
@@ -143,6 +177,8 @@ export class TerminalPredictionHostImpl implements TerminalPredictionHost {
       modes ??= deps.modes();
       return modes;
     };
+    const visible = cursor.visible && cursor.x !== null && cursor.y !== null;
+    let appCursor: { row: number; col: number } | null | undefined;
 
     return {
       cols,
@@ -150,7 +186,7 @@ export class TerminalPredictionHostImpl implements TerminalPredictionHost {
       cursor: {
         row: cursor.y ?? 0,
         col: cursor.x ?? 0,
-        visible: cursor.visible && cursor.x !== null && cursor.y !== null,
+        visible,
         passwordInput: cursor.passwordInput,
       },
       get altScreen() {
@@ -159,8 +195,11 @@ export class TerminalPredictionHostImpl implements TerminalPredictionHost {
       get mouseReporting() {
         return readModes().mouseReporting;
       },
-      get synchronizedOutput() {
-        return readModes().synchronizedOutput;
+      synchronizedOutput: this.synchronizedOutput,
+      get appCursor() {
+        if (visible) return null;
+        if (appCursor === undefined) appCursor = findAppCursor(lines, cols);
+        return appCursor;
       },
       viewportAtBottom: this.viewportAtBottom,
       viewportTop: this.viewportTop,
@@ -190,7 +229,7 @@ export class TerminalPrediction {
 
   constructor(
     bindings: GhosttyBindings,
-    input: TerminalInputBridge,
+    private readonly input: TerminalInputBridge,
     private readonly coordinator: TerminalRenderCoordinator
   ) {
     this.widthProbe = new GraphemeWidthProbe(bindings);
@@ -198,7 +237,6 @@ export class TerminalPrediction {
       modes: () => ({
         altScreen: isAnyAltScreenActive(input),
         mouseReporting: input.routingState().mouseReporting,
-        synchronizedOutput: input.isSynchronizedOutputActive(),
       }),
       applyOverlay: (overlay) => {
         if (!this.disposed) {
@@ -215,6 +253,7 @@ export class TerminalPrediction {
       rows,
       viewportTop: scrollbar.offset,
       viewportAtBottom: scrollbar.offset >= Math.max(0, scrollbar.total - scrollbar.len),
+      synchronizedOutput: this.input.isSynchronizedOutputActive(),
       cursor: this.coordinator.cursor,
       lines: this.coordinator.lastRenderedRows,
     });

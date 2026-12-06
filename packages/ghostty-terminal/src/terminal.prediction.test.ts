@@ -181,6 +181,24 @@ describe('prediction frame', () => {
     expect(currentFrame(terminal).synchronizedOutput).toBeFalse();
   });
 
+  test('已出的帧不受之后到达的 BSU 影响', async () => {
+    const { terminal, settle } = await openTerminal();
+    terminal.write('abc');
+    await settle();
+    terminal.write('\x1b[?2026h');
+    expect(currentFrame(terminal).synchronizedOutput).toBeFalse();
+    terminal.write('\x1b[?2026l');
+  });
+
+  test('隐藏光标时以应用画的反色格为光标', async () => {
+    const { terminal, settle } = await openTerminal();
+    terminal.write('\x1b[?25l> hi\x1b[7m \x1b[27m');
+    await settle();
+    const frame = currentFrame(terminal);
+    expect(frame.cursor.visible).toBeFalse();
+    expect(frame.appCursor).toEqual({ row: 0, col: 4 });
+  });
+
   test('viewportTop 随行滚出顶部增长、随回滚减小；viewportAtBottom 同步翻转', async () => {
     const { terminal, settle } = await openTerminal();
     terminal.write(numberedLines(80));

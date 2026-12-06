@@ -5,6 +5,7 @@ import { cn } from '@vibeterm/ui';
 import { Input } from '@vibeterm/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 import { Skeleton } from '@vibeterm/ui/skeleton';
+import { Switch } from '@vibeterm/ui/switch';
 import { Check } from 'lucide-react';
 import {
   type KeyboardEvent,
@@ -228,6 +229,8 @@ function TerminalPreferenceRows() {
   const setCopyMode = useUIStore((state) => state.setTerminalCopyMode);
   const predictiveEcho = useUIStore((state) => state.predictiveEcho);
   const setPredictiveEcho = useUIStore((state) => state.setPredictiveEcho);
+  const predictInTui = useUIStore((state) => state.predictiveEchoInTui);
+  const setPredictInTui = useUIStore((state) => state.setPredictiveEchoInTui);
 
   return (
     <>
@@ -249,6 +252,17 @@ function TerminalPreferenceRows() {
         onChange={setPredictiveEcho}
         testIdPrefix="predictive-echo-option"
       />
+
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-sm">{t('settings.terminal.predictiveEcho.inTui')}</span>
+        <Switch
+          checked={predictInTui}
+          disabled={predictiveEcho === 'off'}
+          onCheckedChange={setPredictInTui}
+          aria-label={t('settings.terminal.predictiveEcho.inTui')}
+          data-testid="predictive-echo-in-tui"
+        />
+      </div>
 
       <PreferenceOptionList
         label={t('terminal.keyboardBehavior.title')}

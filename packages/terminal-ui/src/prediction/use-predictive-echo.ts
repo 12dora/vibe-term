@@ -101,11 +101,19 @@ interface ControllerStart {
   textarea: HTMLElement | null;
   runtime: AppRuntime;
   rttRef: RefObject<number | null>;
+  inTuiRef: RefObject<boolean>;
   controllerRef: ControllerRef;
 }
 
 /** 引擎与控制器按需加载：只有预测真正激活才拉这块代码，入口包里只留激活判定 */
-function startController({ host, textarea, runtime, rttRef, controllerRef }: ControllerStart) {
+function startController({
+  host,
+  textarea,
+  runtime,
+  rttRef,
+  inTuiRef,
+  controllerRef,
+}: ControllerStart) {
   let disposed = false;
   let stop: (() => void) | null = null;
   import('./controller')
@@ -113,6 +121,7 @@ function startController({ host, textarea, runtime, rttRef, controllerRef }: Con
       if (disposed) return;
       const controller = new PredictiveEchoController({ host, textarea });
       controller.setRttMs(rttRef.current);
+      controller.setPredictInTui(inTuiRef.current);
       controller.setActive(true);
       controllerRef.current = controller;
       const offTransport = runtime.transport.onEvent((event) => {
@@ -158,7 +167,7 @@ function useLinkActivation(
 
 /**
  * 每 pane 的预测回显：mode=off 或 editor 模式时不订阅任何信号、不加载引擎；
- * auto 按本 node 链路 RTT 滞回开关（≥50 ms 开，<30 ms 关）。
+ * auto 按本 node 链路 RTT 滞回开关（见 activation.ts）。
  */
 function usePredictiveEcho(
   instance: CompatibleTerminalLike | null,
@@ -166,17 +175,24 @@ function usePredictiveEcho(
 ): ControllerRef {
   const runtime = useRuntime();
   const mode: PredictiveEchoMode = useUIStore((state) => state.predictiveEcho);
+  const inTui = useUIStore((state) => state.predictiveEchoInTui);
   const host = instance?.prediction ?? null;
   const eligible = mode !== 'off' && inputMode === 'direct' && host !== null;
   const controllerRef = useRef<PredictiveEchoController | null>(null);
   const rttRef = useRef<number | null>(null);
+  const inTuiRef = useRef(inTui);
   const autoActive = useLinkActivation(runtime, eligible, rttRef, controllerRef);
   const active = eligible && (mode === 'on' || autoActive);
   const textarea = instance?.textarea ?? null;
 
   useEffect(() => {
+    inTuiRef.current = inTui;
+    controllerRef.current?.setPredictInTui(inTui);
+  }, [inTui]);
+
+  useEffect(() => {
     if (!host || !active) return;
-    return startController({ host, textarea, runtime, rttRef, controllerRef });
+    return startController({ host, textarea, runtime, rttRef, inTuiRef, controllerRef });
   }, [active, host, textarea, runtime]);
 
   return controllerRef;

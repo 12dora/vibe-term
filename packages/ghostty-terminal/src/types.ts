@@ -204,7 +204,10 @@ export interface PredictionFrame {
   cursor: { row: number; col: number; visible: boolean; passwordInput: boolean };
   altScreen: boolean;
   mouseReporting: boolean;
+  /** 本帧渲染时同步输出（2026）是否仍未结束。 */
   synchronizedOutput: boolean;
+  /** 真实光标隐藏时应用自绘的光标（视口坐标）；真实光标可见或找不到时为 null。 */
+  appCursor: { row: number; col: number } | null;
   viewportAtBottom: boolean;
   /** 视口第 0 行的绝对行号（= buffer.active.viewportY），行滚出顶部时增长。 */
   viewportTop: number;

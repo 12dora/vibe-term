@@ -473,6 +473,7 @@ export type TranslationKey =
   | 'settings.terminal.predictiveEcho.on'
   | 'settings.terminal.predictiveEcho.off'
   | 'settings.terminal.predictiveEcho.hint'
+  | 'settings.terminal.predictiveEcho.inTui'
   | 'settings.terminal.preview'
   | 'settings.terminal.savedInBrowser'
   | 'settings.terminal.loading'
