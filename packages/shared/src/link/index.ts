@@ -83,9 +83,11 @@ export {
   type LinkSession,
   type ByteTransport,
   type ByteTransportStats,
+  type ByteTransportFlow,
   type Frame,
   type FrameHeader,
 } from './types';
+export { isCtlStreamFrame, isUrgentFrameHeader, isUrgentMuxFrame } from './urgent-frame';
 export {
   FastPathMerge,
   FastPathSender,

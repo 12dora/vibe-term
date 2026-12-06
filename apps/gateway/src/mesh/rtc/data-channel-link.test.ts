@@ -789,6 +789,39 @@ describe('DataChannelLink fast path (peer-rt)', () => {
     expect(replyAt(true)).toBe(base);
   });
 
+  test('liveness and ctl-stream frames advance the index but get no fast copy', async () => {
+    const clock = new FakeClock();
+    const [a, b] = pairDataChannels('peer');
+    const [fa, fb] = pairDataChannels('peer-rt');
+    const fast = { fastPath: true, fastCopyDelayMs: 0 };
+    const left = new DataChannelLink(a, { ...livenessOpts(clock, 'left'), ...fast });
+    const right = new DataChannelLink(b, { ...livenessOpts(clock, 'right'), ...fast });
+    left.attachFastChannel(fa);
+    right.attachFastChannel(fb);
+    const got: Uint8Array[] = [];
+    right.onData((frame) => got.push(frame));
+    const pingsBefore = a.sent.filter((c) => parseLivenessChunk(c) === 'ping').length;
+    clock.advance(40);
+    expect(a.sent.filter((c) => parseLivenessChunk(c) === 'ping').length).toBeGreaterThan(
+      pingsBefore
+    );
+    const ctl = encodeFrame({ streamId: 0, op: FrameOp.DATA, payload: new Uint8Array([9]) });
+    const sendCtl = left.send(ctl);
+    clock.advance(DC_FLUSH_RETRY_MS * 2);
+    await sendCtl;
+    expect(fa.sent.length).toBe(0);
+    expect(fb.sent.length).toBe(0);
+    const sendData = left.send(new Uint8Array([4, 5]));
+    clock.advance(DC_FLUSH_RETRY_MS * 2);
+    await sendData;
+    expect(fa.sent.length).toBe(1);
+    expect(got).toEqual([ctl, new Uint8Array([4, 5])]);
+    expect(left.stats()).toMatchObject({ copiesSent: 1 });
+    expect(right.stats()).toMatchObject({ fastLate: 1, desync: 0 });
+    left.close();
+    right.close();
+  });
+
   test('link close also closes peer-rt', () => {
     const { fa, fb, left } = fastPair();
     left.close();

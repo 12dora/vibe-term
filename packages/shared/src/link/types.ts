@@ -116,6 +116,17 @@ export type ByteTransport = {
   onClose(cb: (reason?: string) => void): void;
   close(reason?: string): void;
   stats?(): ByteTransportStats | null;
+  /** 承载层可选的发送流控；上层据此把紧急帧排在尚未交出的普通帧之前。 */
+  flow?: ByteTransportFlow;
+};
+
+export type ByteTransportFlow = {
+  /** 现在交给 send() 的帧会直接进入 socket，且 socket 缓冲低于普通帧水位。 */
+  writable(): boolean;
+  /** 一次性：writable() 变为 true（或承载层关闭）时回调。 */
+  onWritable(cb: () => void): void;
+  /** 紧急帧：不越过已排队的帧，但可越过普通帧的暂停（服务端仍受硬上限约束）。 */
+  sendUrgent(bytes: Uint8Array): Promise<void>;
 };
 
 export type Frame = {

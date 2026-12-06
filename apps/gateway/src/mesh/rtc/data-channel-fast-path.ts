@@ -122,9 +122,13 @@ export class DcFastPath {
     if (dc.isOpen()) this.noteActive(dc);
   }
 
-  /** 可靠通道已接受 `bytes` 后调用：推进序号，必要时排一份快副本。 */
-  noteReliableSent(bytes: Uint8Array): void {
+  /**
+   * 可靠通道已接受 `bytes` 后调用：每条可靠消息都推进序号（接收端按条计数），
+   * `allowCopy` 为 false（liveness / ctl 帧）时只推进序号，不排副本也不起定时器。
+   */
+  noteReliableSent(bytes: Uint8Array, allowCopy = true): void {
     const want =
+      allowCopy &&
       bytes.byteLength <= FAST_COPY_MAX_BYTES &&
       isSingleFragment(bytes) &&
       this.usable() &&

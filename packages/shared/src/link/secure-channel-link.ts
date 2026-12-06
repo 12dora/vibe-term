@@ -17,6 +17,7 @@ import {
   SC_KEY_LENGTH,
   SC_REKEY_COUNTER,
 } from './types';
+import { isUrgentFrameHeader } from './urgent-frame';
 
 // 协议常量，沿用 tmex 时期的值以保持跨版本兼容
 export const SC_SESSION_INFO_PREFIX = 'tmex-sc/v1/';
@@ -182,6 +183,17 @@ export function byteTransportFromStream(stream: LinkStream): ByteTransport {
   };
 }
 
+type SendItem = {
+  frames: Frame[];
+  urgent: boolean;
+  resolve: () => void;
+  reject: (err: Error) => void;
+};
+
+function closedError(): LinkError {
+  return new LinkError('closed', 'secure channel is closed');
+}
+
 /**
  * Encrypts/decrypts mux frames over an inner byte transport (typically a relay/peer forwarder stream).
  *
@@ -195,9 +207,12 @@ export function byteTransportFromStream(stream: LinkStream): ByteTransport {
  * Decrypt uses the received wire header as AAD, then rebuilds a plaintext
  * mux header with `len = plaintext.length` before handing bytes to LinkMux.
  *
- * Send path is a link-level queue: assign counter → encrypt → inner.send
- * run serially so wire order equals counter order. Any encrypt/send failure
- * closes the channel and rejects the rest of the queue.
+ * Send path keeps plaintext in two queues (urgent: ctl stream / WINDOW / RST / END;
+ * data: everything else) and hands one `send()` call at a time to the inner
+ * transport: assign counter → encrypt → inner.send, so wire order equals counter
+ * order. Urgent items go first; data items wait while `inner.flow` reports the
+ * inner transport is not writable, so queued data never piles up below the
+ * priority point. Any encrypt/send failure closes the channel and rejects the rest.
  */
 export class SecureChannelLink implements ByteTransport {
   private readonly inner: ByteTransport;
@@ -219,7 +234,10 @@ export class SecureChannelLink implements ByteTransport {
   private rekeyFired = false;
   private decrypting = false;
   private readonly pendingIncoming: Uint8Array[] = [];
-  private sendChain: Promise<void> = Promise.resolve();
+  private readonly urgentQueue: SendItem[] = [];
+  private readonly dataQueue: SendItem[] = [];
+  private pumping = false;
+  private awaitingWritable = false;
 
   constructor(inner: ByteTransport, opts: SecureChannelOptions) {
     this.inner = inner;
@@ -249,12 +267,19 @@ export class SecureChannelLink implements ByteTransport {
   }
 
   send(bytes: Uint8Array): Promise<void> {
-    const run = this.sendChain.then(() => this.sendSerialized(bytes));
-    this.sendChain = run.then(
-      () => undefined,
-      () => undefined
-    );
-    return run;
+    if (this.closed) return Promise.reject(closedError());
+    let frames: Frame[];
+    try {
+      frames = this.outbound.push(bytes);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    if (frames.length === 0) return Promise.resolve();
+    const urgent = frames.every((frame) => isUrgentFrameHeader(frame.streamId, frame.op));
+    return new Promise<void>((resolve, reject) => {
+      (urgent ? this.urgentQueue : this.dataQueue).push({ frames, urgent, resolve, reject });
+      this.kick();
+    });
   }
 
   onData(cb: (bytes: Uint8Array) => void): void {
@@ -269,45 +294,100 @@ export class SecureChannelLink implements ByteTransport {
     this.finishClose(reason);
   }
 
-  private async sendSerialized(bytes: Uint8Array): Promise<void> {
-    await this.ready;
-    if (this.closed) {
-      throw new LinkError('closed', 'secure channel is closed');
-    }
-    const frames = this.outbound.push(bytes);
+  private kick(): void {
+    if (this.pumping) return;
+    void this.pump();
+  }
+
+  private async pump(): Promise<void> {
+    this.pumping = true;
     try {
-      for (const frame of frames) {
-        if (this.sendCounter >= SC_REKEY_COUNTER) {
-          this.fireRekey();
-          throw new LinkError('rekey', 'secure channel rekey required');
-        }
-        const wireLen = frame.payload.byteLength + GCM_TAG_LENGTH;
-        const wireHeader = encodeFrameHeader(frame.streamId, frame.op, frame.flags, wireLen);
-        const nonce = buildAesGcmNonce(this.sendDirection, this.sendCounter);
-        this.sendCounter += 1n;
-        const ciphertext = new Uint8Array(
-          await crypto.subtle.encrypt(
-            {
-              name: 'AES-GCM',
-              iv: asBufferSource(nonce),
-              additionalData: asBufferSource(wireHeader),
-              tagLength: 128,
-            },
-            this.sendKey,
-            asBufferSource(frame.payload)
-          )
-        );
-        const wire = new Uint8Array(FRAME_HEADER_SIZE + ciphertext.byteLength);
-        wire.set(wireHeader, 0);
-        wire.set(ciphertext, FRAME_HEADER_SIZE);
-        await this.inner.send(wire);
+      try {
+        await this.ready;
+      } catch (err) {
+        this.finishClose(err instanceof Error ? err.message : 'secure key import failed');
       }
-    } catch (err) {
-      if (err instanceof LinkError && err.code === 'rekey') throw err;
-      const message = err instanceof Error ? err.message : 'secure send failed';
-      this.finishClose(message);
-      throw err instanceof LinkError ? err : new LinkError('closed', message);
+      while (true) {
+        const item = this.nextItem();
+        if (!item) break;
+        // 关闭后先让出一个宏任务再逐项拒绝（sendItem 抛 closed），调用方来得及挂 handler，
+        // 不会因排队项被同步拒绝而报 unhandled rejection（旧串行链同样是异步逐个拒绝）。
+        if (this.closed) await new Promise((resolve) => setTimeout(resolve, 0));
+        try {
+          await this.sendItem(item);
+          item.resolve();
+        } catch (err) {
+          this.failItem(item, err);
+        }
+      }
+    } finally {
+      this.pumping = false;
     }
+  }
+
+  private nextItem(): SendItem | undefined {
+    const urgent = this.urgentQueue.shift();
+    if (urgent) return urgent;
+    if (this.dataQueue.length === 0) return undefined;
+    const flow = this.inner.flow;
+    if (flow && !this.closed && !flow.writable()) {
+      if (!this.awaitingWritable) {
+        this.awaitingWritable = true;
+        flow.onWritable(() => {
+          this.awaitingWritable = false;
+          this.kick();
+        });
+      }
+      return undefined;
+    }
+    return this.dataQueue.shift();
+  }
+
+  private async sendItem(item: SendItem): Promise<void> {
+    for (const frame of item.frames) {
+      if (this.closed) throw closedError();
+      if (this.sendCounter >= SC_REKEY_COUNTER) {
+        this.fireRekey();
+        throw new LinkError('rekey', 'secure channel rekey required');
+      }
+      const wire = await this.encryptFrame(frame);
+      const flow = this.inner.flow;
+      await (item.urgent && flow ? flow.sendUrgent(wire) : this.inner.send(wire));
+    }
+  }
+
+  /** 先拒绝出错的这一项，再关闭并拒绝其余排队项，保持调用方看到的顺序。 */
+  private failItem(item: SendItem, err: unknown): void {
+    if (err instanceof LinkError && err.code === 'rekey') {
+      item.reject(err);
+      return;
+    }
+    const message = err instanceof Error ? err.message : 'secure send failed';
+    item.reject(err instanceof LinkError ? err : new LinkError('closed', message));
+    this.finishClose(message);
+  }
+
+  private async encryptFrame(frame: Frame): Promise<Uint8Array> {
+    const wireLen = frame.payload.byteLength + GCM_TAG_LENGTH;
+    const wireHeader = encodeFrameHeader(frame.streamId, frame.op, frame.flags, wireLen);
+    const nonce = buildAesGcmNonce(this.sendDirection, this.sendCounter);
+    this.sendCounter += 1n;
+    const ciphertext = new Uint8Array(
+      await crypto.subtle.encrypt(
+        {
+          name: 'AES-GCM',
+          iv: asBufferSource(nonce),
+          additionalData: asBufferSource(wireHeader),
+          tagLength: 128,
+        },
+        this.sendKey,
+        asBufferSource(frame.payload)
+      )
+    );
+    const wire = new Uint8Array(FRAME_HEADER_SIZE + ciphertext.byteLength);
+    wire.set(wireHeader, 0);
+    wire.set(ciphertext, FRAME_HEADER_SIZE);
+    return wire;
   }
 
   private async importKeys(sendRaw: Uint8Array, recvRaw: Uint8Array): Promise<void> {
@@ -400,6 +480,7 @@ export class SecureChannelLink implements ByteTransport {
   private finishClose(reason?: string): void {
     if (this.closed) return;
     this.closed = true;
+    this.kick();
     try {
       this.inner.close(reason);
     } catch {

@@ -1,6 +1,7 @@
 import { LinkMux, type LinkMuxOptions } from './mux';
 import {
   type ByteTransport,
+  type ByteTransportFlow,
   type LinkCloseInfo,
   type LinkCtl,
   LinkError,
@@ -45,6 +46,7 @@ function toUint8Array(data: unknown): Uint8Array | null {
 
 type QueueItem = {
   bytes: Uint8Array;
+  urgent: boolean;
   resolve: () => void;
   reject: (err: Error) => void;
 };
@@ -61,6 +63,59 @@ type QueuedTransportHooks = {
   onOpen?: (cb: () => void) => void;
 };
 
+function callEach<T extends unknown[]>(cbs: Array<(...args: T) => void>, ...args: T): void {
+  for (const cb of cbs) {
+    try {
+      cb(...args);
+    } catch {
+      // listener errors must not break the transport
+    }
+  }
+}
+
+function canSend(item: QueueItem | undefined, paused: boolean): item is QueueItem {
+  return item !== undefined && (!paused || item.urgent);
+}
+
+/** 一次性「可写」等待者：暂停 / 未打开时靠恢复路径的 pump() 通知，其余情况按 CLIENT_POLL_MS 轮询。 */
+class WritableWaiters {
+  private readonly cbs: Array<() => void> = [];
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(
+    private readonly writable: () => boolean,
+    private readonly canPoll: () => boolean
+  ) {}
+
+  add(cb: () => void): void {
+    this.cbs.push(cb);
+    this.notify();
+  }
+
+  notify(): void {
+    if (this.cbs.length === 0) return;
+    if (this.writable()) {
+      this.fire();
+      return;
+    }
+    if (this.timer !== null || !this.canPoll()) return;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.notify();
+    }, CLIENT_POLL_MS);
+  }
+
+  stop(): void {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+    this.fire();
+  }
+
+  private fire(): void {
+    callEach(this.cbs.splice(0));
+  }
+}
+
 function createQueuedTransport(hooks: QueuedTransportHooks): ByteTransport {
   const queue: QueueItem[] = [];
   const dataCbs: Array<(bytes: Uint8Array) => void> = [];
@@ -71,6 +126,11 @@ function createQueuedTransport(hooks: QueuedTransportHooks): ByteTransport {
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
   let opened = hooks.isOpen();
   let serverQueued = 0;
+  // 服务端 JS 之下的缓冲本就受 1 MiB 硬上限约束；客户端把普通帧压在低水位以下。
+  const idle = () => !closed && opened && !paused && queue.length === 0;
+  const writable = () =>
+    idle() && (hooks.kind === 'server' || (hooks.bufferedAmount?.() ?? 0) < CLIENT_LOW_WATER);
+  const waiters = new WritableWaiters(writable, idle);
 
   const rejectQueue = (err: Error) => {
     for (const item of queue) item.reject(err);
@@ -87,13 +147,8 @@ function createQueuedTransport(hooks: QueuedTransportHooks): ByteTransport {
       pollTimer = null;
     }
     rejectQueue(new LinkError('closed', reason));
-    for (const cb of closeCbs) {
-      try {
-        cb(reason);
-      } catch {
-        // listener errors must not break the transport
-      }
-    }
+    waiters.stop();
+    callEach(closeCbs, reason);
   };
 
   const fail = (reason: string) => {
@@ -128,13 +183,7 @@ function createQueuedTransport(hooks: QueuedTransportHooks): ByteTransport {
     pollTimer = setTimeout(() => {
       pollTimer = null;
       if (closed || !paused) return;
-      const buffered = hooks.bufferedAmount?.();
-      if (buffered === undefined) {
-        serverQueued = 0;
-        paused = false;
-        pump();
-        return;
-      }
+      const buffered = hooks.bufferedAmount?.() ?? 0;
       if (buffered < SERVER_WS_BACKPRESSURE_LIMIT / 2) {
         serverQueued = buffered;
         paused = false;
@@ -147,13 +196,14 @@ function createQueuedTransport(hooks: QueuedTransportHooks): ByteTransport {
 
   const serverBuffered = () => hooks.bufferedAmount?.() ?? serverQueued;
 
+  // 暂停只拦普通帧；队首的紧急帧照发（服务端仍按 1 MiB 检查）。
   const pump = () => {
     if (pumping || closed) return;
     pumping = true;
     try {
-      while (queue.length > 0 && !closed && opened && !paused) {
+      while (queue.length > 0 && !closed && opened) {
         const item = queue[0];
-        if (!item) break;
+        if (!canSend(item, paused)) break;
         if (hooks.kind === 'server') {
           const buffered = serverBuffered();
           if (buffered > 0 && buffered + item.bytes.byteLength > SERVER_WS_BACKPRESSURE_LIMIT) {
@@ -197,6 +247,7 @@ function createQueuedTransport(hooks: QueuedTransportHooks): ByteTransport {
     } finally {
       pumping = false;
     }
+    waiters.notify();
   };
 
   hooks.onMessage((bytes) => {
@@ -221,23 +272,25 @@ function createQueuedTransport(hooks: QueuedTransportHooks): ByteTransport {
     pump();
   });
 
+  const enqueue = (bytes: Uint8Array, urgent: boolean): Promise<void> => {
+    if (closed) return Promise.reject(new LinkError('closed', 'websocket is closed'));
+    return new Promise<void>((resolve, reject) => {
+      queue.push({ bytes: bytes.slice(), urgent, resolve, reject });
+      pump();
+    });
+  };
+
+  const flow: ByteTransportFlow = {
+    writable,
+    onWritable: (cb) => (closed ? cb() : waiters.add(cb)),
+    sendUrgent: (bytes) => enqueue(bytes, true),
+  };
   return {
-    send(bytes: Uint8Array): Promise<void> {
-      if (closed) return Promise.reject(new LinkError('closed', 'websocket is closed'));
-      return new Promise<void>((resolve, reject) => {
-        queue.push({ bytes: bytes.slice(), resolve, reject });
-        pump();
-      });
-    },
-    onData(cb) {
-      dataCbs.push(cb);
-    },
-    onClose(cb) {
-      closeCbs.push(cb);
-    },
-    close(reason?: string) {
-      fail(reason ?? 'closed');
-    },
+    send: (bytes: Uint8Array): Promise<void> => enqueue(bytes, false),
+    flow,
+    onData: (cb) => void dataCbs.push(cb),
+    onClose: (cb) => void closeCbs.push(cb),
+    close: (reason?: string) => fail(reason ?? 'closed'),
   };
 }
 

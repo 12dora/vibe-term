@@ -354,6 +354,80 @@ describe('WebSocketLink', () => {
     a.close();
   });
 
+  it('client flow: urgent sends bypass a pause, data waits and writable fires below 1 MiB', async () => {
+    const [wsA, wsB] = clientSocketPair();
+    const transport = createClientWebSocketTransport(wsA as unknown as WebSocket);
+    const flow = transport.flow;
+    if (!flow) throw new Error('expected flow');
+    const got: number[] = [];
+    wsB.addEventListener('message', (ev) => {
+      got.push(new Uint8Array((ev as { data: ArrayBuffer }).data)[0] ?? -1);
+    });
+    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    expect(flow.writable()).toBe(true);
+    wsA.bufferedAmount = 4 * 1024 * 1024 + 8;
+    await transport.send(new Uint8Array([1]));
+    expect(flow.writable()).toBe(false);
+    await flow.sendUrgent(new Uint8Array([3]));
+    expect(got).toEqual([1, 3]);
+    let dataDone = false;
+    const data = Promise.resolve(transport.send(new Uint8Array([2]))).then(() => {
+      dataDone = true;
+    });
+    await sleep(30);
+    expect(dataDone).toBe(false);
+    wsA.bufferedAmount = 512 * 1024;
+    await data;
+    expect(got).toEqual([1, 3, 2]);
+    expect(flow.writable()).toBe(true);
+    wsA.bufferedAmount = 2 * 1024 * 1024;
+    expect(flow.writable()).toBe(false);
+    let woke = false;
+    flow.onWritable(() => {
+      woke = true;
+    });
+    await sleep(30);
+    expect(woke).toBe(false);
+    wsA.bufferedAmount = 512 * 1024;
+    for (let i = 0; i < 20 && !woke; i += 1) await sleep(10);
+    expect(woke).toBe(true);
+    transport.close();
+  });
+
+  it('server flow: urgent sends bypass a -1 pause but never the 1 MiB limit', async () => {
+    const [wsA] = serverSocketPair();
+    const sent: number[] = [];
+    let buffered = 0;
+    let result = -1;
+    wsA.sendImpl = (bytes) => {
+      sent.push(bytes.byteLength);
+      if (result === -1) buffered += bytes.byteLength;
+      return result;
+    };
+    wsA.bufferedAmount = () => buffered;
+    const transport = createServerSocketTransport(wsA);
+    const flow = transport.flow;
+    if (!flow) throw new Error('expected flow');
+    await transport.send(new Uint8Array(1000));
+    expect(flow.writable()).toBe(false);
+    await flow.sendUrgent(new Uint8Array(20));
+    expect(sent).toEqual([1000, 20]);
+    let bigDone = false;
+    const big = flow.sendUrgent(new Uint8Array(1024 * 1024)).then(() => {
+      bigDone = true;
+    });
+    const data = transport.send(new Uint8Array(10));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(sent).toEqual([1000, 20]);
+    expect(bigDone).toBe(false);
+    buffered = 0;
+    result = 1;
+    wsA.emitDrain();
+    await Promise.all([big, data]);
+    expect(sent).toEqual([1000, 20, 1024 * 1024, 10]);
+    transport.close();
+  });
+
   it('createClientWebSocketTransport type-checks against a structural fake', () => {
     const fake = new FakeClientSocket();
     const transport = createClientWebSocketTransport(fake as unknown as WebSocket);

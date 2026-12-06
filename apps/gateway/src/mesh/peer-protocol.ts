@@ -273,6 +273,7 @@ function createHandshakeGate(inner: ByteTransport): {
       phase = 'up';
       return {
         send: (bytes) => inner.send(bytes),
+        ...(inner.flow ? { flow: inner.flow } : {}),
         onData(cb) {
           dataCbs.push(cb);
           while (pending.length > 0) cb(pending.shift() as Uint8Array);

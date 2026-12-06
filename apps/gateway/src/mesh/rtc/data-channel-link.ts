@@ -1,8 +1,8 @@
 import {
   type ByteTransport,
   type ByteTransportStats,
-  CTL_STREAM_ID,
-  FrameOp,
+  isCtlStreamFrame,
+  isUrgentMuxFrame,
 } from '@vibeterm/shared/link';
 import { fanoutMaxPendingBytes } from './channel-fanout';
 import { DC_HIGH_WATER_BYTES, DC_LOW_WATER_BYTES } from './data-channel-carrier';
@@ -45,26 +45,11 @@ export type DataChannelLinkOptions = RtcLivenessClock & {
 type QueueItem = {
   parts: Uint8Array[];
   index: number;
+  /** ctl 流（ping/pong 等）不做 peer-rt 快副本。 */
+  fastCopy: boolean;
   resolve: () => void;
   reject: (err: Error) => void;
 };
-
-function readU32LE(buf: Uint8Array, offset: number): number {
-  const b0 = buf[offset];
-  const b1 = buf[offset + 1];
-  const b2 = buf[offset + 2];
-  const b3 = buf[offset + 3];
-  if (b0 === undefined || b1 === undefined || b2 === undefined || b3 === undefined) return 0;
-  return (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)) >>> 0;
-}
-
-function isUrgentMuxFrame(bytes: Uint8Array): boolean {
-  if (bytes.byteLength < 5) return true;
-  const streamId = readU32LE(bytes, 0);
-  const op = bytes[4] ?? 0;
-  if (streamId === CTL_STREAM_ID) return true;
-  return op === FrameOp.WINDOW || op === FrameOp.RST || op === FrameOp.END;
-}
 
 function defaultSetTimeout(fn: () => void, ms: number): ReturnType<typeof setTimeout> {
   const handle = setTimeout(fn, ms);
@@ -243,8 +228,9 @@ export class DataChannelLink implements ByteTransport {
     const frameId = this.allocFrameId();
     const parts = fragmentFrame(frameId, copyBytes(bytes), this.sizing.preferred, this.sizing.max);
     const urgent = isUrgentMuxFrame(bytes);
+    const fastCopy = !isCtlStreamFrame(bytes);
     return new Promise((resolve, reject) => {
-      const item: QueueItem = { parts, index: 0, resolve, reject };
+      const item: QueueItem = { parts, index: 0, fastCopy, resolve, reject };
       (urgent ? this.controlQueue : this.dataQueue).push(item);
       this.flush();
     });
@@ -307,13 +293,13 @@ export class DataChannelLink implements ByteTransport {
   }
 
   private flushOnce(): void {
-    if (this.pendingPong && this.trySendRaw(encodeLivenessChunk('pong'), true)) {
+    if (this.pendingPong && this.trySendRaw(encodeLivenessChunk('pong'), true, false)) {
       this.pendingPong = false;
     } else if (this.pendingPong) {
       this.armFlushRetry();
       return;
     }
-    if (this.pendingPing && this.trySendRaw(encodeLivenessChunk('ping'), true)) {
+    if (this.pendingPing && this.trySendRaw(encodeLivenessChunk('ping'), true, false)) {
       this.pendingPing = false;
     } else if (this.pendingPing) {
       this.armFlushRetry();
@@ -334,7 +320,7 @@ export class DataChannelLink implements ByteTransport {
         }
         const part = item.parts[item.index];
         if (!part) break;
-        if (!this.trySendRaw(part, urgent)) {
+        if (!this.trySendRaw(part, urgent, item.fastCopy)) {
           this.armFlushRetry();
           return false;
         }
@@ -350,7 +336,7 @@ export class DataChannelLink implements ByteTransport {
    * libdatachannel 的 send() 返回 false 只表示「已入队、未立即发出」，消息不会丢；通道已关时抛异常。
    * 所以没抛异常就算已接受。背压只靠发送前的高水位检查 + onBufferedAmountLow / 定时重试。
    */
-  private trySendRaw(bytes: Uint8Array, bypassHighWater: boolean): boolean {
+  private trySendRaw(bytes: Uint8Array, bypassHighWater: boolean, fastCopy: boolean): boolean {
     if (this.closed || !this.opened || !this.channel.isOpen()) return false;
     if (this.callbackDepth > 0) return false;
     if (!bypassHighWater && this.channel.bufferedAmount() > DC_HIGH_WATER_BYTES) {
@@ -363,7 +349,7 @@ export class DataChannelLink implements ByteTransport {
       this.finishClose(open ? 'send-error' : 'channel-closed', open ? 'local' : 'remote');
       return false;
     }
-    this.fast?.noteReliableSent(bytes);
+    this.fast?.noteReliableSent(bytes, fastCopy);
     return true;
   }
 
