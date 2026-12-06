@@ -88,7 +88,8 @@ export class DataChannelLink implements ByteTransport {
   private flushActive = false;
   private flushAgain = false;
   private flushRetryHandle: unknown = null;
-  private callbackDepth = 0;
+  private callbackGuarded = false;
+  private guardHandle: unknown = null;
   private readonly fast: DcFastPath | null;
 
   constructor(channel: DataChannelLike, opts?: DataChannelLinkOptions) {
@@ -127,12 +128,11 @@ export class DataChannelLink implements ByteTransport {
     this.opened = channel.isOpen();
     channel.setBufferedAmountLowThreshold(DC_LOW_WATER_BYTES);
     channel.onBufferedAmountLow(() => {
-      exitRtcLogContext(() => this.deferFlush());
+      this.runChannelCallback(() => {});
     });
     channel.onOpen(() => {
-      exitRtcLogContext(() => {
+      this.runChannelCallback(() => {
         this.opened = true;
-        this.flush();
       });
     });
     channel.onMessage((msg) => {
@@ -259,28 +259,30 @@ export class DataChannelLink implements ByteTransport {
     }
   }
 
+  /** 原生回调栈内不能 send：回调返回 DC_CALLBACK_GUARD_MS 后才放行并 flush，期间入队的数据不丢。 */
   private runChannelCallback(fn: () => void): void {
     if (this.closed) return;
-    this.callbackDepth += 1;
+    this.callbackGuarded = true;
     try {
       exitRtcLogContext(fn);
     } finally {
-      this.deferFlush(true);
+      this.armGuardRelease();
     }
   }
 
-  /** 原生回调栈内不能 send：回调返回 DC_CALLBACK_GUARD_MS 后才放行并 flush，不再等 8 ms 重试。 */
-  private deferFlush(releaseCallback = false): void {
-    this.setTimeoutFn(() => {
-      if (releaseCallback) this.callbackDepth = Math.max(0, this.callbackDepth - 1);
-      if (this.closed) return;
+  private armGuardRelease(): void {
+    if (this.closed) return;
+    if (this.guardHandle != null) this.clearTimeoutFn(this.guardHandle);
+    this.guardHandle = this.setTimeoutFn(() => {
+      this.guardHandle = null;
+      this.callbackGuarded = false;
       this.flush();
     }, DC_CALLBACK_GUARD_MS);
   }
 
   private flush(): void {
     if (!this.opened || this.closed) return;
-    if (this.callbackDepth > 0) return;
+    if (this.callbackGuarded) return;
     if (this.flushActive) {
       this.flushAgain = true;
       return;
@@ -342,7 +344,7 @@ export class DataChannelLink implements ByteTransport {
    */
   private trySendRaw(bytes: Uint8Array, bypassHighWater: boolean, fastCopy: boolean): boolean {
     if (this.closed || !this.opened || !this.channel.isOpen()) return false;
-    if (this.callbackDepth > 0) return false;
+    if (this.callbackGuarded) return false;
     if (!bypassHighWater && this.channel.bufferedAmount() > DC_HIGH_WATER_BYTES) {
       return false;
     }
@@ -367,6 +369,12 @@ export class DataChannelLink implements ByteTransport {
       this.flushRetryHandle = null;
       this.flush();
     }, delayMs);
+  }
+
+  private clearGuard(): void {
+    if (this.guardHandle == null) return;
+    this.clearTimeoutFn(this.guardHandle);
+    this.guardHandle = null;
   }
 
   private clearFlushRetry(): void {
@@ -412,7 +420,8 @@ export class DataChannelLink implements ByteTransport {
     this.closeReason = reason;
     this.pendingPing = false;
     this.pendingPong = false;
-    this.callbackDepth = 0;
+    this.callbackGuarded = false;
+    this.clearGuard();
     this.clearFlushRetry();
     this.liveness?.stop();
     this.liveness = null;

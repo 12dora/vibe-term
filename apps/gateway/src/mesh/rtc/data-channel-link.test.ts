@@ -254,6 +254,7 @@ describe('DataChannelLink', () => {
     const left = new DataChannelLink(a, livenessOpts(clock, 'left'));
     const right = new DataChannelLink(b, livenessOpts(clock, 'right'));
     expect(left.proven).toBe(false);
+    clock.advance(DC_CALLBACK_GUARD_MS);
     expect(a.sent.some((chunk) => parseLivenessChunk(chunk) === 'ping')).toBe(true);
     clock.advance(DC_FLUSH_RETRY_MS * 2);
     expect(left.proven).toBe(true);
@@ -452,6 +453,7 @@ describe('DataChannelLink', () => {
     const [a, b] = pairDataChannels('peer');
     const left = new DataChannelLink(a, livenessOpts(clock, 'right'));
     const right = new DataChannelLink(b, livenessOpts(clock, 'left'));
+    clock.advance(DC_CALLBACK_GUARD_MS);
     a.buffered = DC_HIGH_WATER_BYTES + 1;
 
     let dataResolved = false;
@@ -484,8 +486,14 @@ describe('DataChannelLink', () => {
   });
 
   test('a WINDOW frame overtakes the remaining fragments of a DATA frame held at high water', async () => {
+    const clock = new FakeClock();
     const [a] = pairDataChannels('peer');
-    const left = new DataChannelLink(a, { liveness: false });
+    const left = new DataChannelLink(a, {
+      liveness: false,
+      setTimeoutFn: clock.setTimeout,
+      clearTimeoutFn: clock.clearTimeout,
+    });
+    clock.advance(DC_CALLBACK_GUARD_MS);
     a.acceptButReturnFalse = true;
     a.buffered = DC_HIGH_WATER_BYTES - 100;
     let dataResolved = false;
@@ -508,9 +516,78 @@ describe('DataChannelLink', () => {
 
     a.buffered = 0;
     a.emitLow();
+    clock.advance(DC_CALLBACK_GUARD_MS);
     await dataSent;
     expect(a.sent).toHaveLength(3);
     left.close();
+  });
+
+  test('sends inside the onBufferedAmountLow guard window wait for the guard and are not dropped', async () => {
+    const clock = new FakeClock();
+    const [a, b] = pairDataChannels('peer');
+    const opts = {
+      liveness: false,
+      setTimeoutFn: clock.setTimeout,
+      clearTimeoutFn: clock.clearTimeout,
+    };
+    const left = new DataChannelLink(a, opts);
+    const right = new DataChannelLink(b, opts);
+    clock.advance(DC_CALLBACK_GUARD_MS);
+    const got: Uint8Array[] = [];
+    right.onData((frame) => got.push(frame));
+    a.buffered = DC_HIGH_WATER_BYTES + 1;
+    const payload = (fill: number) => new Uint8Array(64).fill(fill);
+    const first = left.send(payload(1));
+    expect(a.sent).toHaveLength(0);
+    a.buffered = 0;
+    a.emitLow();
+    const second = left.send(payload(2));
+    expect(a.sent).toHaveLength(0);
+    clock.advance(DC_CALLBACK_GUARD_MS);
+    await Promise.all([first, second]);
+    expect(got).toEqual([payload(1), payload(2)]);
+    left.close();
+    right.close();
+  });
+
+  test('sends right after the onOpen callback wait for the guard window', async () => {
+    const clock = new FakeClock();
+    const [a] = pairDataChannels('peer');
+    const left = new DataChannelLink(a, {
+      liveness: false,
+      setTimeoutFn: clock.setTimeout,
+      clearTimeoutFn: clock.clearTimeout,
+    });
+    const sent = left.send(new Uint8Array([7]));
+    expect(a.sent).toHaveLength(0);
+    clock.advance(DC_CALLBACK_GUARD_MS);
+    await sent;
+    expect(a.sent).toHaveLength(1);
+    left.close();
+  });
+
+  test('close cancels the pending guard timer', () => {
+    const live = new Set<unknown>();
+    const clock = new FakeClock();
+    const [a] = pairDataChannels('peer');
+    const left = new DataChannelLink(a, {
+      liveness: false,
+      setTimeoutFn: (fn, ms) => {
+        const handle = clock.setTimeout(() => {
+          live.delete(handle);
+          fn();
+        }, ms);
+        live.add(handle);
+        return handle;
+      },
+      clearTimeoutFn: (handle) => {
+        live.delete(handle);
+        clock.clearTimeout(handle);
+      },
+    });
+    expect(live.size).toBe(1);
+    left.close();
+    expect(live.size).toBe(0);
   });
 
   test('native send returning false under backlog counts once: no duplicate, fast indices aligned', async () => {
