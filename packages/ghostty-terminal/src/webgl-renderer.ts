@@ -14,6 +14,33 @@ const ATLAS_MAX_PAGES = 4;
 const ATLAS_RESET_WINDOW_MS = 2000;
 const ATLAS_RESET_LIMIT = 3;
 
+function normalizeFamily(family: string): string {
+  return family
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .toLowerCase();
+}
+
+/**
+ * loadingdone 是页面级事件：只有本终端字体栈里的字体到达才会改变已光栅化的字形。
+ * 事件不带 fontfaces（旧实现）时按相关处理。
+ */
+export function fontsAffectFamily(
+  fontFamily: string,
+  faces: Iterable<{ family: string }> | undefined
+): boolean {
+  if (!faces) {
+    return true;
+  }
+  const families = new Set(fontFamily.split(',').map(normalizeFamily));
+  for (const face of faces) {
+    if (families.has(normalizeFamily(face.family))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function createRasterSurface(doc: Document): RasterSurface | null {
   const canvas = doc.createElement('canvas');
   const context = canvas.getContext('2d', { willReadFrequently: true });
@@ -51,8 +78,9 @@ class WebGlMainLayer implements AcceleratedMainLayer {
   private metricsVersion = 0;
   private resets: number[] = [];
   private lost = false;
+  private readonly raster: RasterSurface;
   private readonly onContextLost: () => void;
-  private readonly onFontsLoaded: () => void;
+  private readonly onFontsLoaded: (event: Event) => void;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -62,9 +90,14 @@ class WebGlMainLayer implements AcceleratedMainLayer {
   ) {
     this.canvas = canvas;
     this.gl = gl;
+    this.raster = raster;
+    // 上下文创建瞬间即丢失时 getParameter 返回 null：页尺寸会变成 0，整个图集不可用。
+    const maxTexture = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE));
+    const maxLayers = Number(gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS));
+    if (!(maxTexture > 0 && maxLayers > 0)) {
+      throw new Error('webgl limits unavailable');
+    }
     this.programs = createPrograms(gl);
-    const maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
-    const maxLayers = gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) as number;
     this.atlas = new GlyphAtlas({
       pageSize: Math.min(2048, maxTexture),
       maxPages: Math.max(1, Math.min(ATLAS_MAX_PAGES, maxLayers)),
@@ -84,8 +117,13 @@ class WebGlMainLayer implements AcceleratedMainLayer {
       this.lost = true;
       this.options.onLost();
     };
-    // 字形按当时可用的字体光栅化；字体（含 Nerd 图标二段）到达后已缓存的字形全部过期。
-    this.onFontsLoaded = () => {
+    // 字形按当时可用的字体光栅化；本终端字体栈里的字体（含 Nerd 图标二段）到达后已缓存的字形全部过期。
+    // 屏上旧字形仍可读，重画交给协调器在下一帧（同步输出期间则在 ESU 之后）完成。
+    this.onFontsLoaded = (event) => {
+      const faces = (event as Event & { fontfaces?: Iterable<{ family: string }> }).fontfaces;
+      if (!fontsAffectFamily(this.options.fontFamily, faces)) {
+        return;
+      }
       this.atlas.reset();
       this.options.requestRepaint();
     };
@@ -107,9 +145,15 @@ class WebGlMainLayer implements AcceleratedMainLayer {
     });
   }
 
+  get contextLost(): boolean {
+    return this.lost;
+  }
+
   paint(rows: readonly GhosttyRenderRow[], colors: SnapshotColors): boolean {
     const metrics = this.metrics;
+    // webglcontextlost 事件是异步派发的，rAF 可能先一步撞上已丢失的上下文。
     if (this.lost || this.gl.isContextLost()) {
+      this.lost = true;
       return false;
     }
     if (!metrics) {
@@ -142,6 +186,8 @@ class WebGlMainLayer implements AcceleratedMainLayer {
       this.gl.getExtension('WEBGL_lose_context')?.loseContext();
     }
     this.rowCache = new WeakMap();
+    this.atlas.reset();
+    this.raster.resize(0, 0);
     this.canvas.remove();
   }
 
@@ -199,7 +245,7 @@ class WebGlMainLayer implements AcceleratedMainLayer {
   }
 }
 
-const SOFTWARE_RENDERER = /swiftshader|llvmpipe|softpipe|software|basic render/i;
+const SOFTWARE_RENDERER = /swiftshader|llvmpipe|softpipe|lavapipe|swrast|software|basic render/i;
 
 // Chromium 下 failIfMajorPerformanceCaveat 不拦 ANGLE + SwiftShader，按驱动名再判一次。
 export function isSoftwareRenderer(gl: WebGL2RenderingContext): boolean {
@@ -236,6 +282,7 @@ export function createWebGlMainLayer(
   }
   const raster = createRasterSurface(doc);
   if (!raster) {
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
     return null;
   }
   canvas.dataset.layer = 'main-gl';
@@ -247,6 +294,7 @@ export function createWebGlMainLayer(
   try {
     layer = new WebGlMainLayer(canvas, gl, raster, options);
   } catch {
+    raster.resize(0, 0);
     gl.getExtension('WEBGL_lose_context')?.loseContext();
     return null;
   }

@@ -190,6 +190,10 @@ export class GlyphAtlas {
   }
 
   private allocate(width: number, height: number): { layer: number; x: number; y: number } | null {
+    // 放不进整页的墨迹任何页都放不下：不要为它白开一页。
+    if (width > this.pageSize || height > this.pageSize) {
+      return null;
+    }
     for (let layer = 0; layer < this.pages.length; layer += 1) {
       const position = this.pages[layer].packer.place(width, height);
       if (position) {

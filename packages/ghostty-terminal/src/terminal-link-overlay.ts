@@ -22,15 +22,20 @@ export type LinkOverlayHost = {
   target(): LinkUnderlineTarget | null;
   view(): LinkViewState;
   lastOutputAt(): number;
+  /** 排一帧渲染：内核与最近一帧不同步时，OSC 8 URI 只能在下一帧取完行后预热。 */
+  requestRender(): void;
 };
 
-// 链接的两类工作都避开输出流：OSC 8 预热只在指针悬停期间随帧做，正则检测 + 下划线只在输出静默后做。
+// 链接的两类工作都避开输出流：OSC 8 每帧预热只在指针悬停期间做，正则检测 + 下划线只在输出静默后做。
+// 下划线重算时若还有未读到 URI 的 OSC 8 行而内核又不同步，就借下一帧渲染预热并当帧补画。
 export class TerminalLinkOverlay {
   readonly task = new ThrottledTask(LINK_OVERLAY_THROTTLE_MS, () => {
     this.run();
   });
-  private deferredSince = 0;
-  private hoverUntil = 0;
+  private deferredSince: number | null = null;
+  private hoverUntil = Number.NEGATIVE_INFINITY;
+  private warmRequested = false;
+  private redrawAfterRender = false;
   private drawnOffset = -1;
   private readonly drawnRows = new Set<number>();
 
@@ -45,8 +50,13 @@ export class TerminalLinkOverlay {
 
   // renderNow 取完行之后、任何外部回调之前调用（此刻内核与 renderedRows 一致）。
   afterRows(view: LinkViewState, now = performance.now()): void {
-    if (now < this.hoverUntil) {
+    const requested = this.warmRequested && view.synced;
+    if (requested || now < this.hoverUntil) {
       this.links.warm(view);
+    }
+    if (requested) {
+      this.warmRequested = false;
+      this.redrawAfterRender = true;
     }
   }
 
@@ -59,6 +69,11 @@ export class TerminalLinkOverlay {
         this.clear(target);
       }
     }
+    if (this.redrawAfterRender) {
+      this.redrawAfterRender = false;
+      this.update(offset);
+      return;
+    }
     this.task.schedule();
   }
 
@@ -68,7 +83,9 @@ export class TerminalLinkOverlay {
 
   cancel(): void {
     this.task.cancel();
-    this.deferredSince = 0;
+    this.deferredSince = null;
+    this.warmRequested = false;
+    this.redrawAfterRender = false;
   }
 
   update(offset: number): void {
@@ -78,6 +95,10 @@ export class TerminalLinkOverlay {
     }
     const view = this.host.view();
     this.links.warm(view);
+    if (!view.synced && this.links.hasUnresolved(view)) {
+      this.warmRequested = true;
+      this.host.requestRender();
+    }
     const segments = this.links.segments(view);
     this.drawnOffset = offset;
     this.drawnRows.clear();
@@ -95,15 +116,13 @@ export class TerminalLinkOverlay {
 
   private run(): void {
     const now = performance.now();
-    if (this.deferredSince === 0) {
-      this.deferredSince = now;
-    }
+    this.deferredSince ??= now;
     const streaming = now - this.host.lastOutputAt() < LINK_QUIET_MS;
     if (streaming && now - this.deferredSince < LINK_OVERLAY_MAX_DEFER_MS) {
       this.task.schedule();
       return;
     }
-    this.deferredSince = 0;
+    this.deferredSince = null;
     this.update(this.host.view().offset);
   }
 }

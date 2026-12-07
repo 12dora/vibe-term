@@ -217,9 +217,13 @@ export class AtlasTexture {
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       this.layers = pages;
       this.generation = atlas.generation;
+      // texImage3D 不能扩层，只能整体重建：每页只传已用到的行带，空白部分本就是零。
       for (let layer = 0; layer < pages; layer += 1) {
         atlas.takeDirty(layer);
-        this.uploadRows(layer, 0, size);
+        const used = atlas.pages[layer].packer.usedHeight;
+        if (used > 0) {
+          this.uploadRows(layer, 0, used);
+        }
       }
       return;
     }

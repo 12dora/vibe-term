@@ -30,9 +30,14 @@ export class TerminalRenderLoop {
     return true;
   }
 
+  // 只标记下一次渲染全画，由之后的任一帧（排队中的或后来排的）消费。
+  markFullRepaint(): void {
+    this.forceFullNext = true;
+  }
+
   // 标记下一次渲染全画，并取消排队中的帧交由调用方同步渲染。
   requestFullRepaint(): void {
-    this.forceFullNext = true;
+    this.markFullRepaint();
     this.cancelPending();
   }
 
@@ -58,7 +63,7 @@ export class TerminalRenderLoop {
 // 终态仍会执行一次。
 export class ThrottledTask {
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private lastRunAt = 0;
+  private lastRunAt = Number.NEGATIVE_INFINITY;
 
   constructor(
     private readonly intervalMs: number,
@@ -70,10 +75,10 @@ export class ThrottledTask {
       return;
     }
 
-    const delay = Math.max(0, this.intervalMs - (Date.now() - this.lastRunAt));
+    const delay = Math.max(0, this.intervalMs - (performance.now() - this.lastRunAt));
     this.timer = setTimeout(() => {
       this.timer = null;
-      this.lastRunAt = Date.now();
+      this.lastRunAt = performance.now();
       this.run();
     }, delay);
   }

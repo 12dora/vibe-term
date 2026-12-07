@@ -16,6 +16,7 @@ const COLS = 80;
 const ROWS = 24;
 const APP_FRAMES = 40; // 20Hz × 2s
 const RAF_PER_APP_FRAME = 3; // 每个应用帧内过 3 次 rAF（60Hz 对 20Hz）
+const RAF_MS = 16;
 
 class FakeCtx {
   fillStyle = '';
@@ -87,10 +88,11 @@ let previousRaf: unknown;
 let previousCancelRaf: unknown;
 let rafQueue: Array<() => void> = [];
 let previousNow: () => number;
-// 冻结的单调时钟：同一应用帧内的写入与 rAF 之间不流逝时间，静默由测试显式推进。
+// 测试控制的单调时钟：写入与 rAF 之间流逝的时间由各用例按真实浏览器节律显式推进。
 let clock = 1000;
 
-function runFrame(): void {
+function runFrame(advanceMs: number): void {
+  clock += advanceMs;
   const queue = rafQueue;
   rafQueue = [];
   for (const callback of queue) {
@@ -101,10 +103,14 @@ function runFrame(): void {
 interface Harness {
   write(data: string): void;
   writeFrame(data: string): void;
-  frame(): void;
+  /** 推进 advanceMs（缺省一个 60Hz rAF 周期）后跑一轮 rAF。 */
+  frame(advanceMs?: number): void;
   cursorPaints(): number;
   cursorCells(): string[];
   forceFullRepaint(): void;
+  requestFullRepaint(): void;
+  writeRaw(data: string): void;
+  pendingFrames(): number;
   dispose(): void;
 }
 
@@ -152,8 +158,8 @@ function createHarness(): Harness {
       coordinator.noteOutput(true);
       coordinator.schedule();
     },
-    frame(): void {
-      runFrame();
+    frame(advanceMs = RAF_MS): void {
+      runFrame(advanceMs);
     },
     cursorPaints(): number {
       return cursorCanvas.ctx.ops.filter((op) => op.type !== 'clearRect').length;
@@ -166,6 +172,15 @@ function createHarness(): Harness {
     forceFullRepaint(): void {
       coordinator.forceFullRepaint();
     },
+    requestFullRepaint(): void {
+      coordinator.requestFullRepaint();
+    },
+    writeRaw(data: string): void {
+      bindings.writeVt(terminal, data);
+    },
+    pendingFrames(): number {
+      return rafQueue.length;
+    },
     dispose(): void {
       coordinator.dispose();
       disposeRenderStateResources(renderState);
@@ -175,10 +190,12 @@ function createHarness(): Harness {
 }
 
 // 一个应用帧分两块字节到达，中间被一次 rAF 打断：第一块写完时笔尖停在
-// 「12 s」的 s 后面那一格，第二块才把光标带到应用真正的落点（输入行）。
+// 「12 s」的 s 后面那一格，第二块才把光标带到应用真正的落点（输入行）。真实浏览器里
+// rAF 落在两片之间时距第一片已过去几毫秒（分片间隔通常只有几毫秒）。
 function writeAppFrame(harness: Harness, seconds: number): void {
   harness.write(`\x1b[H\x1b[J✻ Thinking… (${seconds} s`);
-  harness.frame();
+  harness.frame(3);
+  clock += 2;
   harness.write(')\r\n> ');
   for (let i = 1; i < RAF_PER_APP_FRAME; i += 1) {
     harness.frame();
@@ -242,7 +259,8 @@ describe('光标层只在输出静默后落笔', () => {
 
       for (let i = 0; i < APP_FRAMES; i += 1) {
         harness.write(`\x1b[?25l\x1b[H\x1b[J✻ Thinking… (${10 + i} s`);
-        harness.frame();
+        harness.frame(3);
+        clock += 2;
         harness.write(')\r\n> \x1b[?25h');
         for (let j = 1; j < RAF_PER_APP_FRAME; j += 1) {
           harness.frame();
@@ -302,22 +320,61 @@ describe('光标层只在输出静默后落笔', () => {
     }
   });
 
-  test('距上次写入已静默 1 ms 的输出当帧落笔；刚写入的仍挂到下一帧', () => {
+  test('rAF 落在分片之间（距上一片几毫秒）不落笔；静默够一个阈值才当帧落笔', () => {
     const harness = createHarness();
     try {
       writeAppFrame(harness, 12);
       harness.frame();
       const before = harness.cursorPaints();
 
+      // 修复前阈值 1 ms：真实 rAF 距上次输出几乎总超过 1 ms，笔尖位置被当帧画出。
       harness.write('\x1b[5;7H');
-      harness.frame();
+      harness.frame(4);
       expect(harness.cursorPaints()).toBe(before);
 
       harness.write('\x1b[6;8H');
-      clock += 1;
-      harness.frame();
+      harness.frame(8);
       expect(harness.cursorPaints()).toBe(before + 1);
       expect(harness.cursorCells().at(-1)).toBe('7,5');
+    } finally {
+      harness.dispose();
+    }
+  });
+
+  test('交互回显：rAF 来得早时挂起，下一帧无新输出即落笔', () => {
+    const harness = createHarness();
+    try {
+      writeAppFrame(harness, 12);
+      harness.frame();
+      const before = harness.cursorPaints();
+
+      harness.write('\x1b[3;4H');
+      harness.frame(2);
+      expect(harness.cursorPaints()).toBe(before);
+      harness.frame();
+      expect(harness.cursorPaints()).toBe(before + 1);
+      expect(harness.cursorCells().at(-1)).toBe('3,2');
+    } finally {
+      harness.dispose();
+    }
+  });
+});
+
+describe('渲染器请求的延后重画（字体到达）', () => {
+  test('平时排到下一帧；同步输出（BSU）期间只留全画标记，不提前出帧', () => {
+    const harness = createHarness();
+    try {
+      writeAppFrame(harness, 12);
+      harness.frame();
+      expect(harness.pendingFrames()).toBe(0);
+
+      harness.requestFullRepaint();
+      expect(harness.pendingFrames()).toBe(1);
+      harness.frame();
+
+      harness.writeRaw('\x1b[?2026h\x1b[H\x1b[J半帧');
+      harness.requestFullRepaint();
+      expect(harness.pendingFrames()).toBe(0);
     } finally {
       harness.dispose();
     }

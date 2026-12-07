@@ -77,19 +77,22 @@ class SolidCollector {
   }
 }
 
-// 连写字体（Fira Code、JetBrains Mono 等）的连字几乎都由 ASCII 标点组成（-> != === <= ::）。
-// 2D 路径按样式 run 整段 fillText 时它们会成连字；GPU 路径逐格取图集，把同样式的连续标点
-// 作为一个多格条目光栅化，保留连字效果。
+// 连写字体（Fira Code、JetBrains Mono 等）的连字几乎都由 ASCII 运算符组成（-> != === <= ::）。
+// 2D 路径按样式 run 整段 fillText 时它们会成连字；GPU 路径逐格取图集，把同样式的连续运算符
+// 作为一个多格条目光栅化，保留连字效果。括号、引号、逗号、分号不参与连字，逐格取用。
+const NON_LIGATURE_PUNCTUATION = new Set([...',;()[]{}"\'`'].map((char) => char.charCodeAt(0)));
+
 function isLigatureCandidate(cell: GhosttyRenderCell): boolean {
   if (cell.codepoints.length !== 1 || !canBatchGlyph(cell)) {
     return false;
   }
   const codepoint = cell.codepoints[0];
   return (
-    (codepoint >= 0x21 && codepoint <= 0x2f) ||
-    (codepoint >= 0x3a && codepoint <= 0x40) ||
-    (codepoint >= 0x5b && codepoint <= 0x60) ||
-    (codepoint >= 0x7b && codepoint <= 0x7e)
+    ((codepoint >= 0x21 && codepoint <= 0x2f) ||
+      (codepoint >= 0x3a && codepoint <= 0x40) ||
+      (codepoint >= 0x5b && codepoint <= 0x60) ||
+      (codepoint >= 0x7b && codepoint <= 0x7e)) &&
+    !NON_LIGATURE_PUNCTUATION.has(codepoint)
   );
 }
 
@@ -193,7 +196,7 @@ export class RowInstanceBuilder {
         drawBlockElement(this.foregroundSolids, blockCodepoint, x, 0, width, deviceCellHeight);
       } else {
         const baseSpan = cell.widthKind === 'wide' ? 2 : 1;
-        const end = this.ligatureRunEnd(cells, index, colors, color, baseSpan);
+        const end = this.ligatureRunEnd(cells, index, colors, color, baseSpan, metrics.maxTextRun);
         let text = cell.text;
         for (let at = index + 1; at <= end; at += 1) {
           text += cells[at].text;
@@ -218,16 +221,20 @@ export class RowInstanceBuilder {
     index: number,
     colors: SnapshotColors,
     color: number,
-    baseSpan: number
+    baseSpan: number,
+    maxTextRun: number
   ): number {
     const cell = cells[index];
     if (!isLigatureCandidate(cell)) {
       return index;
     }
     const variant = fontVariantIndex(cell.style);
+    // 与 2D 批绘同一上限：实测字宽与 cell 宽有残差时整段 fillText 会累积漂移，maxTextRun
+    // 已把累积误差限在 0.4px 内。
+    const maxSpan = Math.min(MAX_GLYPH_SPAN, maxTextRun);
     let span = baseSpan;
     let end = index;
-    while (span < MAX_GLYPH_SPAN && end + 1 < cells.length) {
+    while (span < maxSpan && end + 1 < cells.length) {
       const next = cells[end + 1];
       if (
         next.x !== cell.x + span ||

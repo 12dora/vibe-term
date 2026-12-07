@@ -48,12 +48,13 @@ function row(y: number, dirty = false): GhosttyRenderRow {
 }
 
 function createHarness() {
-  const calls = { warm: 0, segments: 0 };
+  const calls = { warm: 0, segments: 0, renders: 0 };
+  let unresolved = false;
   const drawn: LinkUnderlineSegment[][] = [];
   let cleared = 0;
   let lastOutputAt = 0;
   let segments: LinkUnderlineSegment[] = [{ row: 2, startCol: 0, endCol: 3 }];
-  const view = { offset: 0 } as LinkViewState;
+  const view = { offset: 0, synced: true } as LinkViewState;
   const links = {
     warm: () => {
       calls.warm += 1;
@@ -62,6 +63,7 @@ function createHarness() {
       calls.segments += 1;
       return segments;
     },
+    hasUnresolved: () => unresolved,
   } as unknown as TerminalLinkResolver;
   const overlay = new TerminalLinkOverlay(links, {
     target: () => ({
@@ -72,6 +74,9 @@ function createHarness() {
     }),
     view: () => view,
     lastOutputAt: () => lastOutputAt,
+    requestRender: () => {
+      calls.renders += 1;
+    },
   });
   return {
     overlay,
@@ -84,6 +89,9 @@ function createHarness() {
     },
     setSegments: (next: LinkUnderlineSegment[]) => {
       segments = next;
+    },
+    setUnresolved: (next: boolean) => {
+      unresolved = next;
     },
   };
 }
@@ -159,5 +167,37 @@ describe('TerminalLinkOverlay 避开输出流', () => {
     harness.overlay.schedule();
     runTimers();
     expect(harness.calls.segments).toBe(0);
+  });
+
+  test('重算时内核不同步且有未读到 URI 的 OSC 8 行：借下一帧预热并当帧补画（无需悬停）', () => {
+    const harness = createHarness();
+    harness.view.synced = false;
+    harness.setUnresolved(true);
+    harness.overlay.update(0);
+    expect(harness.calls.renders).toBe(1);
+    const drawnBefore = harness.drawn.length;
+
+    harness.view.synced = true;
+    harness.overlay.afterRows(harness.view);
+    expect(harness.calls.warm).toBe(2);
+    harness.setUnresolved(false);
+    harness.overlay.afterRender(0, [row(0)]);
+    expect(harness.drawn).toHaveLength(drawnBefore + 1);
+    expect(timers).toHaveLength(0);
+
+    const warmed = harness.calls.warm;
+    harness.overlay.afterRows(harness.view);
+    expect(harness.calls.warm).toBe(warmed);
+  });
+
+  test('cancel 丢弃挂起的预热请求', () => {
+    const harness = createHarness();
+    harness.view.synced = false;
+    harness.setUnresolved(true);
+    harness.overlay.update(0);
+    harness.overlay.cancel();
+    harness.view.synced = true;
+    harness.overlay.afterRows(harness.view);
+    expect(harness.calls.warm).toBe(1);
   });
 });

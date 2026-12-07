@@ -173,12 +173,23 @@ export function ensureRenderStateScratch(
   const styleSize = bindings.typeSize('GhosttyStyle');
   const colorsSize = bindings.typeSize('GhosttyRenderStateColors');
   const layout = computeScratchLayout(styleSize, bindings.typeSize('GhosttyColorRgb'), colorsSize);
-  const base = bindings.allocBytes(layout.allocationSize);
-  const aligned = alignUp(base, 8);
-
+  // 字段查询可能抛错（ABI 不匹配）：全部查完再分配 WASM 内存，避免抛错时泄漏这块 scratch。
   const styleFlagOffsets = STYLE_FLAG_FIELDS.map(
     (name) => bindings.field('GhosttyStyle', name).offset
   );
+  const fieldOffsets = {
+    styleSizeOffset: bindings.field('GhosttyStyle', 'size').offset,
+    styleUnderlineOffset: bindings.field('GhosttyStyle', 'underline').offset,
+    colorsPaletteOffset: bindings.field('GhosttyRenderStateColors', 'palette').offset,
+    colorsBackgroundOffset: bindings.field('GhosttyRenderStateColors', 'background').offset,
+    colorsForegroundOffset: bindings.field('GhosttyRenderStateColors', 'foreground').offset,
+    colorsCursorOffset: bindings.field('GhosttyRenderStateColors', 'cursor').offset,
+    colorsCursorHasValueOffset: bindings.field('GhosttyRenderStateColors', 'cursor_has_value')
+      .offset,
+  };
+  const base = bindings.allocBytes(layout.allocationSize);
+  const aligned = alignUp(base, 8);
+
   const scratch: RenderStateScratch = {
     base,
     size: layout.allocationSize,
@@ -201,17 +212,10 @@ export function ensureRenderStateScratch(
     graphemes: aligned + layout.graphemesOffset,
     colorsSize,
     styleSize,
-    styleSizeOffset: bindings.field('GhosttyStyle', 'size').offset,
     styleFlagOffsets,
     styleFlagsPackedOffset: contiguousOffset(styleFlagOffsets),
     rawCellDecode: false,
-    styleUnderlineOffset: bindings.field('GhosttyStyle', 'underline').offset,
-    colorsPaletteOffset: bindings.field('GhosttyRenderStateColors', 'palette').offset,
-    colorsBackgroundOffset: bindings.field('GhosttyRenderStateColors', 'background').offset,
-    colorsForegroundOffset: bindings.field('GhosttyRenderStateColors', 'foreground').offset,
-    colorsCursorOffset: bindings.field('GhosttyRenderStateColors', 'cursor').offset,
-    colorsCursorHasValueOffset: bindings.field('GhosttyRenderStateColors', 'cursor_has_value')
-      .offset,
+    ...fieldOffsets,
   };
 
   writeScratchBatches(bindings.view(), scratch);

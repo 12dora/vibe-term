@@ -46,6 +46,16 @@ describe('ShelfPacker', () => {
     packer.place(10, 40);
     expect(packer.place(10, 4)).toEqual({ x: 0, y: 40 });
   });
+
+  test('页底放不下新货架时退回使用高货架的剩余宽度', () => {
+    const packer = new ShelfPacker(64, 64);
+    packer.place(10, 40);
+    packer.place(10, 4);
+    packer.place(64, 20);
+    expect(packer.usedHeight).toBe(64);
+    expect(packer.place(10, 10)).toEqual({ x: 10, y: 0 });
+    expect(packer.place(60, 10)).toBeNull();
+  });
 });
 
 describe('GlyphAtlas', () => {
@@ -136,6 +146,12 @@ describe('GlyphAtlas', () => {
     expect(atlas.entryCount).toBe(0);
     atlas.configure({ ...METRICS, deviceCellWidth: 20, deviceCellHeight: 40, fontKey: 'mono|26' });
     expect(atlas.generation).toBe(generation + 2);
+  });
+
+  test('墨迹大于整页时直接返回 null，不为它新开一页', () => {
+    const { atlas } = createAtlas(8, 2);
+    expect(atlas.glyph('A', FONT, 0, 0xffffff, 1)).toBeNull();
+    expect(atlas.pages).toHaveLength(0);
   });
 
   test('inkBounds 找不到墨迹返回 null', () => {

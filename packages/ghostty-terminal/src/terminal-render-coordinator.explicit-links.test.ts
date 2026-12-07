@@ -117,7 +117,7 @@ const EXPECTED_HIT = {
   url: 'https://example.com/a',
   explicit: true,
   tooltip: 'https://example.com/a',
-};
+} as const;
 
 describe('TerminalRenderCoordinator explicit 链接', () => {
   test('OSC 8 label 各格命中完整 URI，段外不命中，下划线覆盖 label', async () => {
@@ -213,7 +213,7 @@ describe('内核与渲染不同步时的 explicit 缓存', () => {
     }
   });
 
-  test('resize / reset 之后（invalidateLines）渲染前不读内核，并取消挂起的下划线重算', async () => {
+  test('resize / reset 之后（invalidateLines）下划线重算不读内核并取消挂起的重算；点击先出帧再命中', async () => {
     const harness = await createHarness(LINKED);
     try {
       harness.coordinator.renderNow();
@@ -228,30 +228,66 @@ describe('内核与渲染不同步时的 explicit 缓存', () => {
 
       harness.forgetRowCache(0);
       const readsBefore = harness.kernelReads.count;
-      expect(harness.linkAt(3, 0)).toBeNull();
       harness.updateOverlay();
       expect(harness.kernelReads.count).toBe(readsBefore);
 
-      harness.coordinator.renderNow();
       expect(harness.linkAt(3, 0)).toEqual(EXPECTED_HIT);
+      expect(harness.probe.linkView().synced).toBeTrue();
     } finally {
       harness.dispose();
     }
   });
 
-  test('有未渲染输出时，从未缓存的链接行不读内核；渲染后照常命中', async () => {
+  test('有未渲染输出时，下划线重算不为未缓存的链接行读内核，改为请求下一帧预热', async () => {
     const harness = await createHarness(LINKED);
     try {
       harness.coordinator.renderNow();
       harness.writeWithoutRender('\x1b[2;1Hspin');
       harness.forgetRowCache(0);
       const readsBefore = harness.kernelReads.count;
-      harness.linkAt(3, 0);
       harness.updateOverlay();
       expect(harness.kernelReads.count).toBe(readsBefore);
 
       harness.coordinator.renderNow();
+      expect(harness.underlines.at(-1)).toEqual([{ row: 0, startCol: 2, endCol: 6 }]);
       expect(harness.linkAt(3, 0)).toEqual(EXPECTED_HIT);
+    } finally {
+      harness.dispose();
+    }
+  });
+
+  test('触屏轻点（无前置悬停）且有未渲染输出：先出帧再按屏上内容命中', async () => {
+    const harness = await createHarness(`${LINKED}\r\nspin`);
+    try {
+      harness.coordinator.renderNow();
+      harness.writeWithoutRender('\x1b[2;1H\x1b[2Kspin |');
+      expect(harness.linkAt(3, 0)).toEqual(EXPECTED_HIT);
+    } finally {
+      harness.dispose();
+    }
+  });
+
+  test('持续输出、无悬停：1s 兜底重算落在不同步窗口时，下一帧仍画出 OSC 8 下划线', async () => {
+    const harness = await createHarness(`${LINKED}\r\nspin`);
+    try {
+      harness.coordinator.renderNow();
+      for (const frame of ['|', '/', '-']) {
+        harness.writeWithoutRender(`\x1b[2;1H\x1b[2Kspin ${frame}`);
+        harness.updateOverlay();
+        harness.coordinator.renderNow();
+        expect(harness.underlines.at(-1)).toEqual([{ row: 0, startCol: 2, endCol: 6 }]);
+      }
+    } finally {
+      harness.dispose();
+    }
+  });
+
+  test('onSnapshot 里挂起渲染：不再把下划线重算排起来', async () => {
+    const harness = await createHarness(LINKED);
+    try {
+      harness.setOnSnapshot(() => harness.coordinator.setRenderSuspended(true));
+      harness.coordinator.renderNow();
+      expect(harness.probe.linkOverlay.task.timer).toBeNull();
     } finally {
       harness.dispose();
     }

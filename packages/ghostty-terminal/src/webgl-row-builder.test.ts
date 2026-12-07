@@ -157,6 +157,21 @@ describe('RowInstanceBuilder', () => {
     expect(raster.draws.map((draw) => draw.text)).toEqual(['->', ' ', '=', '=', 'a']);
   });
 
+  test('连字跨度受 maxTextRun 限制（与 2D 批绘一致）；括号 / 引号 / 逗号逐格取用', () => {
+    const { builder, raster } = setup();
+    builder.build(
+      rowOf([...'------'].map((char, x) => cell(x, char))),
+      COLORS,
+      { ...METRICS, maxTextRun: 2 },
+      1
+    );
+    expect(raster.draws.map((draw) => draw.text)).toEqual(['--']);
+
+    raster.draws.length = 0;
+    builder.build(rowOf([...'(),;"=>'].map((char, x) => cell(x, char))), COLORS, METRICS, 1);
+    expect(raster.draws.map((draw) => draw.text)).toEqual(['(', ')', ',', ';', '"', '=>']);
+  });
+
   test('宽字符与组合记号整格取用', () => {
     const { builder, raster } = setup();
     const built = builder.build(

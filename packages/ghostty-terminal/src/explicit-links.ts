@@ -203,6 +203,11 @@ export class ExplicitLinkIndex {
     };
   }
 
+  /** 该行的 explicit 段是否已可用（无 OSC 8 标记，或 URI 已读到并缓存）。 */
+  resolved(cells: GhosttyRenderCell[]): boolean {
+    return this.byCells.has(cells) || !cells.some((cell) => cell.hasHyperlink);
+  }
+
   dispose(): void {
     this.grid.dispose();
   }

@@ -14,7 +14,7 @@ import {
   buildLineModel,
 } from './selection-model';
 import { normalizeVisibleLines } from './terminal-buffer';
-import { DEFAULT_ROWS } from './terminal-constants';
+import { DEFAULT_ROWS, GHOSTTY_MODE_SYNCHRONIZED_OUTPUT } from './terminal-constants';
 import type { TerminalScrollbarState } from './terminal-dom';
 import { TerminalLinkOverlay } from './terminal-link-overlay';
 import { type LinkViewState, TerminalLinkResolver } from './terminal-link-resolver';
@@ -29,8 +29,11 @@ import type {
   GhosttyTheme,
 } from './types';
 
-// 输出静默达到此值即认为应用这一帧已写完，光标当帧落笔。
-const CURSOR_QUIET_MS = 1;
+// 输出静默达到此值即认为应用这一帧已写完，光标当帧落笔。一次重绘拆成的多个分片（websocket /
+// tmux %output）通常在几毫秒内相继到达，而 rAF 相对到达时刻的相位是随机的：阈值必须盖住分片
+// 间隔，否则落在两片之间的那次 rAF 会把笔尖当落点。未达阈值的帧由下一帧（无新输出时）补落笔，
+// 交互回显最多晚一帧。
+const CURSOR_QUIET_MS = 8;
 const LINE_CACHE_MIN_LIMIT = 2000;
 const LINE_CACHE_VIEWPORT_MULTIPLIER = 20;
 // 光标落定的兜底上限：应用持续不停地写（流永不静默）时，最多把光标压这么久就按当刻状态落笔。
@@ -80,9 +83,11 @@ export class TerminalRenderCoordinator {
   private cursorPendingOutput = false;
   private rowsPendingOutput = false;
   private outputFrameEnded = false;
-  private lastOutputAt = 0;
+  private lastOutputAt = Number.NEGATIVE_INFINITY;
   private cursorSettleFrame: number | null = null;
-  private cursorDeferredSince = 0;
+  private cursorDeferredSince: number | null = null;
+  // 内核不支持 DECSET 2026 时查询会抛错：记住一次就不再试探。
+  private synchronizedOutputSupported = true;
   private renderSuspended = false;
   private viewportOffset = 0;
   private viewportRows = DEFAULT_ROWS;
@@ -103,12 +108,15 @@ export class TerminalRenderCoordinator {
       target: () => this.renderer,
       view: () => this.linkView(),
       lastOutputAt: () => this.lastOutputAt,
+      requestRender: () => this.loop.schedule(),
     });
   }
 
   attach(renderer: CanvasRenderer): void {
     this.renderer = renderer;
-    renderer.setRepaintHandler?.(() => this.forceFullRepaint());
+    renderer.setRepaintHandler?.((urgent) =>
+      urgent ? this.forceFullRepaint() : this.requestFullRepaint()
+    );
   }
 
   get cursor(): GhosttyRenderCursor | null {
@@ -202,6 +210,30 @@ export class TerminalRenderCoordinator {
     this.renderNow();
   }
 
+  // 屏上内容过期但仍可读（字体到达）：下一帧全画。同步输出（BSU）期间只留标记，由 ESU 那次
+  // 写入排的帧（或兜底帧）一并全画，不把半帧刷上屏。
+  requestFullRepaint(): void {
+    this.loop.markFullRepaint();
+    if (!this.renderSuspended && !this.synchronizedOutputActive()) {
+      this.loop.schedule();
+    }
+  }
+
+  private synchronizedOutputActive(): boolean {
+    if (!this.synchronizedOutputSupported) {
+      return false;
+    }
+    try {
+      return this.bindings.isTerminalModeEnabled(
+        this.terminalHandle,
+        GHOSTTY_MODE_SYNCHRONIZED_OUTPUT
+      );
+    } catch {
+      this.synchronizedOutputSupported = false;
+      return false;
+    }
+  }
+
   cancelPending(): void {
     this.loop.cancelPending();
     this.cancelSelectionRepaint();
@@ -262,11 +294,25 @@ export class TerminalRenderCoordinator {
 
   linkAt(clientX: number, clientY: number): TerminalLinkHit | null {
     this.linkOverlay.noteHover();
-    const point = this.hitTest(clientX, clientY);
+    let point = this.hitTest(clientX, clientY);
     if (!point) {
       return null;
     }
-    const view = this.linkView();
+    let view = this.linkView();
+    // 指针下的 OSC 8 行还没读到 URI、内核又有未渲染的变更（触屏轻点没有前置悬停，持续输出时
+    // 预热窗口外的帧不预热）：先把这一帧画出来，再按刚画上屏的内容命中。同步输出期间不提前出帧。
+    if (
+      !view.synced &&
+      this.links.hasUnresolved(view, point.line) &&
+      !this.synchronizedOutputActive()
+    ) {
+      this.renderNow();
+      point = this.hitTest(clientX, clientY);
+      if (!point) {
+        return null;
+      }
+      view = this.linkView();
+    }
     this.links.warm(view);
     return this.links.hitAt(point, view);
   }
@@ -376,6 +422,10 @@ export class TerminalRenderCoordinator {
       selectionText,
     });
 
+    // onSnapshot 可能同步挂起渲染或销毁本实例：此时不得把刚取消的链接重算再排起来。
+    if (this.rendererForPaint() !== renderer) {
+      return;
+    }
     this.linkOverlay.afterRender(scrollbar.offset, rows);
   }
 
@@ -390,12 +440,12 @@ export class TerminalRenderCoordinator {
       this.outputFrameEnded ||
       performance.now() - this.lastOutputAt >= CURSOR_QUIET_MS
     ) {
-      this.cursorDeferredSince = 0;
+      this.cursorDeferredSince = null;
       return true;
     }
 
-    const now = Date.now();
-    if (this.cursorDeferredSince === 0) {
+    const now = performance.now();
+    if (this.cursorDeferredSince === null) {
       this.cursorDeferredSince = now;
       return false;
     }
@@ -404,7 +454,7 @@ export class TerminalRenderCoordinator {
       return false;
     }
 
-    this.cursorDeferredSince = 0;
+    this.cursorDeferredSince = null;
     return true;
   }
 
@@ -421,7 +471,7 @@ export class TerminalRenderCoordinator {
         return;
       }
 
-      this.cursorDeferredSince = 0;
+      this.cursorDeferredSince = null;
       this.renderer?.commitCursor();
     });
   }
@@ -436,8 +486,7 @@ export class TerminalRenderCoordinator {
   }
 
   dispose(): void {
-    this.cancelSelectionRepaint();
-    this.cancelCursorSettle();
+    this.cancelPending();
     this.renderer?.dispose();
     this.renderer = null;
     this.lineCache.clear();

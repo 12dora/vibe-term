@@ -62,6 +62,16 @@ export class TerminalLinkResolver {
     }
   }
 
+  // 最近一帧里还有带 OSC 8 标记、URI 尚未读到的行（line 给定时只看这一行）：内核不同步时它们的
+  // 链接既画不出下划线也点不开，调用方需先渲染一帧再预热。
+  hasUnresolved(view: LinkViewState, line?: number): boolean {
+    if (line !== undefined) {
+      const row = view.rows[line - view.offset];
+      return row !== undefined && !this.explicit.resolved(row.cells);
+    }
+    return view.rows.some((row) => !this.explicit.resolved(row.cells));
+  }
+
   clearMatches(): void {
     this.matches.clear();
   }

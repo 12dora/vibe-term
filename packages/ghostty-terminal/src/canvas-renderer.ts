@@ -52,6 +52,12 @@ type CanvasRendererOptions = {
 
 type EffectiveDirty = ReturnType<typeof resolveEffectiveDirty>;
 
+// resize 清掉了哪些位图：none 都没动；main 只有当前主层（GPU / 2D 换手后补尺寸）；all 网格变了，全部层。
+type SurfaceWipe = 'none' | 'main' | 'all';
+
+/** urgent：主层换了、屏上内容已消失，必须同步重画；否则内容只是过期，下一帧重画即可。 */
+export type RendererRepaintHandler = (urgent: boolean) => void;
+
 type CanvasRendererFrame = {
   meta: GhosttyRenderSnapshotMeta;
   rows: GhosttyRenderRow[];
@@ -113,7 +119,10 @@ export class CanvasRenderer {
   private readonly onSurfaceSize: ((width: number, height: number) => void) | null;
   // GPU 主层：工厂到达后启用，失效（上下文丢失 / 图集反复溢出）后本实例永久回到 Canvas 2D。
   private readonly accelSlot: AcceleratedSlot;
-  private repaint: (() => void) | null = null;
+  private repaint: RendererRepaintHandler | null = null;
+  // GPU 层退场后 2D 主画布仍是 0×0：下次 resize 只需把它撑回去。与位图被外部重置（iOS 回收
+  // 位图，辅助层多半一起丢了）区分开，后者仍走全部层重建。
+  private mainHandoffPending = false;
 
   constructor(options: CanvasRendererOptions) {
     this.onSurfaceSize = options.onSurfaceSize ?? null;
@@ -144,22 +153,35 @@ export class CanvasRenderer {
         fontFamily: options.fontFamily,
         cellStyle: this.cellStyle,
       }),
-      // GPU 接管期间 2D 主画布不再承载内容：缩成 1×1 释放位图，回退时 resize 会把它撑回去并整屏重画。
+      // GPU 接管期间 2D 主画布不再承载内容：缩成 0×0 释放位图（连同 blit 中转位图），回退时
+      // resize 只把主画布撑回去。GPU 画布按当前网格立即定尺寸：不能靠「画布尺寸与网格不符」
+      // 去触发 resize——新画布的默认 300×150 可能恰好等于目标尺寸。辅助层位图不受影响。
       onActivated: () => {
-        this.main.canvas.width = 1;
-        this.main.canvas.height = 1;
+        this.main.canvas.width = 0;
+        this.main.canvas.height = 0;
         this.main.canvas.style.visibility = 'hidden';
         this.main.resetStateCache();
+        this.main.releaseScratch();
+        this.mainHandoffPending = false;
+        const { cols, rows, deviceCellWidth, deviceCellHeight, dpr } = this.metrics;
+        if (cols > 0) {
+          this.accel?.resize(
+            gridLayerSize(cols, rows, deviceCellWidth, deviceCellHeight, dpr),
+            this.metrics
+          );
+        }
       },
       onDeactivated: () => {
         this.main.canvas.style.visibility = '';
+        this.mainHandoffPending = true;
       },
-      repaint: () => this.repaint?.(),
+      repaint: () => this.repaint?.(true),
+      requestRepaint: () => this.repaint?.(false),
     });
   }
 
   /** 渲染器自身使画面过期（切换主层、字体到达）时，由渲染协调器同步整屏重画。 */
-  setRepaintHandler(repaint: (() => void) | null): void {
+  setRepaintHandler(repaint: RendererRepaintHandler | null): void {
     this.repaint = repaint;
   }
 
@@ -187,7 +209,8 @@ export class CanvasRenderer {
     this.frameCount += 1;
     this.lastDrawnRows = [];
     this.cellDimensions = frame.cellDimensions;
-    const wiped = this.resize(frame.meta.cols, frame.meta.rows);
+    const wipe = this.resize(frame.meta.cols, frame.meta.rows);
+    const wiped = wipe === 'all';
     this.drawSelection(
       frame.selectionRects ?? [],
       frame.selectionColor ?? this.theme.selectionBackground,
@@ -199,35 +222,35 @@ export class CanvasRenderer {
 
     // canvas 位图被 resize 清空 / 外部强制全画 → 必须忽略 dirty='clean' 早退，
     // 否则屏幕空白（issue #45 bug 3）。
-    const effectiveDirty = resolveEffectiveDirty(wiped, frame.forceFull, frame.meta.dirty);
+    const effectiveDirty = resolveEffectiveDirty(
+      wipe !== 'none',
+      frame.forceFull,
+      frame.meta.dirty
+    );
 
     if (effectiveDirty === 'clean') {
       this.updateCursor(frame, wiped);
       return;
     }
 
-    if (this.accel) {
-      this.renderAccelerated(frame, effectiveDirty, wiped);
-      return;
+    if (this.accel && !this.paintAccelerated(frame, effectiveDirty)) {
+      // GPU 本帧画不出：同一次调用里把 2D 主画布撑回网格尺寸并整屏画完，不重入 render()。
+      this.accelSlot.abandon(false);
+      this.resize(frame.meta.cols, frame.meta.rows);
+      this.drawCanvas2dRows(frame, 'full');
+    } else if (!this.accel) {
+      this.drawCanvas2dRows(frame, effectiveDirty);
     }
-
-    this.drawCanvas2dRows(frame, effectiveDirty);
     this.updateCursor(frame, wiped);
   }
 
-  private renderAccelerated(
-    frame: CanvasRendererFrame,
-    effectiveDirty: EffectiveDirty,
-    wiped: boolean
-  ): void {
+  private paintAccelerated(frame: CanvasRendererFrame, effectiveDirty: EffectiveDirty): boolean {
     if (!this.accel?.paint(frame.rows, frame.meta.colors)) {
-      this.accelSlot.abandon(false);
-      this.render({ ...frame, forceFull: true });
-      return;
+      return false;
     }
     const full = effectiveDirty === 'full';
     this.lastDrawnRows = frame.rows.filter((row) => full || row.dirty).map((row) => row.y);
-    this.updateCursor(frame, wiped);
+    return true;
   }
 
   private drawCanvas2dRows(frame: CanvasRendererFrame, effectiveDirty: EffectiveDirty): void {
@@ -286,9 +309,9 @@ export class CanvasRenderer {
     this.predictionLayer.dispose();
   }
 
-  // 返回 true 表示触发了 canvas.width/height 赋值（HTML5 标准会 wipe 已绘位图），
+  // 非 'none' 表示触发了 canvas.width/height 赋值（HTML5 标准会 wipe 已绘位图），
   // 调用方需把 dirty 视作 'full' 强制全画以避免空白屏（issue #45 bug 3）。
-  private resize(cols: number, rows: number): boolean {
+  private resize(cols: number, rows: number): SurfaceWipe {
     const nextCols = Math.max(1, cols);
     const nextRows = Math.max(1, rows);
     const dpr = Math.max(1, globalThis.devicePixelRatio ?? 1);
@@ -311,7 +334,26 @@ export class CanvasRenderer {
         { cols: nextCols, rows: nextRows, dpr, deviceCellWidth, deviceCellHeight }
       )
     ) {
-      return false;
+      return 'none';
+    }
+
+    // 网格与度量都没变、只是主层刚换手（GPU 回退到 2D 后主画布还是 0×0）：只补主层，
+    // 不碰辅助层位图，也不重量字体。
+    const handoff = this.mainHandoffPending;
+    this.mainHandoffPending = false;
+    if (
+      handoff &&
+      !this.accel &&
+      current.cols === nextCols &&
+      current.rows === nextRows &&
+      current.dpr === dpr &&
+      current.deviceCellWidth === deviceCellWidth &&
+      current.deviceCellHeight === deviceCellHeight
+    ) {
+      this.sizeMainSurface(
+        gridLayerSize(nextCols, nextRows, deviceCellWidth, deviceCellHeight, dpr)
+      );
+      return 'main';
     }
 
     // 网格变了：overlay 的 viewport 坐标整体失效，位图随下面的 canvas.width 赋值一起清空。
@@ -348,16 +390,20 @@ export class CanvasRenderer {
     this.onSurfaceSize?.(size.cssWidth, size.cssHeight);
     this.syncPredictionMetrics(gridChanged);
 
-    return true;
+    return 'all';
   }
 
   private sizeSurfaces(size: LayerSurfaceSize): void {
+    sizeLayerSurfaces(this.auxSurfaces, size);
+    this.sizeMainSurface(size);
+  }
+
+  private sizeMainSurface(size: LayerSurfaceSize): void {
     if (this.accel) {
-      sizeLayerSurfaces(this.auxSurfaces, size);
       this.accel.resize(size, this.metrics);
       return;
     }
-    sizeLayerSurfaces([this.main.surface, ...this.auxSurfaces], size);
+    sizeLayerSurfaces([this.main.surface], size);
     this.main.resetStateCache();
   }
 

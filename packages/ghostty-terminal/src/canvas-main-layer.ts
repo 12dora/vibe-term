@@ -61,6 +61,11 @@ export class Canvas2DMainLayer {
     this.assignedFont = null;
   }
 
+  /** GPU 主层接管期间不再 blit：停放的中转位图立即归还，不等空闲计时器。 */
+  releaseScratch(): void {
+    this.scratchPool.release();
+  }
+
   dispose(): void {
     // 停放的中转画布此刻是本实例交换出来的旧主画布，随本实例一起释放；canvas 则可能是
     // 当初分配的那张 scratch（ping-pong 后二者身份互换）。
