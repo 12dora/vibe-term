@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   HistoryBackfillController,
   type HistoryBackfillTimers,
+  browserHistoryBackfillTimers,
   historyRequestDeadlineMs,
 } from './paneHistoryRequest';
 
@@ -222,7 +223,7 @@ describe('HistoryBackfillController', () => {
     expect(harness.controller.handlePageArrived()).toBe(false);
   });
 
-  test('放弃时限到点后放行下一次 schedule 重试', () => {
+  test('放弃时限到点后由退避定时器重发，期间 schedule 不抢跑', () => {
     const harness = createHarness();
     harness.controller.schedule();
     harness.runIdle();
@@ -232,6 +233,9 @@ describe('HistoryBackfillController', () => {
     harness.fireDeadline();
     harness.controller.schedule();
     harness.runIdle();
+    expect(harness.requests).toHaveLength(1);
+
+    harness.fireDeadline();
     expect(harness.requests).toHaveLength(2);
   });
 
@@ -276,6 +280,22 @@ describe('HistoryBackfillController', () => {
     harness.armedDeadlines.length = 0;
     harness.fireDeadline();
     expect(harness.armedDeadlines).toEqual([1000]);
+  });
+
+  test('退避等待期间外部 schedule（切回 tab / 退出备用屏）不绕过退避', () => {
+    const harness = createHarness();
+    harness.controller.schedule();
+    harness.runIdle();
+    harness.fireDeadline();
+    expect(harness.pendingDeadlines()).toBe(1);
+
+    harness.controller.schedule();
+    expect(harness.pendingIdle()).toBe(0);
+    harness.runIdle();
+    expect(harness.requests).toHaveLength(1);
+
+    harness.fireDeadline();
+    expect(harness.requests).toHaveLength(2);
   });
 
   test('主屏上续取前先补推迟的落地；备用屏里不补', () => {
@@ -393,5 +413,59 @@ describe('HistoryBackfillController', () => {
     expect(other.pendingDeadlines()).toBe(0);
     other.controller.schedule();
     expect(other.pendingIdle()).toBe(0);
+  });
+});
+
+describe('browserHistoryBackfillTimers 空闲回调检测', () => {
+  function withWindow(stub: Record<string, unknown>, run: () => void): void {
+    const previous = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = stub;
+    try {
+      run();
+    } finally {
+      (globalThis as { window?: unknown }).window = previous;
+    }
+  }
+
+  test('requestIdleCallback 与 cancelIdleCallback 齐全才走空闲回调', () => {
+    const calls: string[] = [];
+    withWindow(
+      {
+        requestIdleCallback: () => {
+          calls.push('requestIdle');
+          return 7;
+        },
+        cancelIdleCallback: (id: number) => calls.push(`cancelIdle:${id}`),
+        setTimeout: () => 1,
+        clearTimeout: (id: number) => calls.push(`clear:${id}`),
+      },
+      () => {
+        expect(browserHistoryBackfillTimers.requestIdle(() => {})).toBe(7);
+        browserHistoryBackfillTimers.cancelIdle(7);
+      }
+    );
+    expect(calls).toEqual(['requestIdle', 'cancelIdle:7']);
+  });
+
+  test('只有 requestIdleCallback 没有 cancelIdleCallback（旧 Safari）：整体退回 setTimeout', () => {
+    const calls: string[] = [];
+    withWindow(
+      {
+        requestIdleCallback: () => {
+          calls.push('requestIdle');
+          return 7;
+        },
+        setTimeout: (_handler: () => void, ms: number) => {
+          calls.push(`timeout:${ms}`);
+          return 9;
+        },
+        clearTimeout: (id: number) => calls.push(`clear:${id}`),
+      },
+      () => {
+        expect(browserHistoryBackfillTimers.requestIdle(() => {})).toBe(9);
+        browserHistoryBackfillTimers.cancelIdle(9);
+      }
+    );
+    expect(calls).toEqual(['timeout:200', 'clear:9']);
   });
 });

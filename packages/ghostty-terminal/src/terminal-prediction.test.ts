@@ -338,6 +338,15 @@ describe('findAppCursor', () => {
     expect(findAppCursor([wrapped, next], 3)).toEqual({ row: 1, col: 0 });
   });
 
+  test('P3：紧邻行尾反色 spacer-head 的单字反色格仍是光标', () => {
+    const cursorBeforeHead = makeRow(0, [
+      makeCell(0, 'a'),
+      inverse(makeCell(1, 'x')),
+      inverse(makeCell(2, '', 'spacer-head')),
+    ]);
+    expect(findAppCursor([cursorBeforeHead], 3)).toEqual({ row: 0, col: 1 });
+  });
+
   test('超出列宽的格子不参与', () => {
     expect(findAppCursor([row(0, '...#')], 3)).toBeNull();
   });

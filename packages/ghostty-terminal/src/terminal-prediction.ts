@@ -57,7 +57,7 @@ export function readPredictionCell(
 
 function isInverseAt(cells: readonly GhosttyRenderCell[], col: number): boolean {
   const cell = cells[col];
-  if (!cell) return false;
+  if (!cell || cell.widthKind === 'spacer-head') return false;
   if (cell.widthKind === 'spacer-tail') return cells[col - 1]?.style.inverse === true;
   return cell.style.inverse;
 }

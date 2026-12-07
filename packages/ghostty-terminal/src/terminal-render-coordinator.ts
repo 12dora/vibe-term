@@ -101,7 +101,9 @@ export class TerminalRenderCoordinator {
       target: () => this.renderer,
       view: () => this.linkView(),
       lastOutputAt: () => this.cursorGate.lastOutputAt,
-      requestRender: () => this.loop.schedule(),
+      requestRender: () => {
+        if (!this.synchronizedOutputActive()) this.loop.schedule();
+      },
     });
   }
 

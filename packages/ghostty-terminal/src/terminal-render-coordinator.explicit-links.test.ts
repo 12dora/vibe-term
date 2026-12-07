@@ -256,6 +256,29 @@ describe('内核与渲染不同步时的 explicit 缓存', () => {
     }
   });
 
+  test('BSU 期间下划线重算不排帧（warmRequested 保留），ESU 帧渲染后画出下划线', async () => {
+    const harness = await createHarness(LINKED);
+    try {
+      harness.coordinator.renderNow();
+      harness.writeWithoutRender('\x1b[?2026h\x1b[2;1Hhalf');
+      harness.forgetRowCache(0);
+      let scheduled = 0;
+      globalThis.requestAnimationFrame = (() => {
+        scheduled += 1;
+        return 1;
+      }) as typeof globalThis.requestAnimationFrame;
+
+      harness.updateOverlay();
+      expect(scheduled).toBe(0);
+
+      harness.writeWithoutRender('\x1b[?2026l');
+      harness.coordinator.renderNow();
+      expect(harness.underlines.at(-1)).toEqual([{ row: 0, startCol: 2, endCol: 6 }]);
+    } finally {
+      harness.dispose();
+    }
+  });
+
   test('触屏轻点（无前置悬停）且有未渲染输出：先出帧再按屏上内容命中', async () => {
     const harness = await createHarness(`${LINKED}\r\nspin`);
     try {

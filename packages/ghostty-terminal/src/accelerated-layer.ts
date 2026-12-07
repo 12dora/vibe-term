@@ -60,14 +60,20 @@ export function acceleratedLayerAvailable(): boolean {
   );
 }
 
-// GPU 渲染器单独成 chunk：首帧先由 Canvas 2D 画出，模块到达后再切换，不阻塞首屏。
-export const loadAcceleratedLayer: AcceleratedLayerLoader = () => {
+type AcceleratedLayerModuleImporter = () => Promise<{
+  createWebGlMainLayer: AcceleratedLayerFactory;
+}>;
+
+/** 仅供单测注入 import 行为；生产走 loadAcceleratedLayer。 */
+export function loadAcceleratedLayerWith(
+  importModule: AcceleratedLayerModuleImporter
+): Promise<AcceleratedLayerFactory | null> {
   if (!acceleratedLayerAvailable()) {
     return Promise.resolve(null);
   }
   // 动态 import 失败（chunk 下载抖动）不缓存：下一个终端再试，而不是整页永久失去 GPU 路径。
   if (!factoryPromise) {
-    const loading: Promise<AcceleratedLayerFactory | null> = import('./webgl-renderer').then(
+    const loading: Promise<AcceleratedLayerFactory | null> = importModule().then(
       (module) => module.createWebGlMainLayer,
       () => {
         if (factoryPromise === loading) {
@@ -80,7 +86,11 @@ export const loadAcceleratedLayer: AcceleratedLayerLoader = () => {
   }
   const pending = factoryPromise;
   return pending.then((factory) => (acceleratedLayerAvailable() ? factory : null));
-};
+}
+
+// GPU 渲染器单独成 chunk：首帧先由 Canvas 2D 画出，模块到达后再切换，不阻塞首屏。
+export const loadAcceleratedLayer: AcceleratedLayerLoader = () =>
+  loadAcceleratedLayerWith(() => import('./webgl-renderer'));
 
 export type AcceleratedSlotHost = {
   layerOptions(): Omit<AcceleratedLayerOptions, 'onLost' | 'requestRepaint'>;

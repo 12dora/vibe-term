@@ -23,7 +23,10 @@ export interface HistoryBackfillTimers {
 }
 
 function hasIdleCallback(): boolean {
-  return typeof window.requestIdleCallback === 'function';
+  return (
+    typeof window.requestIdleCallback === 'function' &&
+    typeof window.cancelIdleCallback === 'function'
+  );
 }
 
 export const browserHistoryBackfillTimers: HistoryBackfillTimers = {
@@ -93,7 +96,8 @@ export class HistoryBackfillController<Cursor> {
 
   /** 空闲时开始（或接着）取；已在排队或在途时什么都不做 */
   schedule(): void {
-    if (this.disposed || this.inFlight || this.idleId !== null) return;
+    if (this.disposed || this.inFlight || this.idleId !== null || this.deadlineTimer !== null)
+      return;
     this.idleId = this.timers.requestIdle(() => {
       this.idleId = null;
       this.requestNext();
