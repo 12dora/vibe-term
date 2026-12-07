@@ -82,6 +82,10 @@ class SolidCollector {
 // 作为一个多格条目光栅化，保留连字效果。括号、引号、逗号、分号不参与连字，逐格取用。
 const NON_LIGATURE_PUNCTUATION = new Set([...',;()[]{}"\'`'].map((char) => char.charCodeAt(0)));
 
+function cellBaseSpan(cell: GhosttyRenderCell): number {
+  return cell.widthKind === 'wide' ? 2 : 1;
+}
+
 function isLigatureCandidate(cell: GhosttyRenderCell): boolean {
   if (cell.codepoints.length !== 1 || !canBatchGlyph(cell)) {
     return false;
@@ -195,8 +199,8 @@ export class RowInstanceBuilder {
         this.foregroundSolids.color = color;
         drawBlockElement(this.foregroundSolids, blockCodepoint, x, 0, width, deviceCellHeight);
       } else {
-        const baseSpan = cell.widthKind === 'wide' ? 2 : 1;
-        const end = this.ligatureRunEnd(cells, index, colors, color, baseSpan, metrics.maxTextRun);
+        const baseSpan = cellBaseSpan(cell);
+        const end = this.ligatureRunEnd(cells, index, colors, color, metrics.maxTextRun);
         let text = cell.text;
         for (let at = index + 1; at <= end; at += 1) {
           text += cells[at].text;
@@ -221,7 +225,6 @@ export class RowInstanceBuilder {
     index: number,
     colors: SnapshotColors,
     color: number,
-    baseSpan: number,
     maxTextRun: number
   ): number {
     const cell = cells[index];
@@ -232,7 +235,7 @@ export class RowInstanceBuilder {
     // 与 2D 批绘同一上限：实测字宽与 cell 宽有残差时整段 fillText 会累积漂移，maxTextRun
     // 已把累积误差限在 0.4px 内。
     const maxSpan = Math.min(MAX_GLYPH_SPAN, maxTextRun);
-    let span = baseSpan;
+    let span = cellBaseSpan(cell);
     let end = index;
     while (span < maxSpan && end + 1 < cells.length) {
       const next = cells[end + 1];

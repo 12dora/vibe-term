@@ -15,6 +15,7 @@ import {
 } from './selection-model';
 import { normalizeVisibleLines } from './terminal-buffer';
 import { DEFAULT_ROWS, GHOSTTY_MODE_SYNCHRONIZED_OUTPUT } from './terminal-constants';
+import { CursorSettleGate } from './terminal-cursor-settle';
 import type { TerminalScrollbarState } from './terminal-dom';
 import { TerminalLinkOverlay } from './terminal-link-overlay';
 import { type LinkViewState, TerminalLinkResolver } from './terminal-link-resolver';
@@ -29,15 +30,8 @@ import type {
   GhosttyTheme,
 } from './types';
 
-// 输出静默达到此值即认为应用这一帧已写完，光标当帧落笔。一次重绘拆成的多个分片（websocket /
-// tmux %output）通常在几毫秒内相继到达，而 rAF 相对到达时刻的相位是随机的：阈值必须盖住分片
-// 间隔，否则落在两片之间的那次 rAF 会把笔尖当落点。未达阈值的帧由下一帧（无新输出时）补落笔，
-// 交互回显最多晚一帧。
-const CURSOR_QUIET_MS = 8;
 const LINE_CACHE_MIN_LIMIT = 2000;
 const LINE_CACHE_VIEWPORT_MULTIPLIER = 20;
-// 光标落定的兜底上限：应用持续不停地写（流永不静默）时，最多把光标压这么久就按当刻状态落笔。
-const CURSOR_SETTLE_MAX_MS = 250;
 
 // 一帧渲染产出的、宿主需要同步的外部状态。
 export type RenderSnapshot = {
@@ -75,17 +69,16 @@ export class TerminalRenderCoordinator {
   });
   private selectionFrame: number | null = null;
   // 自上一帧渲染以来是否有应用输出写入。两个消费者语义不同，必须分开持有：
-  // cursorPendingOutput——这一帧可能落在应用整屏重绘中途，光标不落笔
+  // cursorGate.hasPendingOutput——这一帧可能落在应用整屏重绘中途，光标不落笔
   // （见 scheduleFromOutput / CanvasRendererFrame.cursorSettled）；
   // rowsPendingOutput——行模型可能已被这批输出改写，位移复用不能启用。
   // forceFullRepaint 只解除前者：若连后者一起清，位移复用会把同一批输出里的原位
   // 重画整批丢弃并消费掉行脏位，屏幕永久卡在上一帧（Claude Code 输入框「变绿」）。
-  private cursorPendingOutput = false;
+  private readonly cursorGate = new CursorSettleGate({
+    isSuspended: () => this.renderSuspended,
+    commitCursor: () => this.renderer?.commitCursor(),
+  });
   private rowsPendingOutput = false;
-  private outputFrameEnded = false;
-  private lastOutputAt = Number.NEGATIVE_INFINITY;
-  private cursorSettleFrame: number | null = null;
-  private cursorDeferredSince: number | null = null;
   // 内核不支持 DECSET 2026 时查询会抛错：记住一次就不再试探。
   private synchronizedOutputSupported = true;
   private renderSuspended = false;
@@ -107,7 +100,7 @@ export class TerminalRenderCoordinator {
     this.linkOverlay = new TerminalLinkOverlay(this.links, {
       target: () => this.renderer,
       view: () => this.linkView(),
-      lastOutputAt: () => this.lastOutputAt,
+      lastOutputAt: () => this.cursorGate.lastOutputAt,
       requestRender: () => this.loop.schedule(),
     });
   }
@@ -142,10 +135,8 @@ export class TerminalRenderCoordinator {
 
   // frameEnded：这批输出以 ESU（DECRST 2026）收尾，应用这一帧已经写完。
   noteOutput(frameEnded = false): void {
-    this.cursorPendingOutput = true;
+    this.cursorGate.noteOutput(frameEnded);
     this.rowsPendingOutput = true;
-    this.outputFrameEnded = frameEnded;
-    this.lastOutputAt = performance.now();
   }
 
   // 由应用输出（write）触发的渲染。与 schedule() 的唯一区别是标记「这一帧可能是中间态」：
@@ -167,7 +158,7 @@ export class TerminalRenderCoordinator {
     this.renderer?.setSuspended?.(suspended);
     if (suspended) {
       this.cancelSelectionRepaint();
-      this.cancelCursorSettle();
+      this.cursorGate.cancel();
       this.linkOverlay.cancel();
       return;
     }
@@ -206,7 +197,7 @@ export class TerminalRenderCoordinator {
     }
     // 显式的「立刻把真实状态画出来」请求（DOM 重插入、tab 切回、history 注入）：
     // 光标也必须按当刻状态落笔，不能继续挂起。
-    this.cursorPendingOutput = false;
+    this.cursorGate.releasePending();
     this.renderNow();
   }
 
@@ -237,7 +228,7 @@ export class TerminalRenderCoordinator {
   cancelPending(): void {
     this.loop.cancelPending();
     this.cancelSelectionRepaint();
-    this.cancelCursorSettle();
+    this.cursorGate.cancel();
   }
 
   get predictionTarget(): Pick<CanvasRenderer, 'setPredictionOverlay'> | null {
@@ -397,7 +388,7 @@ export class TerminalRenderCoordinator {
       ? Math.max(boundedLineCacheLimit, scrollbar.total)
       : boundedLineCacheLimit;
     this.trimLineCache();
-    const cursorSettled = this.consumeCursorSettled();
+    const cursorSettled = this.cursorGate.consume();
 
     renderer.render({
       meta,
@@ -411,7 +402,7 @@ export class TerminalRenderCoordinator {
     });
 
     if (!cursorSettled) {
-      this.scheduleCursorSettle();
+      this.cursorGate.scheduleSettle();
     }
 
     this.host.onSnapshot({
@@ -427,62 +418,6 @@ export class TerminalRenderCoordinator {
       return;
     }
     this.linkOverlay.afterRender(scrollbar.offset, rows);
-  }
-
-  // 这一帧的光标状态是否可信：非输出触发的帧（主题/尺寸/滚动/强制全画）恒可信；
-  // 输出触发的帧在输出以 ESU 收尾或已静默 CURSOR_QUIET_MS 时当帧可信，
-  // 否则挂起到下一帧，被压过头（CURSOR_SETTLE_MAX_MS）时兜底放行。
-  private consumeCursorSettled(): boolean {
-    const fromOutput = this.cursorPendingOutput;
-    this.cursorPendingOutput = false;
-    if (
-      !fromOutput ||
-      this.outputFrameEnded ||
-      performance.now() - this.lastOutputAt >= CURSOR_QUIET_MS
-    ) {
-      this.cursorDeferredSince = null;
-      return true;
-    }
-
-    const now = performance.now();
-    if (this.cursorDeferredSince === null) {
-      this.cursorDeferredSince = now;
-      return false;
-    }
-
-    if (now - this.cursorDeferredSince < CURSOR_SETTLE_MAX_MS) {
-      return false;
-    }
-
-    this.cursorDeferredSince = null;
-    return true;
-  }
-
-  // 下一帧若仍无新输出，说明应用这一帧写完了，把挂起的光标状态落笔；
-  // 有新输出则什么都不做——那次 write 已经排了新的渲染帧，落定判定重新来过。
-  private scheduleCursorSettle(): void {
-    if (this.renderSuspended || this.cursorSettleFrame !== null) {
-      return;
-    }
-
-    this.cursorSettleFrame = requestAnimationFrame(() => {
-      this.cursorSettleFrame = null;
-      if (this.cursorPendingOutput) {
-        return;
-      }
-
-      this.cursorDeferredSince = null;
-      this.renderer?.commitCursor();
-    });
-  }
-
-  private cancelCursorSettle(): void {
-    if (this.cursorSettleFrame === null) {
-      return;
-    }
-
-    cancelAnimationFrame(this.cursorSettleFrame);
-    this.cursorSettleFrame = null;
   }
 
   dispose(): void {

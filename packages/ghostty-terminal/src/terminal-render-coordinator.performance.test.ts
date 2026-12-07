@@ -121,14 +121,14 @@ describe('TerminalRenderCoordinator performance guards', () => {
       const pending = harness.coordinator as unknown as {
         loop: { frame: number | null };
         selectionFrame: number | null;
-        cursorSettleFrame: number | null;
+        cursorGate: { settleFrame: number | null };
         linkOverlay: { task: { timer: ReturnType<typeof setTimeout> | null } };
       };
       expect(harness.frames).toHaveLength(framesBeforeSuspend);
       expect(harness.snapshots).toHaveLength(snapshotsBeforeSuspend);
       expect(pending.loop.frame).toBeNull();
       expect(pending.selectionFrame).toBeNull();
-      expect(pending.cursorSettleFrame).toBeNull();
+      expect(pending.cursorGate.settleFrame).toBeNull();
       expect(pending.linkOverlay.task.timer).toBeNull();
 
       harness.coordinator.setRenderSuspended(false);

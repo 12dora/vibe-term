@@ -319,6 +319,13 @@ export class CanvasRenderer {
     const deviceCellHeight = toDeviceCell(this.cellDimensions.height, dpr);
     const current = this.metrics;
     const surface = this.accel?.canvas ?? this.main.canvas;
+    const next: GridMetrics = {
+      cols: nextCols,
+      rows: nextRows,
+      dpr,
+      deviceCellWidth,
+      deviceCellHeight,
+    };
 
     if (
       canvasSurfaceUnchanged(
@@ -331,7 +338,7 @@ export class CanvasRenderer {
           canvasWidth: surface.width,
           canvasHeight: surface.height,
         },
-        { cols: nextCols, rows: nextRows, dpr, deviceCellWidth, deviceCellHeight }
+        next
       )
     ) {
       return 'none';
@@ -341,15 +348,7 @@ export class CanvasRenderer {
     // 不碰辅助层位图，也不重量字体。
     const handoff = this.mainHandoffPending;
     this.mainHandoffPending = false;
-    if (
-      handoff &&
-      !this.accel &&
-      current.cols === nextCols &&
-      current.rows === nextRows &&
-      current.dpr === dpr &&
-      current.deviceCellWidth === deviceCellWidth &&
-      current.deviceCellHeight === deviceCellHeight
-    ) {
+    if (handoff && !this.accel && metricsMatch(current, next)) {
       this.sizeMainSurface(
         gridLayerSize(nextCols, nextRows, deviceCellWidth, deviceCellHeight, dpr)
       );
@@ -359,8 +358,25 @@ export class CanvasRenderer {
     // 网格变了：overlay 的 viewport 坐标整体失效，位图随下面的 canvas.width 赋值一起清空。
     const gridChanged =
       current.cols !== 0 && (nextCols !== current.cols || nextRows !== current.rows);
-    const deviceFontSize = this.fontSize * dpr;
     this.cursorLayer.setMetrics(deviceCellWidth, deviceCellHeight, dpr);
+    this.metrics = this.measureMetrics(next);
+
+    const size = gridLayerSize(nextCols, nextRows, deviceCellWidth, deviceCellHeight, dpr);
+    this.sizeSurfaces(size);
+    this.onSurfaceSize?.(size.cssWidth, size.cssHeight);
+    this.syncPredictionMetrics(gridChanged);
+
+    return 'all';
+  }
+
+  private measureMetrics({
+    cols,
+    rows,
+    dpr,
+    deviceCellWidth,
+    deviceCellHeight,
+  }: GridMetrics): MainLayerMetrics {
+    const deviceFontSize = this.fontSize * dpr;
     this.cellStyle.resetFonts(deviceFontSize);
     // 量真实字体度量（含升/降部的字形盒），把字形盒整体在 cell 内垂直居中（见 resolveGlyphBox）。
     const context = this.main.context;
@@ -368,13 +384,13 @@ export class CanvasRenderer {
     const fontMetrics = context.measureText('Mg|qyÅ');
     const maxTextRun = measureMaxTextRun(
       (text) => context.measureText(text).width,
-      nextCols,
+      cols,
       deviceCellWidth
     );
     const glyphBox = resolveGlyphBox(fontMetrics, deviceFontSize, deviceCellHeight);
-    this.metrics = {
-      cols: nextCols,
-      rows: nextRows,
+    return {
+      cols,
+      rows,
       dpr,
       deviceCellWidth,
       deviceCellHeight,
@@ -384,13 +400,6 @@ export class CanvasRenderer {
       glyphBoxHeight: glyphBox.glyphBoxHeight,
       maxTextRun,
     };
-
-    const size = gridLayerSize(nextCols, nextRows, deviceCellWidth, deviceCellHeight, dpr);
-    this.sizeSurfaces(size);
-    this.onSurfaceSize?.(size.cssWidth, size.cssHeight);
-    this.syncPredictionMetrics(gridChanged);
-
-    return 'all';
   }
 
   private sizeSurfaces(size: LayerSurfaceSize): void {
@@ -559,3 +568,18 @@ export type {
   CanvasRendererOptions,
   LinkUnderlineSegment,
 };
+
+type GridMetrics = Pick<
+  MainLayerMetrics,
+  'cols' | 'rows' | 'dpr' | 'deviceCellWidth' | 'deviceCellHeight'
+>;
+
+function metricsMatch(current: MainLayerMetrics, next: GridMetrics): boolean {
+  return (
+    current.cols === next.cols &&
+    current.rows === next.rows &&
+    current.dpr === next.dpr &&
+    current.deviceCellWidth === next.deviceCellWidth &&
+    current.deviceCellHeight === next.deviceCellHeight
+  );
+}

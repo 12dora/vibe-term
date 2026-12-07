@@ -20,8 +20,19 @@ export class ShelfPacker {
     if (width > this.width || height > this.height) {
       return null;
     }
+    const shelf = this.pickShelf(width, height) ?? this.openShelf(height);
+    if (!shelf) {
+      return null;
+    }
+    const position = { x: shelf.x, y: shelf.y };
+    shelf.x += width;
+    return position;
+  }
+
+  // 现有货架里挑最合适的；页底已放不下新货架时（best 为空）退回「留给高字形」的货架剩余宽度，
+  // 而不是宣告整页已满。
+  private pickShelf(width: number, height: number): Shelf | null {
     let best: Shelf | null = null;
-    // 页底已放不下新货架时，退回去用「留给高字形」的货架剩余宽度，而不是宣告整页已满。
     let fallback: Shelf | null = null;
     for (const shelf of this.shelves) {
       if (shelf.height < height || shelf.x + width > this.width) {
@@ -38,21 +49,20 @@ export class ShelfPacker {
         best = shelf;
       }
     }
-    if (!best) {
-      if (this.nextY + height > this.height) {
-        best = fallback;
-        if (!best) {
-          return null;
-        }
-      } else {
-        best = { y: this.nextY, height, x: 0 };
-        this.shelves.push(best);
-        this.nextY += height;
-      }
+    if (best) {
+      return best;
     }
-    const position = { x: best.x, y: best.y };
-    best.x += width;
-    return position;
+    return this.nextY + height > this.height ? fallback : null;
+  }
+
+  private openShelf(height: number): Shelf | null {
+    if (this.nextY + height > this.height) {
+      return null;
+    }
+    const shelf = { y: this.nextY, height, x: 0 };
+    this.shelves.push(shelf);
+    this.nextY += height;
+    return shelf;
   }
 
   reset(): void {

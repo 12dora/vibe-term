@@ -44,31 +44,18 @@ function useFeedCapability(
   return useSyncExternalStore(subscribeFeedMode, read, read);
 }
 
-/**
- * pane 数据面：把 gateway 的 live/snapshot/history/rebase 接进当前渲染面，
- * 并负责 pane 挂载、首屏请求与首屏后的 history 后台一次取满。
- */
-export function usePaneSinkRegistration({
-  deviceId,
-  paneId,
-  instance,
-  surfaceRef,
-  subscribe = true,
-  renderSuspended = false,
-}: UsePaneSinkRegistrationOptions): void {
-  const runtime = useRuntime();
-  const mountPane = useTmuxStore((state) => state.mountPane);
-  const requestPaneScreen = useTmuxStore((state) => state.requestPaneScreen);
-  const fetchPaneHistory = useTmuxStore((state) => state.fetchPaneHistory);
-  // 首屏只按终端实例请求一次：实例换代（重试、字体变更）才重新请求，
-  // deviceId/paneId 变动不触发第二次。
-  const screenRequestedForRef = useRef<CompatibleTerminalLike | null>(null);
-  const backfillRef = useRef<HistoryBackfillController<GatewayHistoryCursor> | null>(null);
-  // 经 ref 读：挂起状态翻转不能重建控制器，否则在途标记丢失后会用同一游标再请求一次，
-  // 拿回重复页反而触发整屏重取。
-  const renderSuspendedRef = useLatestRef(renderSuspended);
+type SurfaceRef = RefObject<TerminalSurface<TerminalRenderTarget> | null>;
+type BackfillRef = RefObject<HistoryBackfillController<GatewayHistoryCursor> | null>;
 
-  const paneSink: PaneSink | null = useMemo(() => {
+// 把 gateway 的 live/snapshot/history/rebase 回调接到当前渲染面；同时通知 history 回填控制器。
+function usePaneSinkFor(
+  deviceId: string,
+  paneId: string,
+  instance: CompatibleTerminalLike | null,
+  surfaceRef: SurfaceRef,
+  backfillRef: BackfillRef
+): PaneSink | null {
+  return useMemo(() => {
     if (!instance) {
       return null;
     }
@@ -92,32 +79,32 @@ export function usePaneSinkRegistration({
       },
       onRebase: (reason) => surfaceRef.current?.rebase(reason),
     };
-  }, [deviceId, instance, paneId, surfaceRef]);
+  }, [backfillRef, deviceId, instance, paneId, surfaceRef]);
+}
 
-  useEffect(() => {
-    if (!paneSink || !deviceId || !paneId) {
-      return;
-    }
-    return runtime.paneSinks.registerPaneSink(deviceId, paneId, paneSink);
-  }, [paneSink, deviceId, paneId, runtime]);
-
-  // sink 注册（上一个 effect）与订阅贡献分开：退订时 sink 仍在，
-  // 网关也不再发这个 pane 的输出，sink 注册表因此不会开始缓冲。
-  useEffect(() => {
-    if (!subscribe || !deviceId || !paneId) return;
-    return mountPane(deviceId, paneId);
-  }, [deviceId, mountPane, paneId, subscribe]);
-
-  const atomicScreen = useFeedCapability(runtime, 'atomicScreen');
+// 首屏后的 history 后台回填：控制器随终端实例与 cursorHistory 能力建起，挂起恢复时补一次调度。
+function usePaneHistoryBackfill({
+  runtime,
+  deviceId,
+  paneId,
+  instance,
+  surfaceRef,
+  backfillRef,
+  renderSuspended,
+}: {
+  runtime: ReturnType<typeof useRuntime>;
+  deviceId: string;
+  paneId: string;
+  instance: CompatibleTerminalLike | null;
+  surfaceRef: SurfaceRef;
+  backfillRef: BackfillRef;
+  renderSuspended: boolean;
+}): void {
+  const fetchPaneHistory = useTmuxStore((state) => state.fetchPaneHistory);
   const cursorHistory = useFeedCapability(runtime, 'cursorHistory');
-
-  useEffect(() => {
-    if (!instance || !atomicScreen || screenRequestedForRef.current === instance) {
-      return;
-    }
-    screenRequestedForRef.current = instance;
-    requestPaneScreen(deviceId, paneId);
-  }, [atomicScreen, deviceId, instance, paneId, requestPaneScreen]);
+  // 经 ref 读：挂起状态翻转不能重建控制器，否则在途标记丢失后会用同一游标再请求一次，
+  // 拿回重复页反而触发整屏重取。
+  const renderSuspendedRef = useLatestRef(renderSuspended);
 
   useEffect(() => {
     if (!instance || !cursorHistory) return;
@@ -148,6 +135,7 @@ export function usePaneSinkRegistration({
       if (backfillRef.current === controller) backfillRef.current = null;
     };
   }, [
+    backfillRef,
     cursorHistory,
     deviceId,
     fetchPaneHistory,
@@ -160,5 +148,64 @@ export function usePaneSinkRegistration({
 
   useEffect(() => {
     if (!renderSuspended) backfillRef.current?.schedule();
-  }, [renderSuspended]);
+  }, [backfillRef, renderSuspended]);
+}
+
+/**
+ * pane 数据面：把 gateway 的 live/snapshot/history/rebase 接进当前渲染面，
+ * 并负责 pane 挂载、首屏请求与首屏后的 history 后台一次取满。
+ */
+export function usePaneSinkRegistration({
+  deviceId,
+  paneId,
+  instance,
+  surfaceRef,
+  subscribe = true,
+  renderSuspended = false,
+}: UsePaneSinkRegistrationOptions): void {
+  const runtime = useRuntime();
+  const mountPane = useTmuxStore((state) => state.mountPane);
+  const requestPaneScreen = useTmuxStore((state) => state.requestPaneScreen);
+  // 首屏只按终端实例请求一次：实例换代（重试、字体变更）才重新请求，
+  // deviceId/paneId 变动不触发第二次。
+  const screenRequestedForRef = useRef<CompatibleTerminalLike | null>(null);
+  const backfillRef: BackfillRef = useRef<HistoryBackfillController<GatewayHistoryCursor> | null>(
+    null
+  );
+
+  const paneSink = usePaneSinkFor(deviceId, paneId, instance, surfaceRef, backfillRef);
+
+  useEffect(() => {
+    if (!paneSink || !deviceId || !paneId) {
+      return;
+    }
+    return runtime.paneSinks.registerPaneSink(deviceId, paneId, paneSink);
+  }, [paneSink, deviceId, paneId, runtime]);
+
+  // sink 注册（上一个 effect）与订阅贡献分开：退订时 sink 仍在，
+  // 网关也不再发这个 pane 的输出，sink 注册表因此不会开始缓冲。
+  useEffect(() => {
+    if (!subscribe || !deviceId || !paneId) return;
+    return mountPane(deviceId, paneId);
+  }, [deviceId, mountPane, paneId, subscribe]);
+
+  const atomicScreen = useFeedCapability(runtime, 'atomicScreen');
+
+  useEffect(() => {
+    if (!instance || !atomicScreen || screenRequestedForRef.current === instance) {
+      return;
+    }
+    screenRequestedForRef.current = instance;
+    requestPaneScreen(deviceId, paneId);
+  }, [atomicScreen, deviceId, instance, paneId, requestPaneScreen]);
+
+  usePaneHistoryBackfill({
+    runtime,
+    deviceId,
+    paneId,
+    instance,
+    surfaceRef,
+    backfillRef,
+    renderSuspended,
+  });
 }

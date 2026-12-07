@@ -152,24 +152,35 @@ export class OutputModeScanner {
         this.escape(code);
         return;
       case ScanState.EscapeIntermediate:
-        if (code >= 0x30 && code <= 0x7e) this.state = ScanState.Ground;
+        this.escapeIntermediate(code);
         return;
       case ScanState.CsiEntry:
-        if (code === 0x3f) {
-          this.privateMarker = true;
-          this.state = ScanState.CsiParam;
-          return;
-        }
-        this.state = ScanState.CsiParam;
-        this.csiParam(code);
+        this.csiEntry(code);
         return;
       case ScanState.CsiParam:
         this.csiParam(code);
         return;
       case ScanState.CsiIgnore:
-        if (code >= 0x40 && code <= 0x7e) this.state = ScanState.Ground;
+        this.csiIgnore(code);
         return;
     }
+  }
+
+  private escapeIntermediate(code: number): void {
+    if (code >= 0x30 && code <= 0x7e) this.state = ScanState.Ground;
+  }
+
+  private csiEntry(code: number): void {
+    this.state = ScanState.CsiParam;
+    if (code === 0x3f) {
+      this.privateMarker = true;
+      return;
+    }
+    this.csiParam(code);
+  }
+
+  private csiIgnore(code: number): void {
+    if (code >= 0x40 && code <= 0x7e) this.state = ScanState.Ground;
   }
 
   private escape(code: number): void {
