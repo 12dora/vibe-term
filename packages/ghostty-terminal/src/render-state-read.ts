@@ -249,7 +249,7 @@ function readRawCellViaWasm(
   codepointCount: number,
   probe: CellProbe
 ): DataView {
-  const { bindings, rowCellsHandle } = resources;
+  const { bindings } = resources;
   let view = heldView;
   const rawCell = view.getBigUint64(scratch.cellRaw, true);
   probe.text = readGraphemeText(resources, scratch, view, codepointCount);
