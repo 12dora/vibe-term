@@ -3,16 +3,20 @@ import type { GhosttyRenderCell, GhosttyRenderRow } from './types';
 
 // 已画的一段下划线 + 画下时那一行的签名：段内各格与左右各一格边界（行边缘记 null；
 // 左边界是宽字符的 spacer-tail 时连主格一起记）。签名只看文字 / 宽度类别 / OSC 8 标记，
-// 不看颜色：主题切换让所有行变脏，但链接没变。
+// 不看颜色：主题切换让所有行变脏，但链接没变。OSC 8 段另记画下时的 URI（'' = 未知）。
 export type TrackedLinkSegment = LinkUnderlineSegment & {
   signatureStart: number;
   cells: (GhosttyRenderCell | null)[];
   explicit: boolean;
+  uri: string;
   wrap: boolean;
   wrapContinuation: boolean;
   touchesStart: boolean;
   touchesEnd: boolean;
 };
+
+/** 读视口第 row 行上与 segment 同列的 OSC 8 段 URI；读不到（含内核不同步）返回 null。 */
+export type ExplicitUriReader = (row: number, segment: LinkUnderlineSegment) => string | null;
 
 const KEEP = 0;
 const DROP = 1;
@@ -102,6 +106,7 @@ export function captureSegment(
     signatureStart,
     cells,
     explicit,
+    uri: '',
     wrap: row.wrap,
     wrapContinuation: row.wrapContinuation,
     touchesStart: segment.startCol <= 0,
@@ -163,26 +168,45 @@ function wrapNeighbourDirty(
   return segment.touchesStart && segment.wrapContinuation && wrapChainDirty(rows, segment.row, -1);
 }
 
+// OSC 8 段的 URI 不在签名里：只有画下时的 URI 已知、且能读目标行 URI 时才允许搬移。
+function relocatable(segment: TrackedLinkSegment, readUri: ExplicitUriReader | undefined): boolean {
+  if (crossesWrap(segment)) {
+    return false;
+  }
+  return !segment.explicit || (readUri !== undefined && segment.uri !== '');
+}
+
 function checkSegment(
   segment: TrackedLinkSegment,
   rows: readonly GhosttyRenderRow[],
-  scrolled: boolean
+  scrolled: boolean,
+  readUri: ExplicitUriReader | undefined
 ): Verdict {
   const row = rowAt(rows, segment.row);
   if (!row) {
     return DROP;
   }
   if ((scrolled || row.dirty) && !segmentMatchesRow(segment, row)) {
-    // OSC 8 段的 URI 不在签名里，搬到同文字的别处可能落在不可打开的链接上，只丢不搬。
-    return crossesWrap(segment) || segment.explicit ? DROP : RELOCATE;
+    return relocatable(segment, readUri) ? RELOCATE : DROP;
   }
   return wrapNeighbourDirty(segment, rows) ? DROP : KEEP;
 }
 
-// 在本帧的脏行里找同列签名完全一致、离原行最近的一行；等距的多个候选无法判定，放弃。
+// 候选行的 URI 只在签名已吻合后才读（罕见路径）；读不到或不同即不算候选。
+function sameUri(
+  segment: TrackedLinkSegment,
+  row: GhosttyRenderRow,
+  readUri: ExplicitUriReader | undefined
+): boolean {
+  return !segment.explicit || readUri?.(row.y, segment) === segment.uri;
+}
+
+// 在本帧的脏行里找同列签名（OSC 8 段还要同 URI）完全一致、离原行最近的一行；
+// 等距的多个候选无法判定，放弃。
 function nearestMatchingRow(
   segment: TrackedLinkSegment,
-  dirtyRows: readonly GhosttyRenderRow[]
+  dirtyRows: readonly GhosttyRenderRow[],
+  readUri: ExplicitUriReader | undefined
 ): number | null {
   let best: number | null = null;
   let bestDistance = Number.POSITIVE_INFINITY;
@@ -190,6 +214,9 @@ function nearestMatchingRow(
   for (const row of dirtyRows) {
     const distance = Math.abs(row.y - segment.row);
     if (distance === 0 || distance > bestDistance || !segmentMatchesRow(segment, row)) {
+      continue;
+    }
+    if (!sameUri(segment, row, readUri)) {
       continue;
     }
     tie = distance === bestDistance;
@@ -249,13 +276,21 @@ export class LinkUnderlineTracker {
     return had;
   }
 
-  // 重算结果整体替换已画集合（签名取自当前行）；返回几何是否变化。
-  replace(segments: readonly LinkUnderlineSegment[], rows: readonly GhosttyRenderRow[]): boolean {
+  // 重算结果整体替换已画集合（签名取自当前行，OSC 8 段经 readUri 记下 URI）；返回几何是否变化。
+  replace(
+    segments: readonly LinkUnderlineSegment[],
+    rows: readonly GhosttyRenderRow[],
+    readUri?: ExplicitUriReader
+  ): boolean {
     const changed = !sameGeometry(this.kept, segments);
     const next = this.spare;
     next.length = 0;
     for (const segment of segments) {
-      next.push(captureSegment(segment, rowAt(rows, segment.row)));
+      const tracked = captureSegment(segment, rowAt(rows, segment.row));
+      if (tracked.explicit && readUri) {
+        tracked.uri = readUri(segment.row, segment) ?? '';
+      }
+      next.push(tracked);
     }
     this.spare = this.kept;
     this.kept = next;
@@ -263,7 +298,13 @@ export class LinkUnderlineTracker {
   }
 
   // shift = 旧 offset − 新 offset（同一绝对行在视口内的行号变化）；返回已画集合是否变化。
-  advance(shift: number, rows: readonly GhosttyRenderRow[], scrolled: boolean): boolean {
+  // readUri 只在搬移 OSC 8 段时调用。
+  advance(
+    shift: number,
+    rows: readonly GhosttyRenderRow[],
+    scrolled: boolean,
+    readUri?: ExplicitUriReader
+  ): boolean {
     if (this.kept.length === 0) {
       return false;
     }
@@ -273,7 +314,7 @@ export class LinkUnderlineTracker {
     let changed = shift !== 0;
     for (const segment of this.kept) {
       segment.row += shift;
-      const verdict = checkSegment(segment, rows, scrolled);
+      const verdict = checkSegment(segment, rows, scrolled, readUri);
       if (verdict === KEEP) {
         next.push(segment);
         continue;
@@ -284,14 +325,18 @@ export class LinkUnderlineTracker {
       }
     }
     if (this.dropped.length > 0) {
-      this.relocate(rows, next);
+      this.relocate(rows, next, readUri);
     }
     this.spare = this.kept;
     this.kept = next;
     return changed;
   }
 
-  private relocate(rows: readonly GhosttyRenderRow[], next: TrackedLinkSegment[]): void {
+  private relocate(
+    rows: readonly GhosttyRenderRow[],
+    next: TrackedLinkSegment[],
+    readUri: ExplicitUriReader | undefined
+  ): void {
     const dirtyRows = this.dirtyRows;
     dirtyRows.length = 0;
     for (const row of rows) {
@@ -300,7 +345,7 @@ export class LinkUnderlineTracker {
       }
     }
     for (const segment of this.dropped) {
-      const target = nearestMatchingRow(segment, dirtyRows);
+      const target = nearestMatchingRow(segment, dirtyRows, readUri);
       if (target === null || overlapsAny(next, target, segment.startCol, segment.endCol)) {
         continue;
       }

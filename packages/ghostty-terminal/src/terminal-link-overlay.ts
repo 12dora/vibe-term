@@ -1,4 +1,4 @@
-import { LinkUnderlineTracker } from './link-underline-tracker';
+import { type ExplicitUriReader, LinkUnderlineTracker } from './link-underline-tracker';
 import type { LinkViewState, TerminalLinkResolver } from './terminal-link-resolver';
 import type { LinkUnderlineSegment } from './terminal-links';
 import { ThrottledTask } from './terminal-render-loop';
@@ -42,6 +42,14 @@ export class TerminalLinkOverlay {
   private drawnOffset = -1;
   private paintedGeneration = -1;
   private readonly tracker = new LinkUnderlineTracker();
+  // 搬移 OSC 8 段时读目标行的 URI：只在内核与已渲染行一致时读，否则当作读不到（只丢不搬）。
+  private readonly relocationUri: ExplicitUriReader = (row, segment) => {
+    const view = this.host.view();
+    if (!view.synced) {
+      return null;
+    }
+    return this.links.explicitUriAt(view, view.offset + row, segment.startCol, segment.endCol);
+  };
 
   constructor(
     private readonly links: TerminalLinkResolver,
@@ -132,7 +140,9 @@ export class TerminalLinkOverlay {
         return;
       }
     }
-    const changed = this.tracker.replace(this.links.segments(view), view.rows);
+    const changed = this.tracker.replace(this.links.segments(view), view.rows, (row, segment) =>
+      this.links.explicitUriAt(view, view.offset + row, segment.startCol, segment.endCol)
+    );
     this.drawnOffset = offset;
     if (changed || this.layerStale(target)) {
       this.paint(target);
@@ -145,7 +155,12 @@ export class TerminalLinkOverlay {
     rows: readonly GhosttyRenderRow[]
   ): void {
     const scrolled = offset !== this.drawnOffset;
-    const changed = this.tracker.advance(this.drawnOffset - offset, rows, scrolled);
+    const changed = this.tracker.advance(
+      this.drawnOffset - offset,
+      rows,
+      scrolled,
+      this.relocationUri
+    );
     this.drawnOffset = offset;
     if (changed || this.layerStale(target)) {
       this.paint(target);

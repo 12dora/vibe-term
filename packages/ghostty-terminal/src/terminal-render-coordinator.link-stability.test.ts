@@ -159,4 +159,30 @@ describe('TUI 重绘期间链接下划线稳定', () => {
       harness.dispose();
     }
   });
+
+  test('alt screen 整屏上移一行：OSC 8 段按同 URI 当帧搬到新行，URI 不同则丢弃', async () => {
+    const docs = (uri: string) => `see \x1b]8;;${uri}\x1b\\Docs Label\x1b]8;;\x1b\\ end`;
+    const harness = await createHarness(
+      `\x1b[?1049h\x1b[Htop\r\n${docs('https://example.com/docs')}\r\nbottom`
+    );
+    try {
+      harness.coordinator.renderNow();
+      harness.updateOverlay();
+      const segment = { row: 1, startCol: 4, endCol: 13 };
+      expect(harness.drawn.at(-1)).toEqual([segment]);
+
+      harness.write(
+        `\x1b[1;1H\x1b[2K${docs('https://example.com/docs')}\x1b[2;1H\x1b[2Kbottom\x1b[3;1H\x1b[2K`
+      );
+      expect(harness.counts.cleared).toBe(0);
+      expect(harness.drawn.at(-1)).toEqual([{ ...segment, row: 0 }]);
+
+      harness.write(
+        `\x1b[1;1H\x1b[2Kbottom\x1b[2;1H\x1b[2K${docs('javascript:alert(1)')}\x1b[3;1H`
+      );
+      expect(harness.counts.cleared).toBe(1);
+    } finally {
+      harness.dispose();
+    }
+  });
 });

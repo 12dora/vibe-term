@@ -72,6 +72,19 @@ export class TerminalLinkResolver {
     return view.rows.some((row) => !this.explicit.resolved(row.cells));
   }
 
+  // line 行上恰好覆盖 [startCol, endCol] 的 OSC 8 段 URI。按 view.synced 规则取：不同步时只用
+  // 按 cells 身份缓存的结果、不读内核；读不到或被拒（''）返回 null。
+  explicitUriAt(
+    view: LinkViewState,
+    line: number,
+    startCol: number,
+    endCol: number
+  ): string | null {
+    const spans = this.explicit.source(view.rows, view.offset, view.synced)(line);
+    const span = spans.find((item) => item.startCol === startCol && item.endCol === endCol);
+    return span?.uri ? span.uri : null;
+  }
+
   clearMatches(): void {
     this.matches.clear();
   }

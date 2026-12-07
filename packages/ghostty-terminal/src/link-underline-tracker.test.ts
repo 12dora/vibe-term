@@ -231,7 +231,7 @@ describe('LinkUnderlineTracker 审查补充', () => {
     expect(tracker.segments()).toEqual([]);
   });
 
-  test('含 OSC 8 格子的段不搬移，只丢弃', () => {
+  test('含 OSC 8 格子的段未记下 URI（不给 readUri）时不搬移，只丢弃', () => {
     const rows = (lines: string[], dirty: number[]) =>
       lines.map((text, y) =>
         line(y, text, {
@@ -254,5 +254,78 @@ describe('LinkUnderlineTracker 审查补充', () => {
     next[1]?.cells.splice(27, 1, { ...boundary, text: '', hasText: false });
     expect(tracker.advance(0, next, false)).toBeFalse();
     expect(tracker.segments()).toEqual([URL_SEGMENT]);
+  });
+});
+
+describe('LinkUnderlineTracker OSC 8 段按 URI 搬移', () => {
+  const labelRows = (lines: string[], dirty: number[]) =>
+    lines.map((text, y) =>
+      line(y, text, {
+        dirty: dirty.includes(y),
+        link: text === 'LABEL Docs' ? [6, 9] : undefined,
+      })
+    );
+  const segment = { row: 1, startCol: 6, endCol: 9 };
+  const DOCS = 'https://example.com/docs';
+
+  // uris[y] 是第 y 行该列区间的 URI；null 表示读不到（如内核不同步）。
+  function reader(uris: (string | null)[]) {
+    const calls: number[] = [];
+    const read = (row: number) => {
+      calls.push(row);
+      return uris[row] ?? null;
+    };
+    return { read, calls };
+  }
+
+  function drawn() {
+    const tracker = new LinkUnderlineTracker();
+    const source = labelRows(['a', 'LABEL Docs', 'b'], []);
+    tracker.replace([segment], source, reader([null, DOCS]).read);
+    return tracker;
+  }
+
+  test('整屏上移且目标行 URI 相同：当帧搬到新行', () => {
+    const tracker = drawn();
+    const target = reader([DOCS, null, null]);
+    const shifted = labelRows(['LABEL Docs', 'b', 'c'], [0, 1, 2]);
+    expect(tracker.advance(0, shifted, false, target.read)).toBeTrue();
+    expect(tracker.segments()).toEqual([{ ...segment, row: 0 }]);
+    expect(target.calls).toEqual([0]);
+  });
+
+  test('目标行文字相同但 URI 不同（javascript:）：丢弃', () => {
+    const tracker = drawn();
+    const target = reader(['javascript:alert(1)', null, null]);
+    const shifted = labelRows(['LABEL Docs', 'b', 'c'], [0, 1, 2]);
+    expect(tracker.advance(0, shifted, false, target.read)).toBeTrue();
+    expect(tracker.segments()).toEqual([]);
+  });
+
+  test('读不到目标行 URI（内核不同步）：丢弃', () => {
+    const tracker = drawn();
+    const target = reader([null, null, null]);
+    const shifted = labelRows(['LABEL Docs', 'b', 'c'], [0, 1, 2]);
+    expect(tracker.advance(0, shifted, false, target.read)).toBeTrue();
+    expect(tracker.segments()).toEqual([]);
+    expect(target.calls).toEqual([0]);
+  });
+
+  test('画下时 URI 未知：不搬移，也不去读目标行', () => {
+    const tracker = new LinkUnderlineTracker();
+    tracker.replace([segment], labelRows(['a', 'LABEL Docs', 'b'], []), reader([]).read);
+    const target = reader([DOCS, null, null]);
+    const shifted = labelRows(['LABEL Docs', 'b', 'c'], [0, 1, 2]);
+    expect(tracker.advance(0, shifted, false, target.read)).toBeTrue();
+    expect(tracker.segments()).toEqual([]);
+    expect(target.calls).toEqual([]);
+  });
+
+  test('签名不吻合的行不读 URI；段未变的帧不读 URI', () => {
+    const tracker = drawn();
+    const target = reader([DOCS, DOCS, DOCS]);
+    const unchanged = labelRows(['x', 'LABEL Docs', 'y'], [0, 1, 2]);
+    expect(tracker.advance(0, unchanged, false, target.read)).toBeFalse();
+    expect(target.calls).toEqual([]);
   });
 });

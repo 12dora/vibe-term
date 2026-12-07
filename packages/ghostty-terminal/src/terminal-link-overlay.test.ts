@@ -63,6 +63,19 @@ function row(y: number, dirty = false, text = ''): GhosttyRenderRow {
   return { y, dirty, wrap: false, wrapContinuation: false, text, cells };
 }
 
+// 带链接的行在链接列上打 OSC 8 标记。
+function explicitRows(rows: GhosttyRenderRow[]): GhosttyRenderRow[] {
+  for (const item of rows) {
+    if (item.text !== LINK_LINE) continue;
+    item.cells = item.cells.map((cell) =>
+      cell.x >= LINK_SEGMENT.startCol && cell.x <= LINK_SEGMENT.endCol
+        ? { ...cell, hasHyperlink: true }
+        : cell
+    );
+  }
+  return rows;
+}
+
 // 4 行视口；默认第 2 行是带链接的行，dirty 列出的行标脏，lines 覆盖对应行的文字。
 function screen(dirty: number[] = [], lines: Record<number, string> = {}): GhosttyRenderRow[] {
   return [0, 1, 2, 3].map((y) =>
@@ -71,7 +84,8 @@ function screen(dirty: number[] = [], lines: Record<number, string> = {}): Ghost
 }
 
 function createHarness() {
-  const calls = { warm: 0, segments: 0, renders: 0 };
+  const calls = { warm: 0, segments: 0, renders: 0, uriReads: 0 };
+  const uris = new Map<number, string>();
   let unresolved = false;
   const drawn: LinkUnderlineSegment[][] = [];
   let cleared = 0;
@@ -88,6 +102,10 @@ function createHarness() {
       return segments;
     },
     hasUnresolved: () => unresolved,
+    explicitUriAt: (_view: LinkViewState, line: number) => {
+      calls.uriReads += 1;
+      return uris.get(line) ?? null;
+    },
   } as unknown as TerminalLinkResolver;
   const overlay = new TerminalLinkOverlay(links, {
     target: () => ({
@@ -118,6 +136,7 @@ function createHarness() {
     setUnresolved: (next: boolean) => {
       unresolved = next;
     },
+    uris,
     wipeLayer: () => {
       generation += 1;
     },
@@ -323,5 +342,44 @@ describe('TerminalLinkOverlay 避开输出流', () => {
     harness.view.synced = true;
     harness.overlay.afterRows(harness.view);
     expect(harness.calls.warm).toBe(1);
+  });
+});
+
+describe('TerminalLinkOverlay OSC 8 段整屏上移', () => {
+  const DOCS = 'https://example.com/docs';
+  const shifted = () => explicitRows(screen([0, 1, 2, 3], { 1: LINK_LINE, 2: 'row 3', 3: '' }));
+
+  function drawnExplicit() {
+    const harness = createHarness();
+    harness.view.rows = explicitRows(screen());
+    harness.uris.set(2, DOCS);
+    harness.overlay.update(0);
+    expect(harness.drawn).toHaveLength(1);
+    harness.uris.clear();
+    harness.uris.set(1, DOCS);
+    return harness;
+  }
+
+  test('内核同步且目标行 URI 相同：当帧搬到新行，不清层', () => {
+    const harness = drawnExplicit();
+    harness.overlay.afterRender(0, shifted());
+    expect(harness.cleared()).toBe(0);
+    expect(harness.drawn.at(-1)).toEqual([{ ...LINK_SEGMENT, row: 1 }]);
+  });
+
+  test('内核不同步：不读 URI，丢弃该段', () => {
+    const harness = drawnExplicit();
+    const reads = harness.calls.uriReads;
+    harness.view.synced = false;
+    harness.overlay.afterRender(0, shifted());
+    expect(harness.calls.uriReads).toBe(reads);
+    expect(harness.cleared()).toBe(1);
+  });
+
+  test('目标行 URI 不同：丢弃该段', () => {
+    const harness = drawnExplicit();
+    harness.uris.set(1, 'javascript:alert(1)');
+    harness.overlay.afterRender(0, shifted());
+    expect(harness.cleared()).toBe(1);
   });
 });
