@@ -236,6 +236,19 @@ function measureLive(manager: PeerManager, nodeId: string, ms: number): void {
   live.rttMs = live.rtt.score(now);
 }
 
+/**
+ * 等 live 的首个真实 pong 样本到达后再垫一个慢样本（共 2 个，仍只是临时评分）。
+ * 首个 DC pong 是真实耗时，负载下可能比 relay 首个样本慢出 margin，A16 初选就留在 relay、
+ * 要等 5 s 后的下一个 ping 槽；垫高 relay 的临时分后，DC 首个 pong 必然同档或更快，按 rank 接管。
+ */
+async function slowLiveProvisional(manager: PeerManager, nodeId: string, ms: number) {
+  const state = (manager as unknown as { state: PeerManagerState }).state;
+  const count = () => state.live.get(nodeId)?.rtt.sampleCount(state.scheduler.now()) ?? 0;
+  await waitUntil(() => count() >= 1);
+  expect(count()).toBe(1);
+  state.live.get(nodeId)?.rtt.record(ms, state.scheduler.now());
+}
+
 /** 对端全部打开路径的传输（live + standby）。 */
 function pathTransports(manager: PeerManager, nodeId: string): string[] {
   return (manager.linkDetailOf(nodeId).paths ?? []).map((row) => row.transport);
@@ -2001,6 +2014,8 @@ describe('PeerManager', () => {
     await waitUntil(() => managerLarge.quiesceCapableOf(small.nodeId));
     await waitUntil(() => managerSmall.quiesceCapableOf(large.nodeId));
     await markPeerActive(relayLarge);
+    await slowLiveProvisional(managerLarge, small.nodeId, 60_000);
+    await slowLiveProvisional(managerSmall, large.nodeId, 60_000);
     managerLarge.notifyPeerEndpointsChanged(small.nodeId);
     await waitUntil(() => pathTransports(managerLarge, small.nodeId).includes('dc'), 5_000);
     await waitUntil(() => pathTransports(managerSmall, large.nodeId).includes('dc'), 5_000);
