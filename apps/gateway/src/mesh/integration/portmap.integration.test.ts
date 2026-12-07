@@ -3,7 +3,6 @@ import { type AddressInfo, type Socket, createServer } from 'node:net';
 import {
   INITIAL_STREAM_WINDOW,
   type LinkSession,
-  MAX_DATA_SEND_PAYLOAD,
   createInMemoryLinkPair,
 } from '@vibeterm/shared/link';
 import type { AuthDb } from '../../auth/types';
@@ -108,6 +107,8 @@ function pseudoRandom(size: number, seed: number): Uint8Array {
 }
 
 const KEEP_CHUNKS_LIMIT = 8 * 1024 * 1024;
+/** Bun 的 socket 单次 `data` 上限：uSockets 共享接收缓冲 `LIBUS_RECV_BUFFER_LENGTH`（512 KiB）。 */
+const BUN_SOCKET_READ_MAX = 512 * 1024;
 
 function fnv1a(bytes: Uint8Array, seed = 2_166_136_261): number {
   let hash = seed >>> 0;
@@ -458,9 +459,10 @@ describe('portmap mesh integration', () => {
     const pushed = client.send(payload).catch(() => {});
     const stalled = await waitBytesOutPlateau(() => manager.get(map.id).bytesOut);
     const dto = manager.get(map.id);
-    // 泵队列：高水位停读之后最多再收一块 socket 数据。Bun 没有 SO_* 访问器，
-    // 不能从运行时量内核缓冲；目标暂停不读，应用层只剩 pendingBytes + mux 未确认窗口。
-    expect(dto.pendingBytes ?? 0).toBeLessThanOrEqual(PENDING_HIGH_WATER + MAX_DATA_SEND_PAYLOAD);
+    // 泵队列：越过高水位的那一块入队后立即 pause()，Bun 停读即时生效，之后不再有 data；
+    // 入队前 pendingBytes < 高水位，单块不超过一次 socket 读，所以上限是两者之和（不含）。
+    // Bun 没有 SO_* 访问器，不能从运行时量内核缓冲；目标暂停不读，应用层只剩 pendingBytes + mux 未确认窗口。
+    expect(dto.pendingBytes ?? 0).toBeLessThan(PENDING_HIGH_WATER + BUN_SOCKET_READ_MAX);
     const unacked = lastMux.current?.stats?.().unacked ?? 0;
     expect(unacked).toBeLessThanOrEqual(INITIAL_STREAM_WINDOW);
     expect(stalled).toBeGreaterThan(0);
