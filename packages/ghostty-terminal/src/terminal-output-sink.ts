@@ -158,7 +158,8 @@ export class TerminalOutputSink {
       this.parse(data);
       return;
     }
-    const size = typeof data === 'string' ? data.length : data.byteLength;
+    // 字符串按 UTF-8 上界估算（每个 UTF-16 码元至多 3 字节）：内核解析的是编码后的字节
+    const size = typeof data === 'string' ? data.length * 3 : data.byteLength;
     if (this.pendingBytes + size > MAX_PENDING_OUTPUT_BYTES) {
       this.overflow(data);
       return;

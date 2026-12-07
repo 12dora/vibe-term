@@ -567,6 +567,73 @@ describe('TerminalInputBridge 鼠标跟踪互斥（xterm 语义）', () => {
     expect(tracking()).toEqual([1003]);
   });
 
+  test('主屏上冗余的退出备用屏（防御性 rmcup）不关主屏程序开的跟踪', () => {
+    const { bridge, sink, tracking } = createKernel();
+
+    sink.write('\x1b[?1003h\x1b[?1006h');
+    sink.write('\x1b[?1049l');
+    expect(bridge.isAltScreenActive()).toBe(false);
+    expect(tracking()).toEqual([1003]);
+
+    sink.write('\x1b[?1000h$ \x1b[?47l\x1b[?1047l');
+    expect(tracking()).toEqual([1000]);
+  });
+
+  test('快照恢复进备用屏后，按内核校准：之后退出备用屏照常清掉跟踪', () => {
+    const { bridge, sink, tracking } = createKernel();
+
+    bridge.restoreModeSnapshot({
+      ...bridge.exportModeSnapshot(),
+      altScreen1049: true,
+      mouseAny: true,
+    });
+    expect(bridge.isAltScreenActive()).toBe(true);
+    expect(tracking()).toEqual([1003]);
+
+    sink.write('\x1b[?1049l');
+    expect(tracking()).toEqual([]);
+  });
+
+  test('ESC / CSI 中途的 C0 与 DEL 不打断序列（与内核一致）', () => {
+    const { sink, tracking, kernelTracking } = createKernel();
+
+    sink.write('\x1b[?1000h');
+    sink.write('\x1b\x00[?1003h');
+    expect(tracking()).toEqual([1003]);
+
+    sink.write('\x1b[\x7f?1002h');
+    expect(tracking()).toEqual([1002]);
+
+    sink.write('\x1b[\x07?1002l');
+    expect(tracking()).toEqual([]);
+    expect(kernelTracking()).toEqual([]);
+  });
+
+  test('参数超过 24 个的 CSI 与内核一样整条忽略', () => {
+    const { sink, tracking, kernelTracking } = createKernel();
+
+    sink.write('\x1b[?1000h');
+    sink.write(`\x1b[?${'1;'.repeat(24)}1003l`);
+    expect(kernelTracking()).toEqual([1000]);
+    expect(tracking()).toEqual([1000]);
+
+    sink.write(`\x1b[?${'1;'.repeat(23)}1003h`);
+    expect(tracking()).toEqual([1003]);
+  });
+
+  test('OSC / DCS / APC 字符串：内容字节不算模式变更，串内 ESC 与内核一样开始新序列', () => {
+    const { sink, tracking, kernelTracking } = createKernel();
+
+    sink.write('\x1b[?1000h');
+    sink.write('\x1b]0;[?1000l\x07\x1bP[?1000l\x1b\\\x1b_[?1000l\x1b\\');
+    expect(kernelTracking()).toEqual([1000]);
+    expect(tracking()).toEqual([1000]);
+
+    // tmux 透传把内层 ESC 加倍：第二个 ESC 结束 DCS 并开始真正的 CSI，内核照样执行
+    sink.write('\x1bPtmux;\x1b\x1b[?1003h\x1b\\');
+    expect(tracking()).toEqual([1003]);
+  });
+
   test('字符集指定等 ESC 中间字节序列不被误认成 RIS', () => {
     const { sink, tracking } = createKernel();
 

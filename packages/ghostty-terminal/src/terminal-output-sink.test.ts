@@ -213,6 +213,21 @@ describe('TerminalOutputSink 隐藏期间积压', () => {
     expect(harness.written).toEqual([]);
   });
 
+  test('字符串按 UTF-8 上界计入积压：码元数不到上限的中文串同样溢出', () => {
+    const harness = createSink();
+    let overflows = 0;
+    harness.sink.onOverflow(() => {
+      overflows += 1;
+    });
+    harness.sink.setSuspended(true);
+    const text = '中'.repeat(MAX_PENDING_OUTPUT_BYTES / 2);
+    expect(text.length).toBeLessThan(MAX_PENDING_OUTPUT_BYTES);
+    expect(new TextEncoder().encode(text).byteLength).toBeGreaterThan(MAX_PENDING_OUTPUT_BYTES);
+
+    harness.sink.write(text);
+    expect(overflows).toBe(1);
+  });
+
   test('溢出后切回可见：缺口后的字节不进内核，再催一次重同步；快照落地后恢复', () => {
     const harness = createSink();
     let overflows = 0;

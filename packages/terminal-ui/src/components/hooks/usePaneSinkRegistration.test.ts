@@ -8,6 +8,7 @@ import {
   type GatewayPaneHistoryPage,
   type GatewayPaneScreenSnapshot,
   type GatewayTransportCommand,
+  type PaneSink,
   PaneSinkRegistry,
   createSharedGatewayTransport,
 } from '@vibeterm/ws-client';
@@ -235,7 +236,13 @@ function setup() {
   const runIdle = () => {
     for (const handler of idles.splice(0)) handler();
   };
-  return { transport, paneSinks, historyRequests, state, host, render, runIdle };
+  const sinks: PaneSink[] = [];
+  const register = paneSinks.registerPaneSink.bind(paneSinks);
+  paneSinks.registerPaneSink = (deviceId, paneId, sink) => {
+    sinks.push(sink);
+    return register(deviceId, paneId, sink);
+  };
+  return { transport, paneSinks, sinks, historyRequests, state, host, render, runIdle };
 }
 
 describe('usePaneSinkRegistration', () => {
@@ -303,6 +310,42 @@ describe('usePaneSinkRegistration', () => {
       nextCursor: null,
     });
     expect(harness.state.writes).toEqual(['live', 'live']);
+    harness.host.unmount();
+  });
+
+  test('history 页结果区分重写 / 推迟落地 / 无需重写', () => {
+    const harness = setup();
+    harness.transport.publish({ type: 'state-feed-mode', mode: 'canonical' });
+    harness.render();
+    const sink = harness.sinks.at(-1);
+    const page: GatewayPaneHistoryPage = {
+      deviceId: 'dev',
+      paneId: '%1',
+      paneEpoch: PANE_EPOCH,
+      historyEpoch: HISTORY_EPOCH,
+      lineStart: 0,
+      lineEnd: 100,
+      truncated: false,
+      data: new Uint8Array(1),
+      nextCursor: null,
+    };
+
+    harness.state.outcome = { accepted: true, stale: false, rewritten: true };
+    expect(sink?.onHistoryPage?.(page)).toBe('rewritten');
+
+    // 例如部分落地之后撞上预算：没有待落地的页，终端也没被重写
+    harness.state.outcome = { accepted: false, stale: false, rewritten: false };
+    harness.state.deferredHistory = false;
+    expect(sink?.onHistoryPage?.(page)).toBe('noop');
+
+    harness.state.outcome = { accepted: true, stale: false, rewritten: false };
+    harness.state.altScreen = true;
+    harness.state.deferredHistory = true;
+    expect(sink?.onHistoryPage?.(page)).toBe('deferred');
+
+    harness.state.outcome = { accepted: false, stale: true, rewritten: false };
+    harness.state.deferredHistory = false;
+    expect(sink?.onHistoryPage?.(page)).toBe('noop');
     harness.host.unmount();
   });
 

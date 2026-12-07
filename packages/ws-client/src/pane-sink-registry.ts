@@ -13,11 +13,18 @@ import type {
   GatewayTerminalData,
 } from './transport';
 
+/**
+ * sink 处理一页 history 的结果：
+ * - rewritten：本次回调重写了终端（reset 后重写快照 + history），注册表随后回放快照以来的 live 帧；
+ * - deferred：最后一次落地因备用屏推迟，回放缓存留着，等 rewritePaneHistory 补上；
+ * - noop：终端没被重写，也没有推迟的落地（分页结束时注册表即停止跟踪回放缓存）。
+ */
+export type PaneHistoryPageResult = 'rewritten' | 'deferred' | 'noop';
+
 export interface PaneSink {
   onOutput(data: Uint8Array, frame?: GatewayTerminalData): void;
   onScreenSnapshot?(snapshot: GatewayPaneScreenSnapshot): void;
-  /** 返回 true 当且仅当本次回调重写了终端（reset 后重写快照 + history），注册表随后回放快照以来的 live 帧 */
-  onHistoryPage?(page: GatewayPaneHistoryPage): boolean;
+  onHistoryPage?(page: GatewayPaneHistoryPage): PaneHistoryPageResult;
   onRebase?(reason: GatewayRebaseReason): void;
 }
 
@@ -81,7 +88,7 @@ export class PaneSinkRegistry {
       this.pending.delete(key);
       if (state.rebase) sink.onRebase?.(state.rebase);
       if (state.screen) sink.onScreenSnapshot?.(state.screen);
-      for (const page of state.historyPages) sink.onHistoryPage?.(page);
+      this.replayPendingHistory(deviceId, paneId, sink, state.historyPages);
       // 缓冲的 live 字节只有跟在画面基线（截屏）之后回放才有意义；没有基线时它们是
       // 任意时刻的流中片段，写进全新空终端只会闪现陈旧乱码（挂载后总会重新拉快照，丢弃无损）。
       if (state.screen) {
@@ -162,23 +169,43 @@ export class PaneSinkRegistry {
     }
     this.outputs.flush(key);
     const sink = this.sinks.get(key);
-    let rewritten = false;
-    if (sink?.onHistoryPage) {
-      rewritten = sink.onHistoryPage(page) === true;
-    } else {
-      const state = this.getPending(key);
-      if (state.historyPages.length >= MAX_PENDING_HISTORY_PAGES) {
-        state.historyPages = [];
-        state.screen = null;
-        state.rebase = 'resource_exhausted';
-        this.canonicalReplay.invalidatePane(page.deviceId, page.paneId, 'resource_exhausted');
-      } else {
-        state.historyPages.push(page);
-      }
+    if (!sink?.onHistoryPage) {
+      this.bufferPendingHistoryPage(key, page);
+      return;
     }
-    if (!rewritten) return;
-    if (canonicalReplay.final) this.canonicalReplay.release(page.deviceId, page.paneId);
-    this.replayFrames(key, canonicalReplay.frames);
+    const result = sink.onHistoryPage(page);
+    if (canonicalReplay.final && result !== 'deferred') {
+      this.canonicalReplay.release(page.deviceId, page.paneId);
+    }
+    if (result === 'rewritten') this.replayFrames(key, canonicalReplay.frames);
+  }
+
+  private bufferPendingHistoryPage(key: string, page: GatewayPaneHistoryPage): void {
+    const state = this.getPending(key);
+    if (state.historyPages.length >= MAX_PENDING_HISTORY_PAGES) {
+      state.historyPages = [];
+      state.screen = null;
+      state.rebase = 'resource_exhausted';
+      this.canonicalReplay.invalidatePane(page.deviceId, page.paneId, 'resource_exhausted');
+      return;
+    }
+    state.historyPages.push(page);
+  }
+
+  /**
+   * 挂载前缓冲的页交给新 sink。快照以来的 live 帧由随后的 pending 输出回放补上，这里不回放；
+   * 缓冲的最后一页若结束了分页（分页结束后的页不会入缓冲），除非落地被推迟，否则停止跟踪回放缓存。
+   */
+  private replayPendingHistory(
+    deviceId: string,
+    paneId: string,
+    sink: PaneSink,
+    pages: readonly GatewayPaneHistoryPage[]
+  ): void {
+    if (pages.length === 0) return;
+    let result: PaneHistoryPageResult = 'noop';
+    for (const page of pages) result = sink.onHistoryPage?.(page) ?? 'noop';
+    if (result !== 'deferred') this.canonicalReplay.release(deviceId, paneId);
   }
 
   /**

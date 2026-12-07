@@ -2936,7 +2936,7 @@ describe('GhosttyTerminalController 模式查询缓存', () => {
   });
 
   // xterm.js 与 ghostty 内核退出备用屏都不动跟踪模式；VibeTerm 按输出流里的 DECRST 47/1047/1049
-  // 主动关掉，免得 TUI 的上报泄漏给 shell。判定看字节本身，不再对比写入前后的 alt-screen 位。
+  // 主动关掉，免得 TUI 的上报泄漏给 shell。判定看字节本身，备用屏起点按创建时的内核状态校准。
   test('退出 alt-screen 仍会清掉鼠标上报模式', async () => {
     dom = installCanvasDom();
     const bindings = createFakeBindings();

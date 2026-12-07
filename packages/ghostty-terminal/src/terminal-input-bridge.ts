@@ -93,6 +93,11 @@ export class TerminalInputBridge {
       ...timing,
       emit: (payload) => this.host.emitData(payload),
     });
+    // 扫描器按流跟踪备用屏，起点按内核校准（宿主此刻还没有输出 sink，直接问内核）
+    this.outputModes.reset(
+      bindings.isTerminalModeEnabled(handles.terminal, GHOSTTY_MODE_ALT_SCREEN) ||
+        bindings.isTerminalModeEnabled(handles.terminal, GHOSTTY_MODE_ALT_SCREEN_SAVE)
+    );
   }
 
   // 挂起的滚轮上报字节必须在任何其他输入之前落地，否则顺序与用户操作相反。
@@ -188,7 +193,8 @@ export class TerminalInputBridge {
 
   // 鼠标跟踪模式（9/1000/1002/1003）在 xterm 里是互斥的单一协议，内核却逐位独立记录：
   // DECRST 1000 之后残留的 1003 会让悬停继续上报。每次写入后按扫描出的净效果把内核纠正成
-  // 恰好一个（或零个）协议；离开备用屏后仍在主屏时一并关掉，免得 TUI 的上报泄漏给 shell。
+  // 恰好一个（或零个）协议；从备用屏退回主屏时一并关掉，免得 TUI 的上报泄漏给 shell
+  // （是否真的在备用屏由扫描器按流跟踪，主屏上冗余的 rmcup 不动主屏程序开的跟踪）。
   applyOutputModeEffects(data: string | Uint8Array): void {
     const effect = this.outputModes.scan(data);
     if (!effect) {
@@ -211,10 +217,10 @@ export class TerminalInputBridge {
     this.invalidateModeCache();
   }
 
-  // 内核模式被流外改写（RIS、快照模式恢复）后调用：扫描器丢掉半截序列，内核里若同时开着
-  // 多个跟踪模式（旧快照位图）只留能力最强的一个。
+  // 内核模式被流外改写（RIS、快照模式恢复）后调用：扫描器丢掉半截序列并按内核校准备用屏状态，
+  // 内核里若同时开着多个跟踪模式（旧快照位图）只留能力最强的一个。
   reconcileTrackingModes(): void {
-    this.outputModes.reset();
+    this.outputModes.reset(this.isAltScreenActive());
     let strongest = -1;
     for (let index = 0; index < MOUSE_TRACKING_MODES.length; index += 1) {
       if (this.isModeEnabled(MOUSE_TRACKING_MODES[index] as number)) strongest = index;

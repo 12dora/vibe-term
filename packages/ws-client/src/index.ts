@@ -82,7 +82,11 @@ export {
   type SharedGatewayTransportOptions,
 } from './transport';
 
-export { PaneSinkRegistry, type PaneSink } from './pane-sink-registry';
+export {
+  PaneSinkRegistry,
+  type PaneHistoryPageResult,
+  type PaneSink,
+} from './pane-sink-registry';
 
 export {
   generateSelectToken,

@@ -72,10 +72,10 @@ function usePaneSinkFor(
       onHistoryPage: (page) => {
         // 先入账再续发：游标要等 applyHistoryPage 推进后才指向更旧的一页
         const outcome = surfaceRef.current?.applyHistoryPage(page);
-        if (outcome?.stale) return false;
-        const flushed = backfillRef.current?.handlePageArrived() ?? false;
+        const flushed = !outcome?.stale && (backfillRef.current?.handlePageArrived() ?? false);
         // 只有本次回调真的重写了终端，注册表才回放快照后的 live 帧；否则那些帧已在终端上，再写就重了
-        return Boolean(outcome?.rewritten) || flushed;
+        if (outcome?.rewritten || flushed) return 'rewritten';
+        return surfaceRef.current?.hasDeferredHistory() ? 'deferred' : 'noop';
       },
       onRebase: (reason) => surfaceRef.current?.rebase(reason),
     };

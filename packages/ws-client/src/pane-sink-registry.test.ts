@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
+  type PaneHistoryPageResult,
   type PaneSink,
   PaneSinkRegistry,
   cleanupDevicePaneState,
@@ -188,7 +189,7 @@ describe('pane-sink-registry', () => {
       onHistoryPage: (page) => {
         events.push('history');
         rendered = `${new TextDecoder().decode(page.data)}screen`;
-        return true;
+        return 'rewritten';
       },
       onOutput: (data) => {
         events.push('live');
@@ -234,7 +235,7 @@ describe('pane-sink-registry', () => {
     let outputs = 0;
     registry.registerPaneSink('dev', '%4', {
       onScreenSnapshot() {},
-      onHistoryPage: () => false,
+      onHistoryPage: () => 'noop',
       onOutput: () => {
         outputs += 1;
       },
@@ -276,7 +277,7 @@ describe('pane-sink-registry', () => {
     let outputs = 0;
     registry.registerPaneSink('dev', '%4', {
       onScreenSnapshot() {},
-      onHistoryPage: () => undefined as unknown as boolean,
+      onHistoryPage: () => undefined as unknown as PaneHistoryPageResult,
       onOutput: () => {
         outputs += 1;
       },
@@ -323,7 +324,7 @@ describe('pane-sink-registry', () => {
       registry.registerPaneSink('dev', '%4', {
         onOutput: (data) => writes.push(new TextDecoder().decode(data)),
         onScreenSnapshot() {},
-        onHistoryPage: () => false,
+        onHistoryPage: () => 'deferred',
         onRebase: (reason) => rebases.push(reason),
       });
       registry.dispatchPaneScreenSnapshot({
@@ -409,6 +410,112 @@ describe('pane-sink-registry', () => {
     });
   });
 
+  describe('分页结束后停止跟踪回放缓存（除非落地被推迟）', () => {
+    const paneEpoch = new Uint8Array(16).fill(5);
+    const historyEpoch = new Uint8Array(16).fill(6);
+
+    function finalHarness(results: PaneHistoryPageResult[]) {
+      // 回放预算 4 字节：仍在跟踪时，之后 7 字节的 live 帧会把缓存打成 resource_exhausted
+      const registry = new PaneSinkRegistry({
+        canonicalReplayMaxBytes: 4,
+        outputCoalescer: { schedule: (flush) => flush() },
+      });
+      const writes: string[] = [];
+      const rebases: string[] = [];
+      let pageIndex = 0;
+      const sink: PaneSink = {
+        onOutput: (data) => writes.push(new TextDecoder().decode(data)),
+        onScreenSnapshot() {},
+        onHistoryPage: () => results[Math.min(pageIndex++, results.length - 1)] ?? 'noop',
+        onRebase: (reason) => rebases.push(reason),
+      };
+      const snapshot = () =>
+        registry.dispatchPaneScreenSnapshot({
+          ...screen('dev', '%4', paneEpoch, 'screen'),
+          historyCursor: { paneEpoch, historyEpoch, beforeLine: 20 },
+        });
+      const page = (lineStart: number, lineEnd: number, final: boolean) =>
+        registry.dispatchPaneHistoryPage({
+          deviceId: 'dev',
+          paneId: '%4',
+          paneEpoch,
+          historyEpoch,
+          lineStart,
+          lineEnd,
+          truncated: false,
+          data: encode('h'),
+          nextCursor: final ? null : { paneEpoch, historyEpoch, beforeLine: lineStart },
+        });
+      const live = (seqStart: bigint, text: string) =>
+        registry.dispatchPaneTerminalData({
+          deviceId: 'dev',
+          paneId: '%4',
+          paneEpoch,
+          seqStart,
+          seqEnd: seqStart + BigInt(text.length),
+          data: encode(text),
+        });
+      const rewriteCalls = () => {
+        let called = 0;
+        registry.rewritePaneHistory('dev', '%4', () => {
+          called += 1;
+          return true;
+        });
+        return called;
+      };
+      return { registry, sink, writes, rebases, snapshot, page, live, rewriteCalls };
+    }
+
+    test('部分落地后最后一页没有重写终端：停止跟踪，之后的 live 帧不再进回放缓存', () => {
+      const harness = finalHarness(['rewritten', 'noop']);
+      harness.registry.registerPaneSink('dev', '%4', harness.sink);
+      harness.snapshot();
+      harness.live(0n, 'ab');
+      harness.page(10, 20, false);
+      expect(harness.writes).toEqual(['ab', 'ab']);
+      harness.page(0, 10, true);
+      expect(harness.writes).toEqual(['ab', 'ab']);
+
+      harness.live(2n, 'tui-out');
+      expect(harness.rewriteCalls()).toBe(0);
+      expect(harness.rebases).toEqual([]);
+      expect(harness.writes).toEqual(['ab', 'ab', 'tui-out']);
+    });
+
+    test('最后一页被推迟落地：保留回放缓存，回到主屏后照常补上', () => {
+      const harness = finalHarness(['deferred']);
+      harness.registry.registerPaneSink('dev', '%4', harness.sink);
+      harness.snapshot();
+      harness.live(0n, 'ab');
+      harness.page(0, 20, true);
+      harness.live(2n, 'c');
+      expect(harness.rewriteCalls()).toBe(1);
+      expect(harness.writes).toEqual(['ab', 'c', 'ab', 'c']);
+    });
+
+    test('sink 晚于首屏与最后一页注册：缓冲页没有重写终端时同样停止跟踪', () => {
+      const harness = finalHarness(['noop']);
+      harness.snapshot();
+      harness.page(0, 20, true);
+      harness.registry.registerPaneSink('dev', '%4', harness.sink);
+
+      harness.live(0n, 'tui-out');
+      expect(harness.rewriteCalls()).toBe(0);
+      expect(harness.rebases).toEqual([]);
+      expect(harness.writes).toEqual(['tui-out']);
+    });
+
+    test('sink 晚于首屏与最后一页注册、缓冲页落地被推迟：保留回放缓存', () => {
+      const harness = finalHarness(['deferred']);
+      harness.snapshot();
+      harness.page(0, 20, true);
+      harness.registry.registerPaneSink('dev', '%4', harness.sink);
+      harness.live(0n, 'ab');
+      expect(harness.rewriteCalls()).toBe(1);
+      expect(harness.writes).toEqual(['ab', 'ab']);
+    });
+  });
+
   test('换屏前请求的旧回包直接丢弃：不交给 sink，也不触发 rebase', () => {
     const registry = new PaneSinkRegistry();
     const paneEpoch = new Uint8Array(16).fill(5);
@@ -419,7 +526,7 @@ describe('pane-sink-registry', () => {
       onScreenSnapshot() {},
       onHistoryPage: (page) => {
         pages.push(page.lineEnd);
-        return false;
+        return 'noop';
       },
       onRebase: (reason) => rebases.push(reason),
     });
@@ -454,7 +561,7 @@ describe('pane-sink-registry', () => {
       onScreenSnapshot() {},
       onHistoryPage: () => {
         history.push('applied');
-        return true;
+        return 'rewritten';
       },
       onRebase: (reason) => rebases.push(reason),
     });
