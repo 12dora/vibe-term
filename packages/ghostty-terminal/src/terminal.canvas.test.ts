@@ -2482,6 +2482,29 @@ describe('GhosttyTerminalController clipboard and selection API', () => {
     terminal.dispose();
   });
 
+  test('恢复可见时解析积压抛错：渲染照样恢复，不留撕裂状态（R3 P2-5）', async () => {
+    dom = installCanvasDom();
+    const bindings = createFakeBindings();
+    bindings.writeVt = (_terminal: number, data: string | Uint8Array) => {
+      if (data === 'poison') throw new Error('vt parse failed');
+    };
+    const { terminal } = await setupTerminal(bindings);
+    const coordinator = terminal.renderCoordinator;
+    const suspendCalls: boolean[] = [];
+    const setRenderSuspended = coordinator.setRenderSuspended.bind(coordinator);
+    coordinator.setRenderSuspended = (suspended: boolean) => {
+      suspendCalls.push(suspended);
+      setRenderSuspended(suspended);
+    };
+
+    terminal.setRenderSuspended(true);
+    terminal.write('poison');
+    expect(() => terminal.setRenderSuspended(false)).toThrow('vt parse failed');
+
+    expect(suspendCalls).toEqual([true, false]);
+    terminal.dispose();
+  });
+
   test('frameEnded reaches the render coordinator for ESU tails and BSU→ESU transitions', async () => {
     dom = installCanvasDom();
     const bindings = createFakeBindings();
@@ -2912,19 +2935,20 @@ describe('GhosttyTerminalController 模式查询缓存', () => {
     terminal.dispose();
   });
 
+  // xterm.js 与 ghostty 内核退出备用屏都不动跟踪模式；VibeTerm 按输出流里的 DECRST 47/1047/1049
+  // 主动关掉，免得 TUI 的上报泄漏给 shell。判定看字节本身，不再对比写入前后的 alt-screen 位。
   test('退出 alt-screen 仍会清掉鼠标上报模式', async () => {
     dom = installCanvasDom();
     const bindings = createFakeBindings();
     bindings.modeState?.add(1049);
     bindings.modeState?.add(1000);
-    bindings.writeVt = () => {
-      bindings.modeState?.delete(1049);
+    bindings.writeVt = (_terminal: number, data: string) => {
+      if (data.includes('\x1b[?1049l')) bindings.modeState?.delete(1049);
     };
     const { terminal } = await openTerminal(bindings);
 
-    // 先预热缓存：退出判定必须拿到写入前的 alt-screen 真值，写入后再查一次新值。
     expect(terminal.isMouseReporting()).toBeTrue();
-    terminal.write('leave-alt-screen');
+    terminal.write('\x1b[?1049l');
 
     expect(bindings.modeState?.has(1000)).toBeFalse();
     expect(terminal.isMouseReporting()).toBeFalse();

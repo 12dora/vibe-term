@@ -27,8 +27,12 @@ export interface UsePaneSinkRegistrationOptions {
 }
 
 // canonical 能力是连接协商出来的，翻转时不会自己触发重渲染：终端现在可能先于 WS READY
-// 挂载（本地拓扑给得出 pane id 即挂），订阅这条信号才能在协商完成的那一刻发出首屏请求。
-function useAtomicScreenCapability(runtime: ReturnType<typeof useRuntime>): boolean {
+// 挂载（本地拓扑给得出 pane id 即挂），订阅这条信号才能在协商完成的那一刻发出首屏请求、
+// 建起 history 回填。
+function useFeedCapability(
+  runtime: ReturnType<typeof useRuntime>,
+  capability: 'atomicScreen' | 'cursorHistory'
+): boolean {
   const subscribeFeedMode = useCallback(
     (onChange: () => void) =>
       runtime.transport.onEvent((event) => {
@@ -36,11 +40,8 @@ function useAtomicScreenCapability(runtime: ReturnType<typeof useRuntime>): bool
       }),
     [runtime]
   );
-  return useSyncExternalStore(
-    subscribeFeedMode,
-    () => runtime.transport.capabilities.atomicScreen,
-    () => runtime.transport.capabilities.atomicScreen
-  );
+  const read = () => runtime.transport.capabilities[capability];
+  return useSyncExternalStore(subscribeFeedMode, read, read);
 }
 
 /**
@@ -83,11 +84,11 @@ export function usePaneSinkRegistration({
       },
       onHistoryPage: (page) => {
         // 先入账再续发：游标要等 applyHistoryPage 推进后才指向更旧的一页
-        const surface = surfaceRef.current;
-        surface?.applyHistoryPage(page);
-        backfillRef.current?.handlePageArrived();
-        // 页尚未落地时终端没有重排，注册表此时回放快照后的 live 帧会写重
-        return !surface?.hasPendingHistory();
+        const outcome = surfaceRef.current?.applyHistoryPage(page);
+        if (outcome?.stale) return false;
+        const flushed = backfillRef.current?.handlePageArrived() ?? false;
+        // 只有本次回调真的重写了终端，注册表才回放快照后的 live 帧；否则那些帧已在终端上，再写就重了
+        return Boolean(outcome?.rewritten) || flushed;
       },
       onRebase: (reason) => surfaceRef.current?.rebase(reason),
     };
@@ -107,7 +108,8 @@ export function usePaneSinkRegistration({
     return mountPane(deviceId, paneId);
   }, [deviceId, mountPane, paneId, subscribe]);
 
-  const atomicScreen = useAtomicScreenCapability(runtime);
+  const atomicScreen = useFeedCapability(runtime, 'atomicScreen');
+  const cursorHistory = useFeedCapability(runtime, 'cursorHistory');
 
   useEffect(() => {
     if (!instance || !atomicScreen || screenRequestedForRef.current === instance) {
@@ -118,7 +120,7 @@ export function usePaneSinkRegistration({
   }, [atomicScreen, deviceId, instance, paneId, requestPaneScreen]);
 
   useEffect(() => {
-    if (!instance || !runtime.transport.capabilities.cursorHistory) return;
+    if (!instance || !cursorHistory) return;
 
     const controller = new HistoryBackfillController<GatewayHistoryCursor>({
       isVisible: () => !renderSuspendedRef.current,
@@ -130,7 +132,12 @@ export function usePaneSinkRegistration({
           instance.buffer.active.baseY - instance.buffer.active.viewportY;
         return distance > 0;
       },
-      flushPending: () => surfaceRef.current?.flushPendingHistory(),
+      flushPending: () => surfaceRef.current?.flushPendingHistory() ?? false,
+      applyDeferred: () => {
+        const surface = surfaceRef.current;
+        if (!surface?.hasDeferredHistory()) return;
+        runtime.paneSinks.rewritePaneHistory(deviceId, paneId, () => surface.flushPendingHistory());
+      },
       request: (cursor) => fetchPaneHistory(deviceId, paneId, cursor),
       deadlineMs: () => historyRequestDeadlineMs(runtime.transport.latencyMs),
     });
@@ -140,7 +147,16 @@ export function usePaneSinkRegistration({
       controller.dispose();
       if (backfillRef.current === controller) backfillRef.current = null;
     };
-  }, [deviceId, fetchPaneHistory, instance, paneId, renderSuspendedRef, runtime, surfaceRef]);
+  }, [
+    cursorHistory,
+    deviceId,
+    fetchPaneHistory,
+    instance,
+    paneId,
+    renderSuspendedRef,
+    runtime,
+    surfaceRef,
+  ]);
 
   useEffect(() => {
     if (!renderSuspended) backfillRef.current?.schedule();

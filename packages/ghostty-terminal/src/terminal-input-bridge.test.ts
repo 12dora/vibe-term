@@ -363,8 +363,9 @@ describe('TerminalInputBridge 滚轮上报的合并窗口', () => {
   });
 });
 
-// 真实内核：写入走 TerminalOutputSink 的同一条路径（writeVt → 作废缓存 → 位图纠正 → alt-screen 退出清理）。
-describe('TerminalInputBridge.reconcileTrackingModes 鼠标跟踪互斥', () => {
+// 真实内核：写入走 TerminalOutputSink 的同一条路径（writeVt → 作废缓存 → 按 VT 流纠正跟踪协议）。
+// 期望值按 xterm 语义：DECSET 任一跟踪模式即切换到它，DECRST 任一跟踪模式即整体关闭。
+describe('TerminalInputBridge 鼠标跟踪互斥（xterm 语义）', () => {
   let bindings: GhosttyBindings;
   const disposers: Array<() => void> = [];
 
@@ -430,12 +431,23 @@ describe('TerminalInputBridge.reconcileTrackingModes 鼠标跟踪互斥', () => 
     expect(bridge.routingState().mouseReporting).toBe(true);
   });
 
-  test('同一段里置位多个跟踪模式：取能力最强者', () => {
+  test('同一段里置位多个跟踪模式：最后置位者生效', () => {
     const { sink, tracking } = createKernel();
 
     sink.write('\x1b[?9h\x1b[?1002h\x1b[?1000;1003h');
-
     expect(tracking()).toEqual([1003]);
+
+    sink.write('\x1b[?1003hx\x1b[?1002h');
+    expect(tracking()).toEqual([1002]);
+  });
+
+  test('同一段里先开后关：整体关闭，不残留先开的模式', () => {
+    const { bridge, sink, tracking } = createKernel();
+
+    sink.write('\x1b[?1000h\x1b[?1002h\x1b[?1002l');
+
+    expect(tracking()).toEqual([]);
+    expect(bridge.routingState().mouseReporting).toBe(false);
   });
 
   test('关闭当前跟踪模式即整体关闭，1006 保留', () => {
@@ -458,14 +470,14 @@ describe('TerminalInputBridge.reconcileTrackingModes 鼠标跟踪互斥', () => 
     expect(tracking()).toEqual([1002]);
   });
 
-  // 位图无变化即不可见：内核里 1000 早已因互斥被清零，DECRST 1000 不改变任何位
-  test('对非当前模式的 DECRST 不可见，跟踪保持', () => {
-    const { sink, tracking } = createKernel();
+  test('对非当前模式的 DECRST 同样关闭跟踪（1003h → 1000l）', () => {
+    const { bridge, sink, tracking } = createKernel();
 
     sink.write('\x1b[?1003h');
     sink.write('\x1b[?1000l');
 
-    expect(tracking()).toEqual([1003]);
+    expect(tracking()).toEqual([]);
+    expect(bridge.routingState().mouseReporting).toBe(false);
   });
 
   test('跨 write 拆开的序列照样生效', () => {
@@ -513,6 +525,55 @@ describe('TerminalInputBridge.reconcileTrackingModes 鼠标跟踪互斥', () => 
     expect(tracking()).toEqual([]);
     sink.write('\x1b[?1002h');
     expect(tracking()).toEqual([1002]);
+  });
+
+  test('进入 + 退出备用屏合并在一段里写入：跟踪模式不泄漏到主屏', () => {
+    const { bridge, sink, tracking } = createKernel();
+
+    sink.write('\x1b[?1049h\x1b[?1003h\x1b[?1006hTUI\x1b[?1049l');
+
+    expect(bridge.isAltScreenActive()).toBe(false);
+    expect(tracking()).toEqual([]);
+  });
+
+  test('隐藏期间完整经历一次 TUI：恢复可见时合并解析，跟踪模式不泄漏', () => {
+    const { bridge, sink, tracking } = createKernel();
+
+    sink.setSuspended(true);
+    sink.write('\x1b[?1049h');
+    sink.write('\x1b[?1003h');
+    sink.write('\x1b[?1049l$ ');
+    sink.setSuspended(false);
+
+    expect(bridge.isAltScreenActive()).toBe(false);
+    expect(tracking()).toEqual([]);
+  });
+
+  test('退出备用屏后同段又开启跟踪：保留新开启的模式', () => {
+    const { sink, tracking } = createKernel();
+
+    sink.write('\x1b[?1049h\x1b[?1003h');
+    sink.write('\x1b[?1049l\x1b[?1000h');
+
+    expect(tracking()).toEqual([1000]);
+  });
+
+  test('退出后又进入备用屏（同段）：仍在备用屏，跟踪保持', () => {
+    const { sink, tracking } = createKernel();
+
+    sink.write('\x1b[?1049h\x1b[?1003h');
+    sink.write('\x1b[?1049l\x1b[?1049h');
+
+    expect(tracking()).toEqual([1003]);
+  });
+
+  test('字符集指定等 ESC 中间字节序列不被误认成 RIS', () => {
+    const { sink, tracking } = createKernel();
+
+    sink.write('\x1b[?1003h');
+    sink.write('\x1b(c');
+
+    expect(tracking()).toEqual([1003]);
   });
 
   test('快照恢复的多个跟踪位归一到能力最强者，之后的写入照常纠正', () => {
@@ -594,7 +655,7 @@ describe('TerminalInputBridge 鼠标跟踪纠正（假内核）', () => {
 
     bridge.clearMouseTrackingModes();
 
-    expect(bridge.mouse.primary).toBe('none');
+    expect(bridge.mouse.primary as string).toBe('none');
     expect(bridge.mouse.pendingLink).toBeNull();
     expect(bridge.mouse.pressedButtons.size).toBe(0);
 

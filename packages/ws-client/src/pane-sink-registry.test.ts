@@ -188,6 +188,7 @@ describe('pane-sink-registry', () => {
       onHistoryPage: (page) => {
         events.push('history');
         rendered = `${new TextDecoder().decode(page.data)}screen`;
+        return true;
       },
       onOutput: (data) => {
         events.push('live');
@@ -268,6 +269,180 @@ describe('pane-sink-registry', () => {
     expect(outputs).toBe(1);
   });
 
+  test('sink 没有明确报告重写终端时不回放 live 帧', async () => {
+    const registry = new PaneSinkRegistry();
+    const paneEpoch = new Uint8Array(16).fill(5);
+    const historyEpoch = new Uint8Array(16).fill(6);
+    let outputs = 0;
+    registry.registerPaneSink('dev', '%4', {
+      onScreenSnapshot() {},
+      onHistoryPage: () => undefined as unknown as boolean,
+      onOutput: () => {
+        outputs += 1;
+      },
+    });
+    registry.dispatchPaneScreenSnapshot({
+      ...screen('dev', '%4', paneEpoch, 'screen'),
+      historyCursor: { paneEpoch, historyEpoch, beforeLine: 10 },
+    });
+    registry.dispatchPaneTerminalData({
+      deviceId: 'dev',
+      paneId: '%4',
+      paneEpoch,
+      seqStart: 0n,
+      seqEnd: 4n,
+      data: encode('live'),
+    });
+    await flushOutputs();
+    registry.dispatchPaneHistoryPage({
+      deviceId: 'dev',
+      paneId: '%4',
+      paneEpoch,
+      historyEpoch,
+      lineStart: 0,
+      lineEnd: 10,
+      truncated: false,
+      data: encode('history'),
+      nextCursor: null,
+    });
+
+    expect(outputs).toBe(1);
+  });
+
+  describe('rewritePaneHistory（备用屏里推迟的最后一次落地）', () => {
+    const paneEpoch = new Uint8Array(16).fill(5);
+    const historyEpoch = new Uint8Array(16).fill(6);
+
+    function deferredHarness(options: { replayMaxBytes?: number } = {}) {
+      const registry = new PaneSinkRegistry({
+        canonicalReplayMaxBytes: options.replayMaxBytes,
+        outputCoalescer: { schedule: () => {} },
+      });
+      const writes: string[] = [];
+      const rebases: string[] = [];
+      registry.registerPaneSink('dev', '%4', {
+        onOutput: (data) => writes.push(new TextDecoder().decode(data)),
+        onScreenSnapshot() {},
+        onHistoryPage: () => false,
+        onRebase: (reason) => rebases.push(reason),
+      });
+      registry.dispatchPaneScreenSnapshot({
+        ...screen('dev', '%4', paneEpoch, 'screen'),
+        historyCursor: { paneEpoch, historyEpoch, beforeLine: 10 },
+      });
+      const live = (seqStart: bigint, text: string) =>
+        registry.dispatchPaneTerminalData({
+          deviceId: 'dev',
+          paneId: '%4',
+          paneEpoch,
+          seqStart,
+          seqEnd: seqStart + BigInt(text.length),
+          data: encode(text),
+        });
+      const lastPage = () =>
+        registry.dispatchPaneHistoryPage({
+          deviceId: 'dev',
+          paneId: '%4',
+          paneEpoch,
+          historyEpoch,
+          lineStart: 0,
+          lineEnd: 10,
+          truncated: false,
+          data: encode('history'),
+          nextCursor: null,
+        });
+      return { registry, writes, rebases, live, lastPage };
+    }
+
+    test('先冲掉在途字节，重写后回放快照以来的全部 live 帧，之后停止跟踪', () => {
+      const harness = deferredHarness();
+      harness.live(0n, 'tui');
+      harness.lastPage();
+      harness.live(3n, '$ ');
+      expect(harness.writes).toEqual(['tui']);
+
+      harness.registry.rewritePaneHistory('dev', '%4', () => {
+        harness.writes.push('<rewrite>');
+        return true;
+      });
+      expect(harness.writes).toEqual(['tui', '$ ', '<rewrite>', 'tui$ ']);
+
+      let called = false;
+      harness.registry.rewritePaneHistory('dev', '%4', () => {
+        called = true;
+        return true;
+      });
+      expect(called).toBe(false);
+    });
+
+    test('rewrite 没有真的重写（仍在备用屏）：不回放，下次还能补', () => {
+      const harness = deferredHarness();
+      harness.live(0n, 'tui');
+      harness.lastPage();
+      harness.registry.rewritePaneHistory('dev', '%4', () => false);
+      expect(harness.writes).toEqual(['tui']);
+      harness.registry.rewritePaneHistory('dev', '%4', () => true);
+      expect(harness.writes).toEqual(['tui', 'tui']);
+    });
+
+    test('推迟期间回放缓存超限：不重写，rebase 重取首屏', () => {
+      const harness = deferredHarness({ replayMaxBytes: 4 });
+      harness.lastPage();
+      harness.live(0n, 'tui-out');
+      let called = false;
+      harness.registry.rewritePaneHistory('dev', '%4', () => {
+        called = true;
+        return true;
+      });
+      expect(called).toBe(false);
+      expect(harness.rebases).toEqual(['resource_exhausted']);
+    });
+
+    test('分页没结束（没有推迟的落地）时什么都不做', () => {
+      const harness = deferredHarness();
+      let called = false;
+      harness.registry.rewritePaneHistory('dev', '%4', () => {
+        called = true;
+        return true;
+      });
+      expect(called).toBe(false);
+    });
+  });
+
+  test('换屏前请求的旧回包直接丢弃：不交给 sink，也不触发 rebase', () => {
+    const registry = new PaneSinkRegistry();
+    const paneEpoch = new Uint8Array(16).fill(5);
+    const pages: number[] = [];
+    const rebases: string[] = [];
+    registry.registerPaneSink('dev', '%4', {
+      onOutput() {},
+      onScreenSnapshot() {},
+      onHistoryPage: (page) => {
+        pages.push(page.lineEnd);
+        return false;
+      },
+      onRebase: (reason) => rebases.push(reason),
+    });
+    registry.dispatchPaneScreenSnapshot({
+      ...screen('dev', '%4', paneEpoch, 'screen'),
+      historyCursor: { paneEpoch, historyEpoch: new Uint8Array(16).fill(7), beforeLine: 12 },
+    });
+    registry.dispatchPaneHistoryPage({
+      deviceId: 'dev',
+      paneId: '%4',
+      paneEpoch,
+      historyEpoch: new Uint8Array(16).fill(6),
+      lineStart: 0,
+      lineEnd: 10,
+      truncated: false,
+      data: encode('old'),
+      nextCursor: null,
+    });
+
+    expect(pages).toEqual([]);
+    expect(rebases).toEqual([]);
+  });
+
   test('rejects canonical history after the live replay budget is exhausted', async () => {
     const registry = new PaneSinkRegistry({ canonicalReplayMaxBytes: 3 });
     const paneEpoch = new Uint8Array(16).fill(5);
@@ -277,7 +452,10 @@ describe('pane-sink-registry', () => {
     registry.registerPaneSink('dev', '%4', {
       onOutput() {},
       onScreenSnapshot() {},
-      onHistoryPage: () => history.push('applied'),
+      onHistoryPage: () => {
+        history.push('applied');
+        return true;
+      },
       onRebase: (reason) => rebases.push(reason),
     });
     registry.dispatchPaneScreenSnapshot({

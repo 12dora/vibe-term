@@ -60,6 +60,15 @@ export interface TerminalSurfaceDiagnosticState {
   historyPagesLimit: number;
 }
 
+export interface HistoryPageOutcome {
+  /** 页已入账 */
+  accepted: boolean;
+  /** 页属于更早一次首屏的 history 会话（在途旧回包），已丢弃且不算一次分页到达 */
+  stale: boolean;
+  /** 本次调用重写了终端（reset 后重写快照 + history）：快照以来的 live 帧须回放 */
+  rewritten: boolean;
+}
+
 export interface SnapshotWriteOptions {
   /** 本次重排由 history 分页触发：写完后把视口滚回重排前的「离底部行数」 */
   preserveViewport?: boolean;
@@ -240,16 +249,15 @@ export class TerminalSurface<Target extends TerminalSurfaceTarget> {
     this.options.onSnapshotApplied?.(this.target, owned, commit);
   }
 
-  applyHistoryPage(page: GatewayPaneHistoryPage): boolean {
+  applyHistoryPage(page: GatewayPaneHistoryPage): HistoryPageOutcome {
     const context = this.historyValidationContext();
-    if (!context) return false;
+    if (!context) return { accepted: false, stale: false, rewritten: false };
     const verdict = validateHistoryPage(page, context);
     if (!verdict.ok) {
-      this.rejectHistoryPage(verdict);
-      return false;
+      if (verdict.action === 'ignore') return { accepted: false, stale: true, rewritten: false };
+      return { accepted: false, stale: false, rewritten: this.rejectHistoryPage(verdict) };
     }
-    this.commitHistoryPage(page);
-    return true;
+    return { accepted: true, stale: false, rewritten: this.commitHistoryPage(page) };
   }
 
   /** 终端当前是否在备用屏（读终端自己的模式位，不依赖快照时刻的位图） */
@@ -262,9 +270,14 @@ export class TerminalSurface<Target extends TerminalSurfaceTarget> {
     return this.historyFlushPending;
   }
 
-  /** 把已收到的 history 页落地：一次整屏重排 */
-  flushPendingHistory(): void {
-    this.flushHistory();
+  /** 分页已结束、最后一次落地因备用屏推迟：回到主屏后要补上（见 PaneSinkRegistry.rewritePaneHistory） */
+  hasDeferredHistory(): boolean {
+    return this.historyFlushPending && this.nextHistoryCursor === null;
+  }
+
+  /** 把已收到的 history 页落地：一次整屏重排；返回是否真的重写了终端 */
+  flushPendingHistory(): boolean {
+    return this.flushHistory();
   }
 
   rebase(reason: GatewayRebaseReason): void {
@@ -299,18 +312,18 @@ export class TerminalSurface<Target extends TerminalSurfaceTarget> {
     };
   }
 
-  private rejectHistoryPage(verdict: HistoryPageRejection): void {
+  private rejectHistoryPage(verdict: Exclude<HistoryPageRejection, { action: 'ignore' }>): boolean {
     if (verdict.action === 'recover') {
       this.requestRecovery('cache_evicted');
-      return;
+      return false;
     }
     this.nextHistoryCursor = null;
     // 预算耗尽，不会再有页进来：把攒着的页立刻落地
-    this.flushHistory();
+    return this.flushHistory();
   }
 
-  private commitHistoryPage(page: GatewayPaneHistoryPage): void {
-    if (!this.target || !this.latestSnapshot) return;
+  private commitHistoryPage(page: GatewayPaneHistoryPage): boolean {
+    if (!this.target || !this.latestSnapshot) return false;
     const owned = copyHistoryPage(page);
     insertHistoryPage(this.historyPages, owned);
     this.historyBytes += owned.data.byteLength;
@@ -319,23 +332,23 @@ export class TerminalSurface<Target extends TerminalSurfaceTarget> {
       this.historyLines >= this.maxHistoryLines ? null : copyHistoryCursor(owned.nextCursor);
     this.historyFlushPending = true;
     // 页只累积、不逐页重排；取满（或到预算上限）时落地唯一的一次
-    if (!this.nextHistoryCursor) this.flushHistory();
+    return this.nextHistoryCursor ? false : this.flushHistory();
   }
 
-  private flushHistory(): void {
-    if (!this.historyFlushPending) return;
+  private flushHistory(): boolean {
+    if (!this.historyFlushPending) return false;
     const target = this.target;
     const snapshot = this.latestSnapshot;
-    if (!target || !snapshot) return;
+    if (!target || !snapshot) return false;
     // 备用屏里重排会 reset 整个 TUI（整屏闪一下）；页留着，等回到主屏后的下一次落地
-    if (isAlternateScreen(target)) return;
+    if (isAlternateScreen(target)) return false;
     this.historyFlushPending = false;
     const commit = this.options.writeSnapshot(target, snapshot, this.historyPages, {
       preserveViewport: true,
     });
-    if (this.recoveryRequested) muteMouseReporting(target);
     this.scheduleViewportRestore(target, commit.viewportAnchor);
     this.options.onSnapshotApplied?.(target, snapshot, commit);
+    return true;
   }
 
   /**
@@ -363,6 +376,11 @@ export class TerminalSurface<Target extends TerminalSurfaceTarget> {
   private requestRecovery(reason: GatewayRebaseReason): void {
     const changed = this.recoveryReason !== reason;
     this.recoveryReason = reason;
+    // 当前快照已不可信：不再分页、不再落地旧快照的 history（那次重排会 reset 终端，
+    // 连带清掉输出 sink 的溢出标记，让新快照到达前的缺口后字节重新写进终端）
+    this.nextHistoryCursor = null;
+    this.historyFlushPending = false;
+    this.pendingViewportAnchor = null;
     if (this.target) muteMouseReporting(this.target);
     // 同一 reason 的恢复请求在途时抑制重复请求，避免请求风暴；但 reason 变化必须继续上报：
     // 首屏一直取不回来时，重试耗尽后的 resource_exhausted 正是靠这条路径把失败态交给渲染层，

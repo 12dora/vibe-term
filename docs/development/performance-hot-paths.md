@@ -123,7 +123,7 @@ plain ASCII 是大块 `%output` 的主形态，收益集中在此。ANSI/OSC 密
 
 ### 7. History 分页单次写入
 
-gateway 的 history 是**自新向旧回溯**（`lineStart` 逐页递减，行号 0 最老），终端只有 append 原语、无法向 scrollback 顶部插入，所以每页到达都必须 reset + 整屏重排——O(P²) 的字节量是分页方向决定的，不可消除（除非放弃「每页到达即刻可见」）。优化因此落在单次重排内部：新增 `buildCanonicalSnapshotPayload` 一次性拼出「清屏前缀 + 升序 history + 快照正文」，`writeCanonicalSnapshot` 从 `2P+2` 次 `terminal.write()` 降为**单次**；每页规范化字节用 `WeakMap` 缓存，`TextDecoder.decode` + 两次正则改写从每次重排重做变为每页只算一次。
+gateway 的 history 是**自新向旧回溯**（`lineStart` 逐页递减，行号 0 最老），终端只有 append 原语、无法向 scrollback 顶部插入，所以落地 history 必须 reset + 整屏重排。现在页只在 `TerminalSurface` 里累积，取满时只重排一次（见第 10 节），逐页重排的 O(P²) 已不存在；下面的基准记录的是逐页重排时代的单次重排优化，仍然有效：新增 `buildCanonicalSnapshotPayload` 一次性拼出「清屏前缀 + 升序 history + 快照正文」，`writeCanonicalSnapshot` 从 `2P+2` 次 `terminal.write()` 降为**单次**；每页规范化字节用 `WeakMap` 缓存，`TextDecoder.decode` + 两次正则改写从每次重排重做变为每页只算一次。
 
 64 页 × 128 KiB：
 
@@ -166,10 +166,10 @@ metadata diff 用「目标 window 直查 + 懒建全局索引」而非「全量 
 
 **落地**：
 
-- 节点网关 `pane-input-pacer.ts`（挂在 `DeviceSessionRuntime`，本地与 SSH 连接共用）：纯鼠标序列的输入按序列拆开、**逐条等上一条的 tmux `%end` 回执再写**（与 2.0.3 的每条消息串行等回执一致），从不丢滚轮；移动事件合并到最新位置并封顶；上报关闭（DECRST 1000/1002/1003）时撤销队列与窗口里尚未写入的鼠标条目；控制传输退出/替换时按代次失效；常规输入排在前面的鼠标条目之后，鼠标条目是顺序屏障、常规输入之间流水线（本地 4 条 send-keys 在途）。**输出门控（`outputGate`，默认关）**：等应用对上一条产生输出 / 2026 帧结束 / 自适应回退后再写下一条，并按写入节拍折算 120 ms 待写预算丢多余滚轮——这是 2.0.4/2.0.5 的默认行为，实测 Claude Code 能一次消化小块多事件，逐帧等待反而让快速滚动「慢一拍」、粘手，2.0.6 起默认关闭，只保留给 `DeviceSessionRuntime.inputOutputGate` 显式开启的场景与测试。
+- 节点网关 `pane-input-pacer.ts`（挂在 `DeviceSessionRuntime`，本地与 SSH 连接共用）：纯鼠标序列的输入按序列拆开、**逐条等上一条的 tmux `%end` 回执再写**（与 2.0.3 的每条消息串行等回执一致），从不丢滚轮；移动事件合并到最新位置并封顶；上报关闭（DECRST 1000/1002/1003）时撤销队列与窗口里尚未写入的鼠标条目；控制传输退出/替换时按代次失效；键盘 / 粘贴走独立的键盘道，不受鼠标节拍限制：只等正在进行的那一条鼠标写入拿到回执，随后抢在排队的鼠标条目之前写出，不再排在积压的滚轮之后；键盘条目之间流水线（本地 4 条 send-keys 在途），鼠标条目之间仍逐条等回执。**输出门控（`outputGate`，默认关）**：等应用对上一条产生输出 / 2026 帧结束 / 自适应回退后再写下一条，并按写入节拍折算 120 ms 待写预算丢多余滚轮——这是 2.0.4/2.0.5 的默认行为，实测 Claude Code 能一次消化小块多事件，逐帧等待反而让快速滚动「慢一拍」、粘手，2.0.6 起默认关闭，只保留给 `DeviceSessionRuntime.inputOutputGate` 显式开启的场景与测试。
 - 网关鼠标过滤（`pane-mouse-state.ts` / `pane-mouse-gate.ts`）：每个 pane 维护鼠标状态（跟踪模式 none / 1000 / 1002 / 1003、1006 编码、是否已知、校准时间），来源是 `%output` 里的 DECSET/DECRST（按 tmux 语义：开启互斥替换、关闭任一即全关，RIS 全清，DECSTR 只作废已知状态）和经控制通道的 `display-message` 读 `mouse_*_flag` + `pane_current_command`（5 s 超时、不毒化队列；pane 挂载 / 传输就绪 / 快照抓取后、前台命令切换时、以及状态未知或校准超过 2 s 且仍有上报时查询，每 pane 最多一条在途、2 s 一次）。前台是普通 shell 时视为关闭。入队前硬丢弃 pane 未请求的上报：关闭时全丢，裸悬停只在 1003 放行，拖拽需 1002/1003；状态未知时按键 / 滚轮照常放行、移动事件丢弃直到查询应答。X10 与 urxvt 编码同样识别。积压时无按键移动只保留最新一条；丢弃计入 `mouse_reports_dropped`，调试日志每 pane 每分钟至多一条。键盘输入从不丢弃或重排，连续的键盘 / 粘贴条目共用一个提交对象，以便命令窗口合并等待中的 `send-keys -H`。
 - 浏览器 `mouse-report-batcher.ts`：一次滚轮手势的 N 行合成一条 `emitData`，网关再拆开；尾随合批窗口 `MOUSE_REPORT_COALESCE_MS` 默认 0（16 ms 的窗口会让后续手势晚一拍，2.0.6 关掉）；键盘/粘贴/非滚轮鼠标事件先冲刷批次，鼠标模式关闭、`disableStdin`、dispose 时丢弃。每行的 `getBoundingClientRect` 改为带失效的缓存矩形；`encodeMouseEvent` 复用桥接层的模式缓存。
-- history 分页（非上报模式的普通 shell）：页到达触发的整体重写前后保持「距底部行数」不变（原先每页都跳回底部）；预取带从距顶 3 行放宽到一屏，页面落地时仍在带内立即续拉下一页（真正的双在途不可行：下一页游标只在上一页里），两页通常落进同一 16 ms 批次合并成一次重写；boot state 改为单例、只有网格真变才发强制 sync-size；wasm 终端按宿主实测尺寸（列数下限 200）创建，宽终端不再只剩 ~4000 行回滚。节点侧 history 捕获改走已有的控制通道（先读元数据算范围，再连发校验+捕获两条命令），不再每页 spawn 两次 `tmux`。
+- history 回填（`paneHistoryRequest.ts` 的 `HistoryBackfillController`）：首屏落地且浏览器空闲后，自新到旧一次取满预算（10000 行 / 22 页 / 约 2 MB），每页一到立刻续发下一页（下一页游标只在上一页里，不能双在途）；页只累积，取满时整屏重排一次，重排前后保持「距底部行数」不变。取的过程中用户已向上滚动，则在那一页先落地一次。隐藏 pane 不取，重新可见时接着取。在途请求按 RTT 放大的时限（15–60 s）超时后，以 1 s 起的指数退避（上限 30 s，最多 5 次）用同一游标重发；迟到的原回包与重发回包重复时，按已收行区间当旧回包丢弃，不触发重取首屏。备用屏（TUI）里不发请求，回到主屏后接着取；已在途的最后一页若落在备用屏里，重排推迟到回到主屏（避免 TUI 闪屏），届时经 `PaneSinkRegistry.rewritePaneHistory` 重写并回放快照以来的 live 帧，回放缓存已失效时改为重取首屏。重写之后都要回放快照以来的 live 帧（`CanonicalLiveReplay`），回放只在渲染面确实重写了终端时发生；boot state 改为单例、只有网格真变才发强制 sync-size；wasm 终端按宿主实测尺寸（列数下限 200）创建，宽终端不再只剩 ~4000 行回滚。节点侧 history 捕获改走已有的控制通道（先读元数据算范围，再连发校验+捕获两条命令），不再每页 spawn 两次 `tmux`。
 - 分屏：滚动 blit 的 scratch canvas 改为每个渲染器自持，空闲 5 s 释放。
 - **按帧下发（2.0.7）**：网关 `PaneData` 批处理原本对同一 pane 有 16 ms 尾随冷却，TUI 每帧以 `ESC[?2026l` 收尾，两帧常被并进一次消息，浏览器只画得到一半的帧（实测 Claude Code 甩动 50 帧只下发 20 条）。现在网关（`pane-stream.ts`）与浏览器合批器（`pane-output-coalescer.ts`）都在看到帧结束时立即刷出（跨段也识别，判定在 `packages/shared` 的 `endsSynchronizedFrame`），消息与帧 1:1；不包帧的输出仍按 16 ms / 4 ms 合批。原生基线：tmux 控制模式下 send-keys→帧结束 p50 13.8 ms（Claude 自身渲染），浏览器链路首帧 12–33 ms。
 
@@ -184,8 +184,8 @@ metadata diff 用「目标 window 直查 + 懒建全局索引」而非「全量 
 - **GPU 主层**：有硬件 WebGL2 时文字走字形图集 + 实例化绘制（设计见 [Ghostty 终端](../architecture/ghostty-terminal.md)「主层渲染」），`fillText` 只在新字形首次出现时调用；软件 GL 下合成需要逐帧 `ReadPixels` 回读、主线程反被阻塞，因此按驱动名排除，留在 Canvas 2D。
 - **逐 cell 读取**：raw cell 按两个 u32 在 JS 里解码（不再每格分配 BigInt、不再调 `ghostty_cell_get_multi`），单码点格的码点直接取自 raw，`GRAPHEMES_BUF` 只用于多码点字素簇；每格 wasm 调用 4 → 2 次。位布局在建 scratch 时用合成值对照 wasm 自检，不一致（如升级 wasm 后 Cell 布局变化）则永久走原路径。上面「打包行 ABI」评估结论不变：需要 fork 上游并重编 wasm，没有做。
 - **链接**：输出流动期间不做正则检测与 OSC 8 预热（见上述架构文档的节流规则）。
-- **鼠标模式**：删掉 `MouseTrackingScanner` 对每段输出的 JS 扫描，改为写入后读回模式位。
-- **隐藏 pane**：挂起渲染期间输出只进缓冲，可见时一次解析。
+- **鼠标模式**：每段输出由 `OutputModeScanner` 扫描模式序列，纯文本块用 `indexOf(ESC)` 整段跳过，不再写入前后各读一次模式位。
+- **隐藏 pane**：挂起渲染期间输出只进缓冲，可见时一次解析；积压超过 4 MiB 即丢弃并请求快照重同步（缺口后的字节在重同步前一律不进内核），没有重同步监听者时改为就地解析。
 
 | 指标（headless Chromium，30 fps） | 改前 | 改后 |
 | --- | ---: | ---: |

@@ -3,6 +3,9 @@ const MAX_HISTORY_DEADLINE_MS = 60_000;
 const HISTORY_DEADLINE_LATENCY_FACTOR = 8;
 const IDLE_CALLBACK_TIMEOUT_MS = 3_000;
 const IDLE_FALLBACK_DELAY_MS = 200;
+const RETRY_BASE_DELAY_MS = 1_000;
+const RETRY_MAX_DELAY_MS = 30_000;
+const MAX_RETRIES = 5;
 
 /** 在途请求的放弃时限：按链路 RTT 放大，夹在 15s~60s 之间 */
 export function historyRequestDeadlineMs(latencyMs: number | null | undefined): number {
@@ -50,8 +53,10 @@ export interface HistoryBackfillDeps<Cursor> {
   isAltScreen(): boolean;
   /** 用户此刻是否已经把视口滚离底部 */
   isScrolledUp(): boolean;
-  /** 把已到齐的页落地（一次重排） */
-  flushPending(): void;
+  /** 把已到齐的页落地（一次重排）；返回是否真的重写了终端 */
+  flushPending(): boolean;
+  /** 回到主屏后补上在备用屏里推迟的最后一次落地（重写后须回放快照以来的 live 帧） */
+  applyDeferred(): void;
   request(cursor: Cursor): void;
   deadlineMs(): number;
   timers?: HistoryBackfillTimers;
@@ -65,13 +70,17 @@ export interface HistoryBackfillDeps<Cursor> {
  * 唯一的例外：取的过程中用户已经向上滚动，则在那一页到达时先落地已到齐的部分一次
  * （此后到达的页继续累积，等取满再落地一次）。
  *
- * 备用屏（Claude Code / codex 等 TUI）里不取：整屏重排会让 TUI 闪一下，而落地之后
- * 注册表要回放快照以来的 live 帧，只有在页到达的那一刻才有这个回放，所以不能「先取好、
- * 退出后再落地」，只能等 pane 回到主屏再接着取。
+ * 备用屏（Claude Code / codex 等 TUI）里不取，等 pane 回到主屏再接着取。已在途的最后一页
+ * 若落在备用屏里，surface 推迟落地（整屏重排会让 TUI 闪一下）；回到主屏后经 applyDeferred
+ * 补上，由注册表在重写后回放快照以来的 live 帧。
+ *
+ * 在途请求超时（回包丢失）按指数退避用同一游标重发，最多 MAX_RETRIES 次；迟到的原回包
+ * 与重发的回包重复时，按已消费的行区间当作旧回包丢弃。
  */
 export class HistoryBackfillController<Cursor> {
   private idleId: number | null = null;
   private deadlineTimer: number | null = null;
+  private retries = 0;
   private inFlight = false;
   private partialFlushed = false;
   private waitingForMainScreen = false;
@@ -91,8 +100,15 @@ export class HistoryBackfillController<Cursor> {
     });
   }
 
-  /** 新一屏快照落地：旧的分页进度作废，重新来过 */
+  /**
+   * 新一屏快照落地（首屏 / 重连 / rebase）：旧的分页进度作废，重新来过。
+   * 在途请求属于旧快照的 history 会话，回包会按 historyEpoch 当作旧回包丢弃、不会再走
+   * handlePageArrived，所以在途标记必须在这里清掉，否则这个 pane 的回填就此卡死。
+   */
   handleSnapshot(): void {
+    this.clearDeadline();
+    this.inFlight = false;
+    this.retries = 0;
     this.partialFlushed = false;
     this.waitingForMainScreen = false;
     this.schedule();
@@ -105,14 +121,18 @@ export class HistoryBackfillController<Cursor> {
     this.schedule();
   }
 
-  handlePageArrived(): void {
+  /** 返回这次到达是否触发了一次落地（终端被重写） */
+  handlePageArrived(): boolean {
     this.clearDeadline();
     this.inFlight = false;
+    this.retries = 0;
+    let flushed = false;
     if (!this.partialFlushed && this.deps.isScrolledUp()) {
       this.partialFlushed = true;
-      this.deps.flushPending();
+      flushed = this.deps.flushPending();
     }
     this.requestNext();
+    return flushed;
   }
 
   dispose(): void {
@@ -130,6 +150,7 @@ export class HistoryBackfillController<Cursor> {
       this.waitingForMainScreen = true;
       return;
     }
+    this.deps.applyDeferred();
     const cursor = this.deps.getCursor();
     if (!cursor) return;
     this.inFlight = true;
@@ -142,7 +163,22 @@ export class HistoryBackfillController<Cursor> {
     this.deadlineTimer = this.timers.setTimeout(() => {
       this.deadlineTimer = null;
       this.inFlight = false;
+      this.retryLater();
     }, this.deps.deadlineMs());
+  }
+
+  // 退避计时与放弃时限共用一个计时器槽：页到达 / 新快照 / dispose 清掉的是同一个
+  private retryLater(): void {
+    if (this.retries >= MAX_RETRIES) {
+      this.retries = 0;
+      return;
+    }
+    const delay = Math.min(RETRY_MAX_DELAY_MS, RETRY_BASE_DELAY_MS * 2 ** this.retries);
+    this.retries += 1;
+    this.deadlineTimer = this.timers.setTimeout(() => {
+      this.deadlineTimer = null;
+      this.requestNext();
+    }, delay);
   }
 
   private clearDeadline(): void {

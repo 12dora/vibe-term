@@ -115,11 +115,25 @@ describe('validateHistoryPage', () => {
     });
   });
 
-  test('rejects a history epoch that does not match the cursor', () => {
+  test('ignores a page from an earlier history session instead of recovering', () => {
     expect(validate({ historyEpoch: new Uint8Array([10]) })).toEqual({
       ok: false,
+      action: 'ignore',
+      reason: 'stale_history_epoch',
+    });
+  });
+
+  test('ignores a duplicate of an already received page (late reply after a retry)', () => {
+    const received = { snapshot: { ...snapshot, historyCursor: { ...cursor, beforeLine: 20 } } };
+    expect(validate({ lineStart: 10, lineEnd: 14, nextCursor: null }, received)).toEqual({
+      ok: false,
+      action: 'ignore',
+      reason: 'duplicate_page',
+    });
+    expect(validate({ lineEnd: 21 }, received)).toEqual({
+      ok: false,
       action: 'recover',
-      reason: 'history_epoch_mismatch',
+      reason: 'line_end_mismatch',
     });
   });
 

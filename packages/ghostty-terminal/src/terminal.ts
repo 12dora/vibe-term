@@ -335,8 +335,13 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
       return;
     }
 
-    this.output.setSuspended(suspended);
-    this.renderCoordinator.setRenderSuspended(suspended);
+    // 恢复可见时解析积压可能抛错：此时 output 已翻成可见，渲染也必须跟着恢复，
+    // 否则两边状态撕裂，之后同值调用在上面早退，pane 永久不渲染。
+    try {
+      this.output.setSuspended(suspended);
+    } finally {
+      this.renderCoordinator.setRenderSuspended(suspended);
+    }
   }
 
   clearMouseTrackingModes(): void {

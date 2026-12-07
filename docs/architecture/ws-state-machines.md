@@ -150,8 +150,9 @@ HELLO 未带 intent（READY 后才挂载、或旧网关）：仍走 HELLO 之后
    → `ScreenChunk(requestId, offset, data)*` → `ScreenCommit(requestId, totalBytes, historyCursor)`。
    Commit 才整屏重写终端（`writeCanonicalSnapshot`：reset → resize → 恢复 tmux 模式位图 → 一次 write）。
 4. 之后的 `PaneData(pane, paneEpoch, seqStart, seqEnd, data)` 按序追加；`seqStart` 早于 `baseSeq` 的部分丢弃。
-5. 向上滚动时按 `historyCursor` 发 `RequestHistory`，服务端以
-   `HistoryBegin → HistoryChunk* → HistoryCommit(nextCursor)` 分页返回。
+5. 首屏落地且浏览器空闲后，前端按 `historyCursor` 连续发 `RequestHistory` 把 history 一次取满，服务端以
+   `HistoryBegin → HistoryChunk* → HistoryCommit(nextCursor)` 分页返回（回填策略见
+   [热路径性能](../development/performance-hot-paths.md) 第 10 节）。
 
 ### 不变量
 

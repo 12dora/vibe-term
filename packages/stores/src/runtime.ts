@@ -33,6 +33,7 @@ import {
   dispatchPaneScreenSnapshot,
   dispatchPaneTerminalData,
   registerPaneSink,
+  rewritePaneHistory,
 } from '@vibeterm/ws-client/pane-sink-registry';
 import i18next from 'i18next';
 import { bridgeCloseMobileSidebar, bridgeIsMobile, bridgeOpenMobileSidebar } from './flow-bridges';
@@ -94,6 +95,8 @@ export interface PaneSinkRouting {
   dispatchPaneScreenSnapshot(snapshot: GatewayPaneScreenSnapshot): void;
   dispatchPaneHistoryPage(page: GatewayPaneHistoryPage): void;
   dispatchPaneRebase(deviceId: string, paneId: string, reason: GatewayRebaseReason): void;
+  /** 推迟的 history 落地：rewrite 重写终端后回放快照以来的 live 帧（见 PaneSinkRegistry） */
+  rewritePaneHistory(deviceId: string, paneId: string, rewrite: () => boolean): void;
   cleanupDevicePaneState(deviceId: string): void;
 }
 
@@ -280,6 +283,7 @@ const defaultPaneSinks: PaneSinkRouting = {
   dispatchPaneScreenSnapshot,
   dispatchPaneHistoryPage,
   dispatchPaneRebase,
+  rewritePaneHistory,
   cleanupDevicePaneState,
 };
 
@@ -302,6 +306,7 @@ function connectionPaneSinks(conn: GatewayConnection): PaneSinkRouting {
     dispatchPaneScreenSnapshot: (snapshot) => conn.paneSinks.dispatchPaneScreenSnapshot(snapshot),
     dispatchPaneHistoryPage: (page) => conn.paneSinks.dispatchPaneHistoryPage(page),
     dispatchPaneRebase: (d, p, reason) => conn.paneSinks.dispatchPaneRebase(d, p, reason),
+    rewritePaneHistory: (d, p, rewrite) => conn.paneSinks.rewritePaneHistory(d, p, rewrite),
     cleanupDevicePaneState: (d) => conn.paneSinks.cleanupDevicePaneState(d),
   };
 }

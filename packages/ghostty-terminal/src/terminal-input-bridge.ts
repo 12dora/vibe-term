@@ -17,6 +17,7 @@ import {
 } from './terminal-constants';
 import {
   MODE_SNAPSHOT_FIELDS,
+  OutputModeScanner,
   pointerLikeEventToGhosttyMods,
   syntheticKeyboardEvent,
 } from './terminal-input-modes';
@@ -80,8 +81,7 @@ export class TerminalInputBridge {
   // 传给 encodeMouseEvent 的模式查询入口：一次手势内命中同一代缓存，N 行上报只查一轮。
   private readonly modeLookup = (mode: number): boolean => this.isModeEnabled(mode);
   private readonly mouseReports: MouseReportBatcher;
-  // 上次纠正后内核里的跟踪模式位图（位序同 MOUSE_TRACKING_MODES，高位能力更强）。
-  private trackingBits = 0;
+  private readonly outputModes = new OutputModeScanner();
 
   constructor(
     private readonly bindings: GhosttyBindings,
@@ -181,43 +181,53 @@ export class TerminalInputBridge {
       this.bindings.setTerminalMode(this.handles.terminal, mode, snapshot[field]);
     }
     this.invalidateModeCache();
-    this.trackingBits = 0;
     this.reconcileTrackingModes();
     this.bindings.resetMouseEncoder(this.handles.mouseEncoder);
     this.mouse.lastMotionCell = null;
   }
 
-  // 鼠标跟踪模式（9/1000/1002/1003）按 xterm 互斥语义落到内核：内核逐位独立记录，DECRST 1000
-  // 之后残留的 1003 会让悬停继续上报。每次写入后比对位图：有新置位的模式则它胜出（同一段里
-  // 多个则取能力最强者），其余清零；只有清零则整体关闭。1006 只改编码，不在此列。
-  // 位图看不到段内先后与无位变化的序列：同段内先开后关、对非当前模式的 DECRST 均不可见。
-  reconcileTrackingModes(): void {
-    let bits = 0;
-    for (let index = 0; index < MOUSE_TRACKING_MODES.length; index += 1) {
-      if (this.isModeEnabled(MOUSE_TRACKING_MODES[index] as number)) {
-        bits |= 1 << index;
-      }
-    }
-    if (bits === this.trackingBits) {
+  // 鼠标跟踪模式（9/1000/1002/1003）在 xterm 里是互斥的单一协议，内核却逐位独立记录：
+  // DECRST 1000 之后残留的 1003 会让悬停继续上报。每次写入后按扫描出的净效果把内核纠正成
+  // 恰好一个（或零个）协议；离开备用屏后仍在主屏时一并关掉，免得 TUI 的上报泄漏给 shell。
+  applyOutputModeEffects(data: string | Uint8Array): void {
+    const effect = this.outputModes.scan(data);
+    if (!effect) {
       return;
     }
-    const added = bits & ~this.trackingBits;
-    const target = added === 0 ? 0 : 1 << (31 - Math.clz32(added));
-    this.trackingBits = target;
-    if (bits === target) {
+    let protocol = effect.protocol;
+    if (effect.leftAltScreen && !this.isAltScreenActive()) {
+      protocol = 0;
+    }
+    if (protocol === null) {
       return;
     }
-    for (let index = 0; index < MOUSE_TRACKING_MODES.length; index += 1) {
-      const bit = 1 << index;
-      if ((bits & bit) !== (target & bit)) {
-        this.bindings.setTerminalMode(
-          this.handles.terminal,
-          MOUSE_TRACKING_MODES[index] as number,
-          (target & bit) !== 0
-        );
-      }
+    if (protocol === 0) {
+      this.clearMouseTrackingModes();
+      return;
+    }
+    for (const mode of MOUSE_TRACKING_MODES) {
+      this.bindings.setTerminalMode(this.handles.terminal, mode, mode === protocol);
     }
     this.invalidateModeCache();
+  }
+
+  // 内核模式被流外改写（RIS、快照模式恢复）后调用：扫描器丢掉半截序列，内核里若同时开着
+  // 多个跟踪模式（旧快照位图）只留能力最强的一个。
+  reconcileTrackingModes(): void {
+    this.outputModes.reset();
+    let strongest = -1;
+    for (let index = 0; index < MOUSE_TRACKING_MODES.length; index += 1) {
+      if (this.isModeEnabled(MOUSE_TRACKING_MODES[index] as number)) strongest = index;
+    }
+    let changed = false;
+    for (let index = 0; index < strongest; index += 1) {
+      const mode = MOUSE_TRACKING_MODES[index] as number;
+      if (this.isModeEnabled(mode)) {
+        this.bindings.setTerminalMode(this.handles.terminal, mode, false);
+        changed = true;
+      }
+    }
+    if (changed) this.invalidateModeCache();
   }
 
   clearMouseTrackingModes(): void {
@@ -225,7 +235,6 @@ export class TerminalInputBridge {
     for (const mode of MOUSE_TRACKING_MODES) {
       this.bindings.setTerminalMode(this.handles.terminal, mode, false);
     }
-    this.trackingBits = 0;
     this.invalidateModeCache();
     this.resetMouseEncoder();
     this.mouse.lastMotionCell = null;

@@ -26,6 +26,7 @@ interface BackfillHarness {
   controller: HistoryBackfillController<Cursor>;
   requests: Cursor[];
   flushes: number;
+  deferredApplies: number;
   cursor: Cursor | null;
   visible: boolean;
   scrolledUp: boolean;
@@ -67,6 +68,7 @@ function createHarness(options: { visible?: boolean } = {}): BackfillHarness {
     controller: undefined as unknown as HistoryBackfillController<Cursor>,
     requests: [],
     flushes: 0,
+    deferredApplies: 0,
     cursor: { beforeLine: 1000 },
     visible: options.visible ?? true,
     scrolledUp: false,
@@ -93,6 +95,10 @@ function createHarness(options: { visible?: boolean } = {}): BackfillHarness {
     isScrolledUp: () => harness.scrolledUp,
     flushPending: () => {
       harness.flushes += 1;
+      return true;
+    },
+    applyDeferred: () => {
+      harness.deferredApplies += 1;
     },
     request: (cursor) => {
       harness.requests.push(cursor);
@@ -192,6 +198,30 @@ describe('HistoryBackfillController', () => {
     expect(harness.flushes).toBe(2);
   });
 
+  test('旧快照的请求在途时来了新快照：在途标记作废，立即用新游标重新开始', () => {
+    const harness = createHarness();
+    harness.controller.schedule();
+    harness.runIdle();
+    expect(harness.requests).toEqual([{ beforeLine: 1000 }]);
+
+    // 旧请求的回包按 historyEpoch 当作旧回包丢弃，永远不会走 handlePageArrived
+    harness.cursor = { beforeLine: 3000 };
+    harness.controller.handleSnapshot();
+    expect(harness.pendingDeadlines()).toBe(0);
+    harness.runIdle();
+    expect(harness.requests).toEqual([{ beforeLine: 1000 }, { beforeLine: 3000 }]);
+  });
+
+  test('handlePageArrived 报告这次到达是否落地过', () => {
+    const harness = createHarness();
+    harness.controller.schedule();
+    harness.runIdle();
+    expect(harness.controller.handlePageArrived()).toBe(false);
+    harness.scrolledUp = true;
+    expect(harness.controller.handlePageArrived()).toBe(true);
+    expect(harness.controller.handlePageArrived()).toBe(false);
+  });
+
   test('放弃时限到点后放行下一次 schedule 重试', () => {
     const harness = createHarness();
     harness.controller.schedule();
@@ -203,6 +233,64 @@ describe('HistoryBackfillController', () => {
     harness.controller.schedule();
     harness.runIdle();
     expect(harness.requests).toHaveLength(2);
+  });
+
+  test('在途请求超时：按指数退避用同一游标重发，最多 5 次', () => {
+    const harness = createHarness();
+    harness.controller.schedule();
+    harness.runIdle();
+    expect(harness.requests).toEqual([{ beforeLine: 1000 }]);
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      harness.armedDeadlines.length = 0;
+      harness.fireDeadline();
+      expect(harness.armedDeadlines).toEqual([1000 * 2 ** attempt]);
+      harness.fireDeadline();
+      expect(harness.requests).toHaveLength(attempt + 2);
+      expect(harness.requests.at(-1)).toEqual({ beforeLine: 1000 });
+    }
+    harness.fireDeadline();
+    expect(harness.pendingDeadlines()).toBe(0);
+    expect(harness.requests).toHaveLength(6);
+
+    // 放弃后由外部 schedule（重新可见 / 新快照）重新开始，退避从头计
+    harness.armedDeadlines.length = 0;
+    harness.controller.schedule();
+    harness.runIdle();
+    harness.fireDeadline();
+    expect(harness.armedDeadlines).toEqual([20_000, 1000]);
+  });
+
+  test('退避期间页到达（迟到的原回包）：撤掉重发并清零退避', () => {
+    const harness = createHarness();
+    harness.controller.schedule();
+    harness.runIdle();
+    harness.fireDeadline();
+    expect(harness.pendingDeadlines()).toBe(1);
+
+    harness.cursor = { beforeLine: 500 };
+    harness.controller.handlePageArrived();
+    expect(harness.requests).toEqual([{ beforeLine: 1000 }, { beforeLine: 500 }]);
+    expect(harness.pendingDeadlines()).toBe(1);
+
+    harness.armedDeadlines.length = 0;
+    harness.fireDeadline();
+    expect(harness.armedDeadlines).toEqual([1000]);
+  });
+
+  test('主屏上续取前先补推迟的落地；备用屏里不补', () => {
+    const harness = createHarness();
+    harness.altScreen = true;
+    harness.cursor = null;
+    harness.controller.schedule();
+    harness.runIdle();
+    expect(harness.deferredApplies).toBe(0);
+
+    harness.altScreen = false;
+    harness.controller.handleOutput();
+    harness.runIdle();
+    expect(harness.deferredApplies).toBe(1);
+    expect(harness.requests).toHaveLength(0);
   });
 
   test('没有游标（无更多历史）时不请求', () => {
@@ -282,7 +370,8 @@ describe('HistoryBackfillController', () => {
         return false;
       },
       isScrolledUp: () => false,
-      flushPending: () => {},
+      flushPending: () => false,
+      applyDeferred: () => {},
       request: () => {},
       deadlineMs: () => 1,
     });

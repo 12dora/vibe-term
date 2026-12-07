@@ -231,20 +231,20 @@ describe('TerminalSurface history paging', () => {
     harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
 
     harness.target.writes.length = 0;
-    expect(harness.surface.applyHistoryPage(PAGE_NEWEST)).toBe(true);
+    expect(harness.surface.applyHistoryPage(PAGE_NEWEST).accepted).toBe(true);
     expect(harness.stream()).toBe('');
     harness.surface.flushPendingHistory();
     expect(harness.stream()).toBe(`${PREFIX}l5\r\nl6\r\ncurrent\r\n`);
     expect(harness.surface.getNextHistoryCursor()).toEqual(cursorOf(4));
 
     harness.target.writes.length = 0;
-    expect(harness.surface.applyHistoryPage(PAGE_MIDDLE)).toBe(true);
+    expect(harness.surface.applyHistoryPage(PAGE_MIDDLE).accepted).toBe(true);
     harness.surface.flushPendingHistory();
     expect(harness.stream()).toBe(`${PREFIX}l3\r\nl4\r\nl5\r\nl6\r\ncurrent\r\n`);
 
     harness.target.writes.length = 0;
     // 末页（nextCursor 为空）直接落地
-    expect(harness.surface.applyHistoryPage(PAGE_OLDEST)).toBe(true);
+    expect(harness.surface.applyHistoryPage(PAGE_OLDEST).accepted).toBe(true);
     expect(harness.stream()).toBe(`${PREFIX}l1\r\nl2\r\nl3\r\nl4\r\nl5\r\nl6\r\ncurrent\r\n`);
     expect(harness.surface.getNextHistoryCursor()).toBeNull();
   });
@@ -276,7 +276,9 @@ describe('TerminalSurface history paging', () => {
 
     // 末页 lineStart 为 0（nextCursor 为空）会立即落地，这里只喂到倒数第二页
     for (let index = pageCount; index > 1; index -= 1) {
-      expect(harness.surface.applyHistoryPage(pageOf(index - 1, index, `l${index}\n`))).toBe(true);
+      expect(
+        harness.surface.applyHistoryPage(pageOf(index - 1, index, `l${index}\n`)).accepted
+      ).toBe(true);
     }
     expect(harness.target.resets).toBe(0);
 
@@ -322,10 +324,37 @@ describe('TerminalSurface history paging', () => {
     harness.target.resets = 0;
     harness.target.altScreen = true;
 
-    expect(harness.surface.applyHistoryPage(PAGE_ONLY)).toBe(true);
+    expect(harness.surface.applyHistoryPage(PAGE_ONLY).accepted).toBe(true);
     expect(harness.target.resets).toBe(0);
     expect(harness.surface.getNextHistoryCursor()).toBeNull();
     expect(harness.surface.hasPendingHistory()).toBe(true);
+    expect(harness.surface.hasDeferredHistory()).toBe(true);
+
+    harness.target.altScreen = false;
+    expect(harness.surface.flushPendingHistory()).toBe(true);
+    expect(harness.surface.hasDeferredHistory()).toBe(false);
+  });
+
+  test('分页未结束时攒着的页不算推迟落地', async () => {
+    const harness = await createHarness();
+    harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
+    harness.target.altScreen = true;
+    harness.surface.applyHistoryPage(PAGE_NEWEST);
+    expect(harness.surface.hasPendingHistory()).toBe(true);
+    expect(harness.surface.hasDeferredHistory()).toBe(false);
+  });
+
+  test('超时重发后迟到的重复页按旧回包忽略，不触发恢复', async () => {
+    const harness = await createHarness();
+    harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
+    expect(harness.surface.applyHistoryPage(PAGE_NEWEST).accepted).toBe(true);
+    expect(harness.surface.applyHistoryPage(PAGE_NEWEST)).toEqual({
+      accepted: false,
+      stale: true,
+      rewritten: false,
+    });
+    expect(harness.recoveries).toEqual([]);
+    expect(harness.surface.applyHistoryPage(PAGE_MIDDLE).accepted).toBe(true);
   });
 
   test('flushPendingHistory 没有待落地的页时不重排', async () => {
@@ -381,12 +410,67 @@ describe('TerminalSurface history paging', () => {
     ]);
   });
 
+  test('applyHistoryPage 只在真正重写终端时报告 rewritten', async () => {
+    const harness = await createHarness({ maxHistoryPages: 1 });
+    harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
+    expect(harness.surface.applyHistoryPage(PAGE_NEWEST)).toEqual({
+      accepted: true,
+      stale: false,
+      rewritten: false,
+    });
+    // 预算到顶：本页被拒，但攒着的页在这次调用里落地
+    expect(harness.surface.applyHistoryPage(PAGE_MIDDLE)).toEqual({
+      accepted: false,
+      stale: false,
+      rewritten: true,
+    });
+    expect(harness.surface.flushPendingHistory()).toBe(false);
+  });
+
+  test('结构性拒绝（恢复）不算重写终端', async () => {
+    const harness = await createHarness();
+    harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
+    expect(harness.surface.applyHistoryPage(PAGE_MIDDLE)).toEqual({
+      accepted: false,
+      stale: false,
+      rewritten: false,
+    });
+  });
+
+  test('换屏前发出的请求的旧回包（historyEpoch 不同）被丢弃，不触发恢复', async () => {
+    const harness = await createHarness();
+    harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
+    const stale = pageOf(4, 6, 'old\n', { historyEpoch: new Uint8Array([9]) });
+    expect(harness.surface.applyHistoryPage(stale)).toEqual({
+      accepted: false,
+      stale: true,
+      rewritten: false,
+    });
+    expect(harness.recoveries).toEqual([]);
+    expect(harness.surface.getNextHistoryCursor()).toEqual(cursorOf(6));
+  });
+
+  test('恢复期间旧快照攒着的 history 不再落地，也不再分页', async () => {
+    const harness = await createHarness();
+    harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
+    harness.surface.applyHistoryPage(PAGE_NEWEST);
+    const resets = harness.target.resets;
+
+    harness.surface.rebase('pane_gap');
+
+    expect(harness.surface.hasPendingHistory()).toBe(false);
+    expect(harness.surface.getNextHistoryCursor()).toBeNull();
+    expect(harness.surface.flushPendingHistory()).toBe(false);
+    expect(harness.surface.applyHistoryPage(PAGE_MIDDLE).accepted).toBe(false);
+    expect(harness.target.resets).toBe(resets);
+  });
+
   test('无 history 时快照正文保留自带的清屏前缀', async () => {
     const harness = await createHarness();
     harness.surface.replace(snapshotOf(SNAPSHOT_BODY, null));
 
     expect(harness.stream()).toBe(`${PREFIX}current\r\n`);
-    expect(harness.surface.applyHistoryPage(PAGE_NEWEST)).toBe(false);
+    expect(harness.surface.applyHistoryPage(PAGE_NEWEST).accepted).toBe(false);
     expect(harness.recoveries).toEqual([]);
   });
 
@@ -395,7 +479,7 @@ describe('TerminalSurface history paging', () => {
     harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
     harness.target.writes.length = 0;
 
-    expect(harness.surface.applyHistoryPage(PAGE_MIDDLE)).toBe(false);
+    expect(harness.surface.applyHistoryPage(PAGE_MIDDLE).accepted).toBe(false);
     expect(harness.recoveries).toEqual(['cache_evicted']);
     expect(harness.target.writes).toEqual([]);
     expect(harness.surface.getDiagnosticState().recoveryState).toBe('recovering');
@@ -404,9 +488,9 @@ describe('TerminalSurface history paging', () => {
   test('页数上限触发时停止分页但不请求恢复', async () => {
     const harness = await createHarness({ maxHistoryPages: 1 });
     harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
-    expect(harness.surface.applyHistoryPage(PAGE_NEWEST)).toBe(true);
+    expect(harness.surface.applyHistoryPage(PAGE_NEWEST).accepted).toBe(true);
 
-    expect(harness.surface.applyHistoryPage(PAGE_MIDDLE)).toBe(false);
+    expect(harness.surface.applyHistoryPage(PAGE_MIDDLE).accepted).toBe(false);
     expect(harness.recoveries).toEqual([]);
     expect(harness.surface.getNextHistoryCursor()).toBeNull();
     expect(harness.surface.getDiagnosticState().historyPages).toBe(1);
@@ -415,9 +499,9 @@ describe('TerminalSurface history paging', () => {
   test('字节上限触发时停止分页但不请求恢复', async () => {
     const harness = await createHarness({ maxHistoryBytes: 8 });
     harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
-    expect(harness.surface.applyHistoryPage(PAGE_NEWEST)).toBe(true);
+    expect(harness.surface.applyHistoryPage(PAGE_NEWEST).accepted).toBe(true);
 
-    expect(harness.surface.applyHistoryPage(PAGE_MIDDLE)).toBe(false);
+    expect(harness.surface.applyHistoryPage(PAGE_MIDDLE).accepted).toBe(false);
     expect(harness.recoveries).toEqual([]);
     expect(harness.surface.getNextHistoryCursor()).toBeNull();
     expect(harness.surface.getDiagnosticState().historyBytes).toBe(6);
@@ -443,7 +527,7 @@ describe('TerminalSurface history paging', () => {
     harness.surface.dispose();
     harness.target.writes.length = 0;
 
-    expect(harness.surface.applyHistoryPage(PAGE_NEWEST)).toBe(false);
+    expect(harness.surface.applyHistoryPage(PAGE_NEWEST).accepted).toBe(false);
     expect(harness.target.writes).toEqual([]);
     expect(harness.target.disposed).toBe(true);
     expect(harness.surface.getDiagnosticState().recoveryState).toBe('disposed');
@@ -466,7 +550,7 @@ describe('TerminalSurface history paging', () => {
     await surface.initialize();
 
     surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
-    expect(surface.applyHistoryPage(PAGE_ONLY)).toBe(true);
+    expect(surface.applyHistoryPage(PAGE_ONLY).accepted).toBe(true);
 
     expect(seen).toEqual([{ preserveViewport: false }, { preserveViewport: true }]);
   });
@@ -486,12 +570,12 @@ describe('TerminalSurface history paging', () => {
     target.resets = 0;
     target.writes.length = 0;
 
-    expect(surface.applyHistoryPage(PAGE_NEWEST)).toBe(true);
-    expect(surface.applyHistoryPage(PAGE_MIDDLE)).toBe(true);
+    expect(surface.applyHistoryPage(PAGE_NEWEST).accepted).toBe(true);
+    expect(surface.applyHistoryPage(PAGE_MIDDLE).accepted).toBe(true);
     await Bun.sleep(40);
     expect(target.resets).toBe(0);
 
-    expect(surface.applyHistoryPage(PAGE_OLDEST)).toBe(true);
+    expect(surface.applyHistoryPage(PAGE_OLDEST).accepted).toBe(true);
     expect(target.resets).toBe(1);
     expect(target.writes).toEqual([`${PREFIX}l1\r\nl2\r\nl3\r\nl4\r\nl5\r\nl6\r\ncurrent\r\n`]);
   });
@@ -504,7 +588,7 @@ describe('TerminalSurface history paging', () => {
     harness.target.calls.length = 0;
     harness.target.repaints = 0;
 
-    expect(harness.surface.applyHistoryPage(PAGE_NEWEST)).toBe(true);
+    expect(harness.surface.applyHistoryPage(PAGE_NEWEST).accepted).toBe(true);
     // 注册表的顺序：onHistoryPage（此处落地）→ 回放 live 帧
     harness.surface.flushPendingHistory();
     harness.surface.write({ deviceId: 'device-1', paneId: '%1', data: encoder.encode('live\n') });
@@ -523,11 +607,11 @@ describe('TerminalSurface history paging', () => {
     harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
     harness.target.setViewport(100);
 
-    expect(harness.surface.applyHistoryPage(PAGE_NEWEST)).toBe(true);
+    expect(harness.surface.applyHistoryPage(PAGE_NEWEST).accepted).toBe(true);
     harness.surface.flushPendingHistory();
     // 第一次重排后终端停在底部；此时读到的任何位置都不是用户真正在看的那一行
     harness.target.setViewport(7);
-    expect(harness.surface.applyHistoryPage(PAGE_MIDDLE)).toBe(true);
+    expect(harness.surface.applyHistoryPage(PAGE_MIDDLE).accepted).toBe(true);
     harness.surface.flushPendingHistory();
 
     harness.target.scrolls.length = 0;
@@ -540,7 +624,7 @@ describe('TerminalSurface history paging', () => {
     harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
     harness.target.setViewport(100);
 
-    expect(harness.surface.applyHistoryPage(PAGE_NEWEST)).toBe(true);
+    expect(harness.surface.applyHistoryPage(PAGE_NEWEST).accepted).toBe(true);
     harness.surface.flushPendingHistory();
     harness.surface.dispose();
 
@@ -554,7 +638,7 @@ describe('TerminalSurface history paging', () => {
     harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
     harness.target.setViewport(100);
 
-    expect(harness.surface.applyHistoryPage(PAGE_NEWEST)).toBe(true);
+    expect(harness.surface.applyHistoryPage(PAGE_NEWEST).accepted).toBe(true);
     harness.surface.flushPendingHistory();
     harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(6)));
 
@@ -569,7 +653,9 @@ describe('TerminalSurface history paging', () => {
     const pageCount = 64;
     harness.surface.replace(snapshotOf(SNAPSHOT_BODY, cursorOf(pageCount)));
     for (let index = pageCount; index > 0; index -= 1) {
-      expect(harness.surface.applyHistoryPage(pageOf(index - 1, index, `l${index}\n`))).toBe(true);
+      expect(
+        harness.surface.applyHistoryPage(pageOf(index - 1, index, `l${index}\n`)).accepted
+      ).toBe(true);
     }
 
     const lines = Array.from({ length: pageCount }, (_, index) => `l${index + 1}`);

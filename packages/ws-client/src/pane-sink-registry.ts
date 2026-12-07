@@ -16,7 +16,8 @@ import type {
 export interface PaneSink {
   onOutput(data: Uint8Array, frame?: GatewayTerminalData): void;
   onScreenSnapshot?(snapshot: GatewayPaneScreenSnapshot): void;
-  onHistoryPage?(page: GatewayPaneHistoryPage): unknown;
+  /** 返回 true 当且仅当本次回调重写了终端（reset 后重写快照 + history），注册表随后回放快照以来的 live 帧 */
+  onHistoryPage?(page: GatewayPaneHistoryPage): boolean;
   onRebase?(reason: GatewayRebaseReason): void;
 }
 
@@ -150,6 +151,7 @@ export class PaneSinkRegistry {
   dispatchPaneHistoryPage(page: GatewayPaneHistoryPage): void {
     const key = paneKey(page.deviceId, page.paneId);
     const canonicalReplay = this.canonicalReplay.historyPage(page);
+    if (canonicalReplay.stale) return;
     if (!canonicalReplay.valid) {
       this.dispatchPaneRebase(
         page.deviceId,
@@ -160,9 +162,9 @@ export class PaneSinkRegistry {
     }
     this.outputs.flush(key);
     const sink = this.sinks.get(key);
-    let applied = true;
+    let rewritten = false;
     if (sink?.onHistoryPage) {
-      applied = sink.onHistoryPage(page) !== false;
+      rewritten = sink.onHistoryPage(page) === true;
     } else {
       const state = this.getPending(key);
       if (state.historyPages.length >= MAX_PENDING_HISTORY_PAGES) {
@@ -170,15 +172,38 @@ export class PaneSinkRegistry {
         state.screen = null;
         state.rebase = 'resource_exhausted';
         this.canonicalReplay.invalidatePane(page.deviceId, page.paneId, 'resource_exhausted');
-        applied = false;
       } else {
         state.historyPages.push(page);
       }
     }
-    if (applied && sink && canonicalReplay.frames.length > 0) {
-      for (const frame of canonicalReplay.frames) this.outputs.push(key, frame);
-      this.outputs.flush(key);
+    if (!rewritten) return;
+    if (canonicalReplay.final) this.canonicalReplay.release(page.deviceId, page.paneId);
+    this.replayFrames(key, canonicalReplay.frames);
+  }
+
+  /**
+   * 页到达之外的 history 落地：最后一页落在备用屏里被推迟，回到主屏后由 sink 补上。
+   * 与页到达同一套回放——先冲掉在途字节，rewrite 重写终端后回放快照以来的 live 帧；
+   * 回放缓存已失效时 rebase 重取首屏；没有可回放的缓存时不重写，免得抹掉 live 输出。
+   */
+  rewritePaneHistory(deviceId: string, paneId: string, rewrite: () => boolean): void {
+    const deferred = this.canonicalReplay.deferred(deviceId, paneId);
+    if (!deferred.valid) {
+      this.dispatchPaneRebase(deviceId, paneId, deferred.reason ?? 'cache_evicted');
+      return;
     }
+    if (!deferred.tracked) return;
+    const key = paneKey(deviceId, paneId);
+    this.outputs.flush(key);
+    if (!rewrite()) return;
+    this.canonicalReplay.release(deviceId, paneId);
+    this.replayFrames(key, deferred.frames);
+  }
+
+  private replayFrames(key: string, frames: readonly GatewayTerminalData[]): void {
+    if (frames.length === 0) return;
+    for (const frame of frames) this.outputs.push(key, frame);
+    this.outputs.flush(key);
   }
 
   dispatchPaneRebase(deviceId: string, paneId: string, reason: GatewayRebaseReason): void {
@@ -248,6 +273,10 @@ export function dispatchPaneRebase(
   reason: GatewayRebaseReason
 ): void {
   defaultRegistry.dispatchPaneRebase(deviceId, paneId, reason);
+}
+
+export function rewritePaneHistory(deviceId: string, paneId: string, rewrite: () => boolean): void {
+  defaultRegistry.rewritePaneHistory(deviceId, paneId, rewrite);
 }
 
 export function hasPaneSink(deviceId: string, paneId: string): boolean {

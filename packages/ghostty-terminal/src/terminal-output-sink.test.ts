@@ -26,8 +26,7 @@ function createSink() {
       isAltScreenActive: () => false,
       isSynchronizedOutputActive: () => synchronized,
       invalidateModeCache: () => {},
-      reconcileTrackingModes: () => {},
-      clearMouseTrackingModes: () => {},
+      applyOutputModeEffects: () => {},
     },
     render: {
       noteOutput: (frameEnded = false) => {
@@ -56,6 +55,23 @@ describe('endsWithSynchronizedFrameEnd', () => {
     expect(endsWithSynchronizedFrameEnd(new TextEncoder().encode('6l'))).toBe(false);
     expect(endsWithSynchronizedFrameEnd('')).toBe(false);
   });
+
+  test('ESU 之后只跟模式开关仍是帧边界，跟了内容就不是', () => {
+    expect(endsWithSynchronizedFrameEnd(`a${ESU}\x1b[?25h\x1b[?1004;2004l`)).toBe(true);
+    expect(endsWithSynchronizedFrameEnd(`a${ESU}\x1b[H\x1b[J半截`)).toBe(false);
+    expect(endsWithSynchronizedFrameEnd(`a${ESU}\x1b[?25`)).toBe(false);
+    expect(endsWithSynchronizedFrameEnd(new TextEncoder().encode(`a${ESU}x${ESU}\x1b[?25h`))).toBe(
+      true
+    );
+    expect(endsWithSynchronizedFrameEnd(new TextEncoder().encode(`a${ESU}half`))).toBe(false);
+  });
+
+  test('ESU 被拆在两次 write 之间：只在 splitEsu 时按前缀续上', () => {
+    expect(endsWithSynchronizedFrameEnd('6l', true)).toBe(true);
+    expect(endsWithSynchronizedFrameEnd('?2026l\x1b[?25h', true)).toBe(true);
+    expect(endsWithSynchronizedFrameEnd('6lhalf', true)).toBe(false);
+    expect(endsWithSynchronizedFrameEnd('6l', false)).toBe(false);
+  });
 });
 
 describe('TerminalOutputSink 帧结束信号', () => {
@@ -78,6 +94,19 @@ describe('TerminalOutputSink 帧结束信号', () => {
     harness.sink.write(`${BSU}part one`);
     harness.sink.write(`part two${ESU}\x1b[?25h`);
     expect(harness.frames).toEqual([false, true]);
+  });
+
+  test('ESU 后粘着下一帧的半截输出：不算帧结束（R3 P1-6）', () => {
+    const harness = createSink();
+    harness.sink.write(`${BSU}part one`);
+    harness.sink.write(`part two${ESU}\x1b[H\x1b[J半截输出`);
+    expect(harness.frames).toEqual([false, false]);
+  });
+
+  test('一次 write 内 BSU…ESU 后只跟显示光标：算帧结束', () => {
+    const harness = createSink();
+    harness.sink.write(`${BSU}frame${ESU}\x1b[?25h`);
+    expect(harness.frames).toEqual([true]);
   });
 
   test('帧仍未结束：frameEnded=false 且不调度渲染', () => {
@@ -182,5 +211,81 @@ describe('TerminalOutputSink 隐藏期间积压', () => {
     expect(overflows).toBe(2);
     harness.sink.setSuspended(false);
     expect(harness.written).toEqual([]);
+  });
+
+  test('溢出后切回可见：缺口后的字节不进内核，再催一次重同步；快照落地后恢复', () => {
+    const harness = createSink();
+    let overflows = 0;
+    harness.sink.onOverflow(() => {
+      overflows += 1;
+    });
+    harness.sink.setSuspended(true);
+    harness.sink.write(new Uint8Array(MAX_PENDING_OUTPUT_BYTES + 1));
+    expect(overflows).toBe(1);
+
+    harness.sink.setSuspended(false);
+    expect(overflows).toBe(2);
+    harness.sink.write('after gap');
+    expect(harness.written).toEqual([]);
+
+    // 快照落地前再次隐藏：之后的字节同样不进内核，也不会悄悄丢失通知
+    harness.sink.setSuspended(true);
+    harness.sink.write('hidden');
+    harness.sink.setSuspended(false);
+    expect(harness.written).toEqual([]);
+    expect(overflows).toBe(3);
+
+    harness.sink.discard();
+    harness.sink.write('snapshot');
+    harness.sink.write('live');
+    expect(harness.written).toEqual(['snapshot', 'live']);
+  });
+
+  test('没有重同步监听者时不丢数据：积压就地解析', () => {
+    const harness = createSink();
+    const half = new Uint8Array(MAX_PENDING_OUTPUT_BYTES / 2 + 1).fill(0x61);
+    harness.sink.setSuspended(true);
+    harness.sink.write(half);
+    harness.sink.write(half);
+    harness.sink.write('tail');
+    harness.sink.setSuspended(false);
+
+    const total = harness.written.reduce(
+      (sum, chunk) => sum + (typeof chunk === 'string' ? chunk.length : chunk.byteLength),
+      0
+    );
+    expect(total).toBe(half.byteLength * 2 + 4);
+  });
+});
+
+describe('TerminalOutputSink discard', () => {
+  test('BSU 期间 discard（RIS 重同步）不残留 2026 兜底定时器', () => {
+    const live = new Set<unknown>();
+    const realSetTimeout = globalThis.setTimeout;
+    const realClearTimeout = globalThis.clearTimeout;
+    globalThis.setTimeout = ((callback: () => void, ms?: number) => {
+      const handle = realSetTimeout(() => {
+        live.delete(handle);
+        callback();
+      }, ms);
+      live.add(handle);
+      return handle;
+    }) as typeof setTimeout;
+    globalThis.clearTimeout = ((handle: ReturnType<typeof setTimeout>) => {
+      live.delete(handle);
+      realClearTimeout(handle);
+    }) as typeof clearTimeout;
+    try {
+      const harness = createSink();
+      harness.sink.write(`${BSU}frame`);
+      expect(live.size).toBe(1);
+
+      harness.sink.discard();
+
+      expect(live.size).toBe(0);
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+      globalThis.clearTimeout = realClearTimeout;
+    }
   });
 });
