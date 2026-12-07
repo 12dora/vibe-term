@@ -108,6 +108,7 @@ export class TerminalRenderCoordinator {
   }
 
   attach(renderer: CanvasRenderer): void {
+    this.linkOverlay.reset();
     this.renderer = renderer;
     renderer.setRepaintHandler?.((urgent) =>
       urgent ? this.forceFullRepaint() : this.requestFullRepaint()
@@ -161,7 +162,7 @@ export class TerminalRenderCoordinator {
     if (suspended) {
       this.cancelSelectionRepaint();
       this.cursorGate.cancel();
-      this.linkOverlay.cancel();
+      this.linkOverlay.reset();
       return;
     }
 
@@ -186,6 +187,7 @@ export class TerminalRenderCoordinator {
         this.host.selectionRects(this.viewportOffset, this.viewportRows),
         this.host.selectionColor()
       );
+      this.linkOverlay.repaintIfStale();
       this.host.onSelectionText(this.host.selectionText());
     });
   }
@@ -239,6 +241,7 @@ export class TerminalRenderCoordinator {
 
   setTheme(theme: GhosttyTheme): void {
     this.renderer?.setTheme(theme);
+    this.linkOverlay.repaint();
     this.loop.schedule();
   }
 
@@ -247,7 +250,7 @@ export class TerminalRenderCoordinator {
     this.lineCache.clear();
     this.rowShiftInvalidated = true;
     this.selectionActive = false;
-    this.linkOverlay.cancel();
+    this.linkOverlay.reset();
   }
 
   getLineModel(line: number): SelectionLineModel {
@@ -330,7 +333,7 @@ export class TerminalRenderCoordinator {
   }
 
   cancelLinkOverlay(): void {
-    this.linkOverlay.cancel();
+    this.linkOverlay.reset();
     this.links.clearMatches();
   }
 
@@ -428,7 +431,7 @@ export class TerminalRenderCoordinator {
     this.renderer = null;
     this.lineCache.clear();
     this.renderedRows = [];
-    this.linkOverlay.cancel();
+    this.linkOverlay.reset();
     this.links.dispose();
   }
 

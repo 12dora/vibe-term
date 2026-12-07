@@ -1,3 +1,4 @@
+import { LinkUnderlineTracker } from './link-underline-tracker';
 import type { LinkViewState, TerminalLinkResolver } from './terminal-link-resolver';
 import type { LinkUnderlineSegment } from './terminal-links';
 import { ThrottledTask } from './terminal-render-loop';
@@ -16,6 +17,8 @@ export const LINK_HOVER_WINDOW_MS = 2000;
 export type LinkUnderlineTarget = {
   drawLinkUnderlines(segments: LinkUnderlineSegment[]): void;
   clearLinkUnderlines(): void;
+  /** 下划线层位图被 canvas 尺寸赋值清空的次数：变了就要把仍有效的段重画上去。 */
+  readonly linkLayerGeneration?: number;
 };
 
 export type LinkOverlayHost = {
@@ -37,7 +40,8 @@ export class TerminalLinkOverlay {
   private warmRequested = false;
   private redrawAfterRender = false;
   private drawnOffset = -1;
-  private readonly drawnRows = new Set<number>();
+  private paintedGeneration = -1;
+  private readonly tracker = new LinkUnderlineTracker();
 
   constructor(
     private readonly links: TerminalLinkResolver,
@@ -60,19 +64,18 @@ export class TerminalLinkOverlay {
     }
   }
 
-  // 滚动后旧下划线位置立刻失效；输出改写了带下划线的行同理。先清空避免错位残影，再等静默后重算。
+  // 已画的段逐段复核而不是整层清空：滚动按绝对行平移，脏行只丢自身格子或边界变了的段，
+  // 段外的变化（行首闪烁的 ●、链接后的计时器）不碰画布。新出现的链接仍等静默后重算。
+  // 借帧补画时整体重算即可，不先复核再重画（同帧只落一次笔）。
   afterRender(offset: number, rows: readonly GhosttyRenderRow[]): void {
-    const target = this.host.target();
-    if (target && this.drawnOffset !== -1) {
-      const moved = this.drawnOffset !== offset;
-      if (moved || rows.some((row) => row.dirty && this.drawnRows.has(row.y))) {
-        this.clear(target);
-      }
-    }
     if (this.redrawAfterRender) {
       this.redrawAfterRender = false;
-      this.update(offset);
+      this.update(offset, false);
       return;
+    }
+    const target = this.host.target();
+    if (target && this.drawnOffset !== -1) {
+      this.revalidate(target, offset, rows);
     }
     this.task.schedule();
   }
@@ -88,7 +91,34 @@ export class TerminalLinkOverlay {
     this.redrawAfterRender = false;
   }
 
-  update(offset: number): void {
+  // 行号体系或画布换了（resize / reset / 换渲染器 / 隐藏 / 销毁）：已画的段全部作废并清层。
+  reset(): void {
+    this.cancel();
+    this.tracker.clear();
+    this.drawnOffset = -1;
+    this.paintedGeneration = -1;
+    this.host.target()?.clearLinkUnderlines();
+  }
+
+  // 下划线颜色取自主题前景色：换主题后按现有段重画。
+  repaint(): void {
+    const target = this.host.target();
+    if (target && this.tracker.size > 0) {
+      this.paint(target);
+    }
+  }
+
+  // 画布已位图清空（选区层整帧重画触发的 resize）时按现有段补画，常态零开销。
+  repaintIfStale(): void {
+    const target = this.host.target();
+    if (target && this.layerStale(target)) {
+      this.paint(target);
+    }
+  }
+
+  // 内核不同步且有未读到 URI 的 OSC 8 行时，这一刻算出的集合会漏掉这些段：已有下划线就先不动，
+  // 借下一帧预热后整体替换（deferUnresolved=false 即那次补画，不再顺延，保证终止）。
+  update(offset: number, deferUnresolved = true): void {
     const target = this.host.target();
     if (!target) {
       return;
@@ -98,20 +128,42 @@ export class TerminalLinkOverlay {
     if (!view.synced && this.links.hasUnresolved(view)) {
       this.warmRequested = true;
       this.host.requestRender();
+      if (deferUnresolved && this.tracker.size > 0) {
+        return;
+      }
     }
-    const segments = this.links.segments(view);
+    const changed = this.tracker.replace(this.links.segments(view), view.rows);
     this.drawnOffset = offset;
-    this.drawnRows.clear();
-    for (const segment of segments) {
-      this.drawnRows.add(segment.row);
+    if (changed || this.layerStale(target)) {
+      this.paint(target);
     }
-    target.drawLinkUnderlines(segments);
   }
 
-  private clear(target: LinkUnderlineTarget): void {
-    this.drawnOffset = -1;
-    this.drawnRows.clear();
-    target.clearLinkUnderlines();
+  private revalidate(
+    target: LinkUnderlineTarget,
+    offset: number,
+    rows: readonly GhosttyRenderRow[]
+  ): void {
+    const scrolled = offset !== this.drawnOffset;
+    const changed = this.tracker.advance(this.drawnOffset - offset, rows, scrolled);
+    this.drawnOffset = offset;
+    if (changed || this.layerStale(target)) {
+      this.paint(target);
+    }
+  }
+
+  private layerStale(target: LinkUnderlineTarget): boolean {
+    return this.tracker.size > 0 && (target.linkLayerGeneration ?? 0) !== this.paintedGeneration;
+  }
+
+  // drawLinkUnderlines 自带 clearRect + 落笔，同一帧内原子替换，不会出现空白中间帧。
+  private paint(target: LinkUnderlineTarget): void {
+    this.paintedGeneration = target.linkLayerGeneration ?? 0;
+    if (this.tracker.size === 0) {
+      target.clearLinkUnderlines();
+      return;
+    }
+    target.drawLinkUnderlines(this.tracker.segments());
   }
 
   private run(): void {

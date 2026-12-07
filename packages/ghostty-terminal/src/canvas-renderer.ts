@@ -88,6 +88,7 @@ export class CanvasRenderer {
 
   private readonly main: Canvas2DMainLayer;
   private readonly linkSurface: LayerSurface;
+  private linkLayerWipes = 0;
   private readonly selectionSurface: LayerSurface;
   // 主画布之外的层；DOM 顺序 link、prediction、selection、cursor，prediction 在首个非空 overlay 时才创建。
   private readonly auxSurfaces: LayerSurface[];
@@ -404,6 +405,7 @@ export class CanvasRenderer {
 
   private sizeSurfaces(size: LayerSurfaceSize): void {
     sizeLayerSurfaces(this.auxSurfaces, size);
+    this.linkLayerWipes += 1;
     this.sizeMainSurface(size);
   }
 
@@ -475,8 +477,12 @@ export class CanvasRenderer {
     };
   }
 
+  get linkLayerGeneration(): number {
+    return this.linkLayerWipes;
+  }
+
   // 链接虚线下划线层：独立 canvas，与主画布的按行局部重绘互不干扰。
-  // 每次全量重画（段数少、开销可忽略），由 terminal 侧节流调用。
+  // 每次全量重画（段数少、开销可忽略）；只在已画段集合变化时由 TerminalLinkOverlay 调用。
   drawLinkUnderlines(segments: LinkUnderlineSegment[]): void {
     const { canvas, context } = this.linkSurface;
     context.clearRect(0, 0, canvas.width, canvas.height);
