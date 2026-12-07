@@ -20,16 +20,22 @@ function saveEnv(): void {
   for (const key of PROXY_KEYS) saved[key] = process.env[key];
 }
 
+// Bun 的全局 fetch 记住运行期设过的代理，仅 delete 不会忘：先置空再删，免得同进程后续用例连到已关闭的假代理。
+function unsetEnv(key: string): void {
+  process.env[key] = '';
+  delete process.env[key];
+}
+
 function restoreEnv(): void {
   for (const key of PROXY_KEYS) {
     const value = saved[key];
-    if (value === undefined) delete process.env[key];
+    if (value === undefined) unsetEnv(key);
     else process.env[key] = value;
   }
 }
 
 function clearProxyEnv(): void {
-  for (const key of PROXY_KEYS) delete process.env[key];
+  for (const key of PROXY_KEYS) unsetEnv(key);
 }
 
 afterEach(() => {

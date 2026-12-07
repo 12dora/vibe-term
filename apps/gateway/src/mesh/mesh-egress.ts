@@ -3,7 +3,6 @@
 
 import { DEFAULT_MESH_PROXY_MODE, type MeshProxyMode } from '@vibeterm/shared/net';
 import { type MeshFetchInit, nodeMeshFetch } from './mesh-egress-node-fetch';
-import { shouldBypassProxy } from './mesh-egress-noproxy';
 import { httpProxyUrlFor } from './mesh-egress-proxy';
 import { getMeshProxyStore } from './mesh-proxy-store';
 
@@ -33,14 +32,20 @@ export function meshProxyPolicy(): MeshProxyMode {
 
 export async function meshFetch(input: RequestInfo | URL, init?: MeshFetchInit): Promise<Response> {
   if (testFetch) return testFetch(input, init);
-  if (usesEnvProxy(input)) return fetch(input as RequestInfo, init as RequestInit);
+  const proxy = envProxyFor(input);
+  if (proxy === UNPARSEABLE) return fetch(input as RequestInfo, init as RequestInit);
+  if (proxy) return fetch(input as RequestInfo, { ...init, proxy } as RequestInit);
   return nodeMeshFetch(input, init);
 }
 
-function usesEnvProxy(input: RequestInfo | URL): boolean {
-  if (meshProxyPolicy() !== 'system') return false;
+const UNPARSEABLE = Symbol('unparseable');
+
+/** system 且目标需走代理时返回显式代理 URL（Bun 只认进程启动时的代理环境变量，运行期改动不生效）；其余 null。 */
+function envProxyFor(input: RequestInfo | URL): string | null | typeof UNPARSEABLE {
+  if (meshProxyPolicy() !== 'system') return null;
   const url = inputUrl(input);
-  return !url || !shouldBypassProxy(url);
+  if (!url) return UNPARSEABLE;
+  return httpProxyUrlFor(url);
 }
 
 function inputUrl(input: RequestInfo | URL): URL | null {
