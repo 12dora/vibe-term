@@ -179,3 +179,9 @@ export async function waitUntil(
     await new Promise((resolve) => setTimeout(resolve, stepMs));
   }
 }
+
+// Bun 的全局 fetch 记住运行期设过的代理变量，仅 delete 不会忘：先置空再删，免得同进程后续用例连到已关闭的假代理。
+export function unsetEnv(key: string): void {
+  process.env[key] = '';
+  delete process.env[key];
+}

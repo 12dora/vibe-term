@@ -55,5 +55,5 @@ function envFirst(...keys: string[]): EnvProxy | null {
 function noteSocksOnly(key: string): void {
   if (socksLogged) return;
   socksLogged = true;
-  warnLine('[mesh]', `${key} is socks-only; mesh WebSocket connecting direct`);
+  warnLine('[mesh]', `${key} is socks-only; mesh connections go direct`);
 }

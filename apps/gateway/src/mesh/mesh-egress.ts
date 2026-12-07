@@ -40,7 +40,7 @@ export async function meshFetch(input: RequestInfo | URL, init?: MeshFetchInit):
 
 const UNPARSEABLE = Symbol('unparseable');
 
-/** system 且目标需走代理时返回显式代理 URL（Bun 只认进程启动时的代理环境变量，运行期改动不生效）；其余 null。 */
+/** system 且目标需走代理时返回显式代理 URL（不交给 Bun 读代理环境变量：运行期删掉的值它仍会沿用）；其余 null。 */
 function envProxyFor(input: RequestInfo | URL): string | null | typeof UNPARSEABLE {
   if (meshProxyPolicy() !== 'system') return null;
   const url = inputUrl(input);

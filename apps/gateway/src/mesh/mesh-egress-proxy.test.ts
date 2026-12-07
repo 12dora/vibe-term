@@ -7,6 +7,7 @@ import {
 } from './mesh-egress';
 import { httpProxyUrlFor, resetMeshEgressProxyLogForTests } from './mesh-egress-proxy';
 import { resetMeshProxyStoreForTests } from './mesh-proxy-store';
+import { unsetEnv } from './test-support';
 
 const PROXY_KEYS = [
   'HTTP_PROXY',
@@ -28,13 +29,13 @@ function saveEnv(): void {
 function restoreEnv(): void {
   for (const key of PROXY_KEYS) {
     const value = saved[key];
-    if (value === undefined) delete process.env[key];
+    if (value === undefined) unsetEnv(key);
     else process.env[key] = value;
   }
 }
 
 function clearProxyEnv(): void {
-  for (const key of PROXY_KEYS) delete process.env[key];
+  for (const key of PROXY_KEYS) unsetEnv(key);
 }
 
 afterEach(() => {
@@ -102,7 +103,7 @@ describe('httpProxyUrlFor', () => {
 
       resetMeshEgressProxyLogForTests();
       warnings.length = 0;
-      delete process.env.HTTPS_PROXY;
+      unsetEnv('HTTPS_PROXY');
       process.env.ALL_PROXY = 'socks5://127.0.0.1:1080';
       expect(httpProxyUrlFor(new URL('https://relay.example/x'))).toBeNull();
       expect(warnings.some((line) => line.includes('ALL_PROXY is socks-only'))).toBe(true);

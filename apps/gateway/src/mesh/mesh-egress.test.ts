@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { meshFetch, setMeshProxyPolicyForTests } from './mesh-egress';
 import { resetMeshEgressProxyLogForTests } from './mesh-egress-proxy';
 import { resetMeshProxyStoreForTests } from './mesh-proxy-store';
+import { unsetEnv } from './test-support';
 
 const PROXY_KEYS = [
   'HTTP_PROXY',
@@ -18,12 +19,6 @@ const saved: Record<string, string | undefined> = {};
 
 function saveEnv(): void {
   for (const key of PROXY_KEYS) saved[key] = process.env[key];
-}
-
-// Bun 的全局 fetch 记住运行期设过的代理，仅 delete 不会忘：先置空再删，免得同进程后续用例连到已关闭的假代理。
-function unsetEnv(key: string): void {
-  process.env[key] = '';
-  delete process.env[key];
 }
 
 function restoreEnv(): void {
