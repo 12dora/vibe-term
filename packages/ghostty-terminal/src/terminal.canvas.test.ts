@@ -470,7 +470,7 @@ describe('GhosttyTerminalController canvas baseline', () => {
     disposable.dispose();
   });
 
-  test('wheel should keep local viewport scrolling when mouse and alt-scroll modes are disabled', async () => {
+  test('wheel should keep local viewport scrolling when mouse reporting and alt-screen are disabled', async () => {
     dom = installCanvasDom();
     const bindings = createFakeBindings();
     importVersion += 1;
@@ -591,7 +591,7 @@ describe('GhosttyTerminalController canvas baseline', () => {
     disposable.dispose();
   });
 
-  test('wheel should emit app scroll input when alt-screen and alt-scroll are enabled without mouse reporting', async () => {
+  test('wheel should be swallowed without input or local scroll on alt-screen without mouse reporting even when 1007 is on', async () => {
     dom = installCanvasDom();
     const bindings = createFakeBindings();
     bindings.modeState?.add(1007);
@@ -615,16 +615,20 @@ describe('GhosttyTerminalController canvas baseline', () => {
       received.push(data);
     });
 
-    (terminal.element as unknown as FakeElement).dispatchEvent(
-      new FakeWheelEvent('wheel', { deltaY: -48, clientX: 40, clientY: 30 }) as unknown as FakeEvent
-    );
+    const wheelEvent = new FakeWheelEvent('wheel', {
+      deltaY: -48,
+      clientX: 40,
+      clientY: 30,
+    }) as unknown as FakeEvent;
+    (terminal.element as unknown as FakeElement).dispatchEvent(wheelEvent);
 
-    expect(received.some((item) => item.startsWith('key:'))).toBeTrue();
+    expect(received).toEqual([]);
     expect(bindings.scrollDeltaCalls).toEqual([]);
+    expect(wheelEvent.defaultPrevented).toBeTrue();
     disposable.dispose();
   });
 
-  test('mouse reporting should win over alt-scroll for wheel routing', async () => {
+  test('mouse reporting should win over alt-screen swallowing for wheel routing', async () => {
     dom = installCanvasDom();
     const bindings = createFakeBindings();
     bindings.modeState?.add(1000);

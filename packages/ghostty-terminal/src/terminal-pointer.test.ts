@@ -32,7 +32,7 @@ function createContext(): PointerEventContext {
     isInputDisabled: () => false,
     focusTerminal: () => {},
     showScrollbarTransient: () => {},
-    getInputRoutingState: () => ({ mouseReporting: false, altScroll: false }),
+    getInputRoutingState: () => ({ mouseReporting: false }),
     isAnyEventTrackingEnabled: () => false,
     pointerMods: () => 0,
     emitMouseInput: () => false,

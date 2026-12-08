@@ -206,7 +206,7 @@ export class TouchScrollGesture {
   }
 
   // 累积像素 → 整行喂给 handleViewportGesture（上报模式下由终端编码为滚轮 64/65，
-  // 非上报模式走本地滚动/altScroll——touch 分支的 gestureToLines 无亚行累积，必须传整行像素）
+  // 非上报模式走本地滚动、alt 屏吞掉——touch 分支的 gestureToLines 无亚行累积，必须传整行像素）
   private feedViewportGesture(
     terminal: TerminalScroller,
     deltaY: number,

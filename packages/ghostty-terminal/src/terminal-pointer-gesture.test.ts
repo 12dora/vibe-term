@@ -101,7 +101,7 @@ describe('丢失的 mouseup 在下一次按下时收尾', () => {
   test('未上报过的按键松开（上报中途开启）不发 release', () => {
     let reporting = false;
     const harness = createHarness({ hit: EXPLICIT });
-    harness.context.getInputRoutingState = () => ({ mouseReporting: reporting, altScroll: false });
+    harness.context.getInputRoutingState = () => ({ mouseReporting: reporting });
     const listeners = createPointerListeners(harness.context);
     listeners.mousedown(mouse({ x: PLAIN_X }));
     reporting = true;

@@ -6,7 +6,6 @@ import {
   DEFAULT_CELL_WIDTH,
   GHOSTTY_MODE_ALT_SCREEN,
   GHOSTTY_MODE_ALT_SCREEN_SAVE,
-  GHOSTTY_MODE_ALT_SCROLL,
   GHOSTTY_MODE_ANY_MOUSE,
   GHOSTTY_MODE_BUTTON_MOUSE,
   GHOSTTY_MODE_NORMAL_MOUSE,
@@ -163,12 +162,7 @@ export class TerminalInputBridge {
       this.isModeEnabled(GHOSTTY_MODE_NORMAL_MOUSE) ||
       this.isModeEnabled(GHOSTTY_MODE_BUTTON_MOUSE) ||
       this.isModeEnabled(GHOSTTY_MODE_ANY_MOUSE);
-    const altScreen = this.isAltScreenActive();
-
-    return {
-      mouseReporting,
-      altScroll: !mouseReporting && altScreen && this.isModeEnabled(GHOSTTY_MODE_ALT_SCROLL),
-    };
+    return { mouseReporting };
   }
 
   exportModeSnapshot(): GhosttyTerminalModeSnapshot {
@@ -373,13 +367,13 @@ export class TerminalInputBridge {
     if (gesture.deltaY === 0) {
       return false;
     }
+    // alt 屏没有可滚的 scrollback；未开鼠标上报时滚轮既不转方向键（会翻 REPL 输入历史）也不滚页面。
+    if (this.isAltScreenActive()) {
+      return true;
+    }
     const lines = this.gestureToLines(gesture);
     if (lines === 0) {
       return false;
-    }
-
-    if (routing.altScroll) {
-      return this.emitAltScrollInput(lines);
     }
 
     const didScroll = this.host.scrollLines(lines);
@@ -428,33 +422,6 @@ export class TerminalInputBridge {
     // 一次手势的 N 条序列先拼成一条，再交给尾随窗口与相邻手势合并。
     this.mouseReports.push(payloads.join(''));
     return true;
-  }
-
-  private emitAltScrollInput(lines: number): boolean {
-    this.mouseReports.flush();
-    const keyCode = getGhosttyKeyCode(lines < 0 ? 'ArrowUp' : 'ArrowDown');
-    if (keyCode === 0) {
-      return false;
-    }
-
-    let consumed = false;
-    for (let index = 0; index < Math.abs(lines); index += 1) {
-      const payload = this.bindings.encodeKeyEvent(this.handles.keyEncoder, this.handles.terminal, {
-        action: 'press',
-        keyCode,
-        mods: 0,
-        composing: false,
-        utf8: null,
-        unshiftedCodepoint: null,
-      });
-      if (!payload) {
-        continue;
-      }
-      this.host.emitData(payload);
-      consumed = true;
-    }
-
-    return consumed;
   }
 
   private gestureToLines(gesture: GhosttyViewportGesture): number {

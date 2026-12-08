@@ -135,8 +135,7 @@ describe('terminalModesFromHistory', () => {
         mouseStandard: true,
         mouseAll: true,
         mouseSgr: true,
-      }),
-      false
+      })
     );
     expect(modes).toEqual({
       mouseX10: false,
@@ -147,16 +146,9 @@ describe('terminalModesFromHistory', () => {
       mouseSgr: true,
       mouseSgrPixels: false,
       mouseUrxvt: false,
-      altScroll: false,
       altScreen1047: false,
       altScreen1049: false,
     });
-  });
-
-  test('enables altScroll on alternate screen without touching altScreen1049', () => {
-    const modes = terminalModesFromHistory(0, true);
-    expect(modes.altScroll).toBe(true);
-    expect(modes.altScreen1049).toBe(false);
   });
 });
 
@@ -186,7 +178,7 @@ describe('writeCanonicalSnapshot', () => {
     );
     expect(present.modes).toHaveLength(1);
     expect(present.modes[0]?.mouseSgr).toBe(true);
-    expect(present.modes[0]?.altScroll).toBe(true);
+    expect(present.modes[0]?.altScreen1049).toBe(false);
 
     const legacy = createTarget();
     writeCanonicalSnapshot(

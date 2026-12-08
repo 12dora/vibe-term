@@ -80,7 +80,6 @@ export interface GhosttyTerminalModeSnapshot {
   mouseSgr: boolean;
   mouseSgrPixels: boolean;
   mouseUrxvt: boolean;
-  altScroll: boolean;
   altScreen1047: boolean;
   altScreen1049: boolean;
 }

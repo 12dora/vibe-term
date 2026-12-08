@@ -1,4 +1,4 @@
-import { PANE_MODE_ALT_SCREEN, PANE_MODE_FLAGS_PRESENT, decodePaneModes } from '@vibeterm/shared';
+import { PANE_MODE_FLAGS_PRESENT, decodePaneModes } from '@vibeterm/shared';
 import type { GatewayPaneHistoryPage, GatewayPaneScreenSnapshot } from '@vibeterm/ws-client';
 import type { GhosttyTerminalModeSnapshot, createTerminalController } from 'ghostty-terminal';
 import type {
@@ -47,12 +47,8 @@ export function startsWithBytes(value: Uint8Array, prefix: Uint8Array): boolean 
 // 快照重建时恢复的终端模式：来自 gateway 随 canonical Screen 下发的 tmux 权威位图
 // （capture 快照本身不含 DECSET 序列，tmux 的 mouse_*_flag 是唯一可靠来源）。
 // 1016/1015/9 无 tmux format 变量、pane 内程序也从未在 tmux 下拿到过这些形态，恒
-// false；1007 只影响 alt 屏滚轮行为、同样无 format 变量，alt 屏按惯例开启；alt
-// screen 状态本身由 history 前缀（\x1b[?1049h）恢复，这里不设。
-export function terminalModesFromHistory(
-  modes: number,
-  alternateScreen: boolean
-): GhosttyTerminalModeSnapshot {
+// false；alt screen 状态本身由 history 前缀（\x1b[?1049h）恢复，这里不设。
+export function terminalModesFromHistory(modes: number): GhosttyTerminalModeSnapshot {
   const flags = decodePaneModes(modes);
   return {
     mouseX10: false,
@@ -63,7 +59,6 @@ export function terminalModesFromHistory(
     mouseSgr: flags.mouseSgr,
     mouseSgrPixels: false,
     mouseUrxvt: false,
-    altScroll: alternateScreen,
     altScreen1047: false,
     altScreen1049: false,
   };
@@ -153,9 +148,7 @@ export function writeCanonicalSnapshot(
   // 冷启动后 TUI 的鼠标 hover/滚轮全部失灵。bit7 未置位说明位图来自旧版 gateway
   // （彼时 bit0 是 alternate screen），不能当鼠标位解码。
   if ((snapshot.modes & PANE_MODE_FLAGS_PRESENT) !== 0) {
-    target.terminal.restoreModeSnapshot?.(
-      terminalModesFromHistory(snapshot.modes, (snapshot.modes & PANE_MODE_ALT_SCREEN) !== 0)
-    );
+    target.terminal.restoreModeSnapshot?.(terminalModesFromHistory(snapshot.modes));
   }
   target.terminal.write(buildCanonicalSnapshotPayload(snapshot, historyPages));
   // 有锚点要还原时不在这里重绘：gateway 在同一次分发里先给 history 页、再回放快照之后

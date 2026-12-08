@@ -333,20 +333,36 @@ describe('TerminalInputBridge 滚轮上报的合并窗口', () => {
     expect(clock.pending).toBe(0);
   });
 
-  test('alt-scroll 分支仍逐条发方向键，且先冲掉挂起的滚轮批次', () => {
-    const { bridge, emitted, clock } = createHarness();
-
-    bridge.handleViewportGesture(wheel(0, CELL_HEIGHT));
-    clock.advance(2);
-    bridge.handleViewportGesture(wheel(0, CELL_HEIGHT));
-
-    // 另起一个 alt-screen + alt-scroll（无鼠标上报）的桥接
+  test('alt 屏无鼠标上报时（即使应用开了 1007）滚轮被消费但不发任何输入、不滚本地视口', () => {
     const alt = createHarness(new Set([1007, 1049]));
     expect(alt.bridge.handleViewportGesture(wheel(0, CELL_HEIGHT * 3))).toBeTrue();
-    expect(alt.emitted).toEqual(['key', 'key', 'key']);
+    expect(alt.bridge.handleViewportGesture(wheel(0, -CELL_HEIGHT))).toBeTrue();
+    expect(
+      alt.bridge.handleViewportGesture({
+        source: 'touch',
+        deltaY: CELL_HEIGHT * 2,
+        clientX: 40,
+        clientY: 30,
+      })
+    ).toBeTrue();
+    expect(alt.emitted).toEqual([]);
+    expect(alt.scrolled).toEqual([]);
+    expect(alt.mouseCalls).toEqual([]);
+  });
 
-    bridge.discardMouseReports();
+  test('主屏上即使应用开了 1007，滚轮仍滚本地 scrollback 且不发任何输入', () => {
+    const primary = createHarness(new Set([1007]));
+    expect(primary.bridge.handleViewportGesture(wheel(0, CELL_HEIGHT * 2))).toBeTrue();
+    expect(primary.scrolled).toEqual([2]);
+    expect(primary.emitted).toEqual([]);
+  });
+
+  test('alt 屏 + 鼠标上报 + 1007 时滚轮仍编码成鼠标滚轮报告', () => {
+    const { bridge, emitted, scrolled, clock } = createHarness(new Set([1000, 1006, 1007, 1049]));
+    expect(bridge.handleViewportGesture(wheel(0, CELL_HEIGHT))).toBeTrue();
+    clock.advance(50);
     expect(emitted).toEqual(['mouse:5']);
+    expect(scrolled).toEqual([]);
   });
 
   test('六行滚轮只做一轮模式查询', () => {

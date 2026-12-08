@@ -64,7 +64,7 @@ export type ResolveTerminal = () => TerminalScroller | null;
 // 手势状态机（每次首指落下判定一次，全部手指抬起/取消后回 idle）：
 // - idle：无手势
 // - bypass：命中滚动条元素/热区，交还原生
-// - scroll：单指滚动（非上报：本地滚动/altScroll；上报：编码成滚轮 64/65）
+// - scroll：单指滚动（非上报：本地滚动，alt 屏吞掉；上报：编码成滚轮 64/65）
 // - pan：单指平移超尺寸内容表面（仅 follower + 非上报；纵向到边后余量回落 scroll 语义）
 // - pending：上报模式单指落下，尚未发出任何字节（tap/滚动/长按/双指待定）；
 //   越过位移阈值即转 scroll——触摸端不提供单指 TUI 拖拽

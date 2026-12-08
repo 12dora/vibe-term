@@ -16,7 +16,7 @@ function createContext(overrides: Partial<PointerEventContext> = {}): {
     isInputDisabled: () => false,
     focusTerminal: () => calls.push('focus'),
     showScrollbarTransient: () => {},
-    getInputRoutingState: () => ({ mouseReporting: false, altScroll: false }),
+    getInputRoutingState: () => ({ mouseReporting: false }),
     isAnyEventTrackingEnabled: () => false,
     pointerMods: () => 0,
     emitMouseInput: () => false,
@@ -126,7 +126,7 @@ function createReportingContext(options: { anyEvent: boolean; reporting?: boolea
 } {
   const requests: MouseInputRequest[] = [];
   const { context, calls } = createContext({
-    getInputRoutingState: () => ({ mouseReporting: options.reporting ?? true, altScroll: false }),
+    getInputRoutingState: () => ({ mouseReporting: options.reporting ?? true }),
     isAnyEventTrackingEnabled: () => options.anyEvent,
     emitMouseInput: (request) => {
       requests.push(request);

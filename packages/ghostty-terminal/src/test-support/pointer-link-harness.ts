@@ -77,7 +77,7 @@ export function createHarness(options: {
     isInputDisabled: () => options.inputDisabled ?? false,
     focusTerminal: () => {},
     showScrollbarTransient: () => {},
-    getInputRoutingState: () => ({ mouseReporting: options.reporting ?? false, altScroll: false }),
+    getInputRoutingState: () => ({ mouseReporting: options.reporting ?? false }),
     isAnyEventTrackingEnabled: () => false,
     pointerMods: () => 0,
     emitMouseInput: (request) => {

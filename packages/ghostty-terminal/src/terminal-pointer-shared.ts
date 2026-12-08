@@ -15,7 +15,6 @@ export const SYNTHETIC_MOUSE_SUPPRESS_MS = 500;
 
 export type InputRoutingState = {
   mouseReporting: boolean;
-  altScroll: boolean;
 };
 
 export type TerminalCellPoint = { line: number; col: number };
