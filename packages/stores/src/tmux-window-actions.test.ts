@@ -7,7 +7,7 @@ import { createTmuxWindowActions } from './tmux-window-actions';
 function createHarness() {
   const commands: GatewayTransportCommand[] = [];
   const calls: Array<{ name: string; args: unknown[] }> = [];
-  let state = { pendingCreateWindowAt: {} } as TmuxState;
+  let state = { pendingCreation: {}, snapshots: {} } as unknown as TmuxState;
 
   const core = {
     transport: {
@@ -41,7 +41,17 @@ function createHarness() {
     paneSubscriptions,
   });
 
-  return { actions, commands, calls, getState: () => state };
+  const setWindows = (
+    deviceId: string,
+    windows: Array<{ id: string; panes: Array<{ id: string }> }>
+  ) => {
+    state = {
+      ...state,
+      snapshots: { ...state.snapshots, [deviceId]: { deviceId, session: { windows } } },
+    } as unknown as TmuxState;
+  };
+
+  return { actions, commands, calls, getState: () => state, setWindows };
 }
 
 describe('tmux window actions', () => {
@@ -87,18 +97,45 @@ describe('tmux window actions', () => {
     expect(h.calls).toEqual([]);
   });
 
-  test('createWindow 记账 pendingCreateWindowAt，clearPendingCreateWindow 删除', () => {
+  test('createWindow 记下发起时已知的窗口 id，clearPendingCreation 删除', () => {
     const h = createHarness();
+    h.setWindows('d', [
+      { id: '@1', panes: [{ id: '%1' }] },
+      { id: '@2', panes: [{ id: '%2' }] },
+    ]);
     h.actions.createWindow('d', 'shell', '/tmp');
 
     expect(h.commands).toEqual([
       { type: 'create-window', deviceId: 'd', name: 'shell', cwd: '/tmp' },
     ]);
-    expect(typeof h.getState().pendingCreateWindowAt.d).toBe('number');
+    expect(h.getState().pendingCreation.d).toMatchObject({
+      kind: 'window',
+      knownWindowIds: ['@1', '@2'],
+    });
 
-    h.actions.clearPendingCreateWindow('d');
-    expect(h.getState().pendingCreateWindowAt.d).toBeUndefined();
-    expect('d' in h.getState().pendingCreateWindowAt).toBe(false);
+    h.actions.clearPendingCreation('d');
+    expect('d' in h.getState().pendingCreation).toBe(false);
+
+    h.actions.createWindow('no-snapshot');
+    expect(h.getState().pendingCreation['no-snapshot']).toBeUndefined();
+  });
+
+  test('splitPane 记下被分屏窗口与其已知 pane id；pane 不在快照里时不记账', () => {
+    const h = createHarness();
+    h.setWindows('d', [
+      { id: '@1', panes: [{ id: '%1' }] },
+      { id: '@2', panes: [{ id: '%2' }, { id: '%3' }] },
+    ]);
+    h.actions.splitPane('d', '%3', 'down');
+    expect(h.getState().pendingCreation.d).toMatchObject({
+      kind: 'pane',
+      windowId: '@2',
+      knownPaneIds: ['%2', '%3'],
+    });
+
+    h.actions.clearPendingCreation('d');
+    h.actions.splitPane('d', '%404', 'right');
+    expect(h.getState().pendingCreation.d).toBeUndefined();
   });
 
   test('pane 订阅门面透传到 PaneSubscriptionManager', () => {

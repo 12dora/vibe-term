@@ -278,10 +278,6 @@ export interface GatewayTransportCapabilities {
   sequencedTerminal: boolean;
   atomicScreen: boolean;
   cursorHistory: boolean;
-  // select-pane / select-window / focus-pane 是否真正驱动服务端（tmux）的 active 状态。
-  // 为 false 时 selection 是纯本地语义，消费方不得再拿快照里的 tmux active 反向改写
-  // 本地路由，否则本地选择会被服务端 active 弹回。
-  serverSelection: boolean;
 }
 
 export type GatewayTransportSourceRoute = 'gateway' | 'local' | 'relay' | 'unknown';

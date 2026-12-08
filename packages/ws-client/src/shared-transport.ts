@@ -14,7 +14,6 @@ export interface SharedGatewayTransportOptions {
   sourceRoute?: GatewayTransportSourceRoute;
   serverCapabilities?: readonly string[];
   stateFeedMode?: StateFeedMode;
-  serverSelection?: boolean;
   onConnect?: () => void;
   onDisconnect?: () => void;
   // biome-ignore lint/suspicious/noConfusingVoidType: void accepts fire-and-forget owners; false is the explicit rejection signal
@@ -41,7 +40,6 @@ export function createSharedGatewayTransport(
     sequencedTerminal: stateFeedMode === 'canonical',
     atomicScreen: stateFeedMode === 'canonical',
     cursorHistory: stateFeedMode === 'canonical',
-    serverSelection: options.serverSelection ?? true,
   };
 
   const publish = (event: GatewayTransportEvent): void => {

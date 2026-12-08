@@ -12,7 +12,6 @@ import {
   isKeepAlivePaneCold,
   isKeepAliveRetained,
   isKeepAliveWarmTarget,
-  isRetainedPane,
   isWarmSelectTarget,
   keepAliveCoolingPaneIds,
   keepAliveLivePaneIdsFromKey,
@@ -433,14 +432,12 @@ describe('published pool (terminal-stage lifecycle)', () => {
 
     stack.render('dev-1', '%1');
     stack.strictModeCommit();
-    // 池归实例所有：StrictMode 的模拟 cleanup 不会把它清空
-    expect(isRetainedPane('dev-1', '%1')).toBe(true);
 
     stack.render('dev-1', '%2');
     stack.strictModeCommit();
-    expect(isRetainedPane('dev-1', '%1')).toBe(true);
     expect(isWarmSelectTarget('dev-1', '%2')).toBe(false);
 
+    // 池归实例所有：StrictMode 的模拟 cleanup 不会把它清空，切回 %1 仍是 warm
     stack.render('dev-1', '%1');
     stack.strictModeCommit();
     expect(isWarmSelectTarget('dev-1', '%1')).toBe(true);
@@ -449,25 +446,32 @@ describe('published pool (terminal-stage lifecycle)', () => {
   test('a late cleanup from a replaced instance does not clobber the new publication', () => {
     const previous = createStackInstance();
     previous.render('dev-1', '%1');
+    previous.render('dev-1', '%2');
+    previous.render('dev-1', '%1');
     previous.layoutSetup();
+    expect(isWarmSelectTarget('dev-1', '%1')).toBe(true);
 
     const next = createStackInstance();
+    next.render('dev-2', '%9');
+    next.render('dev-2', '%8');
     next.render('dev-2', '%9');
     next.layoutSetup();
 
     previous.layoutCleanup();
 
-    expect(isRetainedPane('dev-2', '%9')).toBe(true);
-    expect(isRetainedPane('dev-1', '%1')).toBe(false);
+    expect(isWarmSelectTarget('dev-2', '%9')).toBe(true);
+    expect(isWarmSelectTarget('dev-1', '%1')).toBe(false);
   });
 
   test('unmounting the owning instance clears the published pool', () => {
     const stack = createStackInstance();
     stack.render('dev-1', '%1');
+    stack.render('dev-1', '%2');
+    stack.render('dev-1', '%1');
     stack.layoutSetup();
+    expect(isWarmSelectTarget('dev-1', '%1')).toBe(true);
     stack.layoutCleanup();
 
-    expect(isRetainedPane('dev-1', '%1')).toBe(false);
     expect(isWarmSelectTarget('dev-1', '%1')).toBe(false);
   });
 
@@ -484,7 +488,7 @@ describe('published pool (terminal-stage lifecycle)', () => {
     stack.layoutCleanup();
     stack.layoutSetup();
     expect(isWarmSelectTarget('dev-1', '%1')).toBe(false);
-    expect(isRetainedPane('dev-1', '%2')).toBe(false);
+    expect(isKeepAliveRetained(during, 'dev-1', '%2')).toBe(false);
 
     // 恢复：可见实例继续挂着（不闪白），但仍然必须冷 select
     const after = stack.render('dev-1', '%1');
@@ -507,11 +511,11 @@ describe('published pool (terminal-stage lifecycle)', () => {
 
     stack.render('dev-1', '%2');
     stack.strictModeCommit();
-    stack.goCold('%1');
+    const cooled = stack.goCold('%1');
     stack.strictModeCommit();
 
     // 实例还在（不重挂），但订阅已撤 ⇒ 必须冷 select 重放 history
-    expect(isRetainedPane('dev-1', '%1')).toBe(true);
+    expect(isKeepAliveRetained(cooled, 'dev-1', '%1')).toBe(true);
     stack.render('dev-1', '%1');
     stack.strictModeCommit();
     expect(isWarmSelectTarget('dev-1', '%1')).toBe(false);
@@ -526,15 +530,15 @@ describe('published pool (terminal-stage lifecycle)', () => {
   test('a hidden pane deleted from the snapshot cannot be deep-linked back into warm', () => {
     const stack = createStackInstance();
     stack.render('dev-1', '%1');
-    stack.render('dev-1', '%2');
+    const hidden = stack.render('dev-1', '%2');
     stack.strictModeCommit();
-    expect(isRetainedPane('dev-1', '%1')).toBe(true);
+    expect(isKeepAliveRetained(hidden, 'dev-1', '%1')).toBe(true);
 
     // 快照确认 %1 已被关闭
-    stack.render('dev-1', '%2', false, new Set(['%2']));
+    const pruned = stack.render('dev-1', '%2', false, new Set(['%2']));
     stack.layoutCleanup();
     stack.layoutSetup();
-    expect(isRetainedPane('dev-1', '%1')).toBe(false);
+    expect(isKeepAliveRetained(pruned, 'dev-1', '%1')).toBe(false);
 
     // 深链回到复用了同一 id 的 pane：只能冷启动
     stack.render('dev-1', '%1', false, new Set(['%1', '%2']));

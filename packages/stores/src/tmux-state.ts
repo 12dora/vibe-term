@@ -40,6 +40,14 @@ export interface DeviceInitialErrorInput {
   lastErrorType: string | null;
 }
 
+/**
+ * 本页自己发起的新建：记下发起时已知的 id，快照里第一个「不在已知集合」的 id 就是它新建的对象。
+ * 只按 id 差集识别，从不参考 tmux active（active 可能被其他客户端改动）。
+ */
+export type PendingCreation =
+  | { kind: 'window'; at: number; knownWindowIds: readonly string[] }
+  | { kind: 'pane'; at: number; windowId: string; knownPaneIds: readonly string[] };
+
 export interface TmuxState {
   connectionState: ConnectionState;
   stateFeedMode?: StateFeedMode;
@@ -65,8 +73,8 @@ export interface TmuxState {
   deviceErrors: Record<string, DeviceError | undefined>;
   deviceReconnecting: Record<string, DeviceReconnecting | undefined>;
   selectedPanes: Record<string, { windowId: string; paneId: string } | undefined>;
-  activePaneFromEvent: Record<string, { windowId: string; paneId: string } | undefined>;
-  pendingCreateWindowAt: Record<string, number | undefined>;
+  /** 本页自己发起、尚未在快照里兑现的新建（窗口 / 分屏），键为 deviceId */
+  pendingCreation: Record<string, PendingCreation | undefined>;
   /** 网关下发的整窗尺寸归属，键为 `deviceId:paneId`；缺省（无记录）即本客户端是 owner */
   viewportPolicy: ViewportPolicyMap;
 
@@ -95,7 +103,7 @@ export interface TmuxState {
   ) => void;
   paste: (deviceId: string, paneId: string, data: string) => void;
   createWindow: (deviceId: string, name?: string, cwd?: string) => void;
-  clearPendingCreateWindow: (deviceId: string) => void;
+  clearPendingCreation: (deviceId: string) => void;
   closeWindow: (deviceId: string, windowId: string) => void;
   closePane: (deviceId: string, paneId: string) => void;
   renameWindow: (deviceId: string, windowId: string, name: string) => void;

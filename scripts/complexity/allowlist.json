@@ -235,17 +235,13 @@
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
     "lines": 127
   },
-  "packages/panels/src/device-console/use-pane-active-follow.ts:usePaneActiveFollow": {
-    "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 205
-  },
   "packages/panels/src/device-console/use-pane-selection-dispatch.ts:usePaneSelectionDispatch": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 129
+    "lines": 88
   },
   "packages/panels/src/device-console/use-pane-selection-state.ts:usePaneSelectionState": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 140
+    "lines": 126
   },
   "packages/panels/src/device-folders/device-folder-tree.tsx:DeviceFolderTree": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
@@ -440,7 +436,7 @@
   },
   "apps/gateway/src/tmux-client/external/session-commands.ts": {
     "reason": "round22 文件门禁 900→600 时的存量，只降不升；拆分时机见 EX4/EX5 报告",
-    "fileLines": 783
+    "fileLines": 770
   },
   "apps/gateway/src/tmux-client/ssh-external-connection.ts": {
     "reason": "round22 文件门禁 900→600 时的存量，只降不升；拆分时机见 EX4/EX5 报告",

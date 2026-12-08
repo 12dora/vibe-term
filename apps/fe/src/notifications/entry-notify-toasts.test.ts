@@ -308,19 +308,10 @@ describe('身份去重', () => {
 
 describe('转发 toast 点 Open', () => {
   const DEVICE = '550e8400-e29b-41d4-a716-446655440000';
-  let dispatched: CustomEvent[] = [];
   let navCalls: Array<{ to: string; opts?: { replace?: boolean } }> = [];
-  let previousDispatch: ((e: Event) => boolean) | undefined;
 
   beforeEach(() => {
-    dispatched = [];
     navCalls = [];
-    const win = globalThis.window as Window & { dispatchEvent?: (e: Event) => boolean };
-    previousDispatch = win.dispatchEvent;
-    win.dispatchEvent = (e: Event) => {
-      dispatched.push(e as CustomEvent);
-      return typeof previousDispatch === 'function' ? previousDispatch.call(win, e) : true;
-    };
     setNavigateBridge((to, opts) => {
       navCalls.push({ to, opts });
     });
@@ -330,13 +321,11 @@ describe('转发 toast 点 Open', () => {
   afterEach(() => {
     setNavigateBridge(null);
     setSidebarBridge(null);
-    const win = globalThis.window as Window & { dispatchEvent: (e: Event) => boolean };
-    win.dispatchEvent = previousDispatch ?? ((_e: Event) => true);
   });
 
-  test('跨节点 terminal_notification：点 Open 不抛，选择事件带来源 nodeId / 原始 paneId', () => {
+  test('跨节点 terminal_notification：点 Open 不抛，导航到来源节点的 pane 路由', () => {
     const toasts: Toast[] = [];
-    const host = createBrowserHostServices({ nodeId: 'self' });
+    const host = createBrowserHostServices();
     const { runtime, emit } = fakeRuntime(toasts, host);
     subscribeEntryNotifyToasts(runtime as never, { entryNodeId: () => ENTRY, t });
 
@@ -355,14 +344,6 @@ describe('转发 toast 点 Open', () => {
     const action = toasts[0]?.action;
     expect(action).toBeDefined();
     expect(() => action?.onClick()).not.toThrow();
-
-    expect(dispatched).toHaveLength(1);
-    expect(dispatched[0]?.detail).toEqual({
-      nodeId: NODE_B,
-      deviceId: DEVICE,
-      windowId: '@1',
-      paneId: '%2',
-    });
     expect(navCalls).toEqual([
       {
         to: `/n/${NODE_B}/devices/${DEVICE}/windows/%401/panes/%252`,
@@ -373,10 +354,7 @@ describe('转发 toast 点 Open', () => {
 
   test('toast 挂在来源节点运行时（宿主 appPath 带 /n/<id>）时不叠成双前缀', () => {
     const toasts: Toast[] = [];
-    const host = createBrowserHostServices({
-      nodeId: NODE_B,
-      appPath: (path) => nodeAppPath(NODE_B, path),
-    });
+    const host = createBrowserHostServices({ appPath: (path) => nodeAppPath(NODE_B, path) });
     const { runtime, emit } = fakeRuntime(toasts, host);
     subscribeEntryNotifyToasts(runtime as never, { entryNodeId: () => ENTRY, t });
 

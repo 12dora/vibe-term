@@ -2,7 +2,6 @@ import type { TmuxPane, TmuxWindow } from '@vibeterm/shared';
 import type { HostServices } from '@vibeterm/stores';
 import {
   decodePaneIdFromUrlParam,
-  dispatchUserInitiatedSelection,
   encodePaneIdForUrl,
   hostAppPath,
   safeDecodePaneParam,
@@ -237,8 +236,9 @@ export interface DeviceTreeNavigationApi {
 export function useDeviceTreeNavigationApi(): DeviceTreeNavigationApi {
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebar();
-  const { host, nodeId } = useRuntime();
+  const { host } = useRuntime();
   const selectWindow = useTmuxStore((state) => state.selectWindow);
+  const clearPendingCreation = useTmuxStore((state) => state.clearPendingCreation);
   const { pathname } = useLocation();
   const patterns = useMemo(() => deviceTreeRoutePatterns(host), [host]);
 
@@ -273,13 +273,12 @@ export function useDeviceTreeNavigationApi(): DeviceTreeNavigationApi {
       options?: { keepSidebarOpen?: boolean }
     ) => {
       pendingNavigation.clear();
-
-      dispatchUserInitiatedSelection({ nodeId, deviceId, windowId, paneId });
+      clearPendingCreation(deviceId);
       handleNavigate(buildPaneRoutePath(host, deviceId, windowId, paneId), {
         keepSidebarOpen: options?.keepSidebarOpen,
       });
     },
-    [handleNavigate, host, nodeId, pendingNavigation]
+    [clearPendingCreation, handleNavigate, host, pendingNavigation]
   );
 
   useEffect(() => {

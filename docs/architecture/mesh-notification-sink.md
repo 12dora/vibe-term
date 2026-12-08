@@ -162,9 +162,9 @@ POST /api/mesh-internal/notifications
 转发件的 pane URL 在汇聚机上已经是 `<汇聚机站点>/n/<来源 nodeId>/devices/…/windows/%401/panes/%252`（`%2` → `%252`）。入口点 toast「打开」时：
 
 - 路径**已带** `/n/<origin>`，不要再经宿主 `appPath` 叠一层。`nodeAppPath` 对任何已有 `/n/<段>` 前缀幂等（含 `/n/self`），否则会拼成 `/n/<id>/n/<id>/…` 打进无匹配路由。
-- `navigateToAppUrl` / Watch `host.navigate` 从路径解析 nodeId（合法 32-hex 用该 id，否则回落 runtime / `self`）。无前缀的本机 OSC toast 仍走 `/devices/…`，行为不变。
-- pane / window / device 段走 `safeDecodePaneParam`（`@vibeterm/stores` `pane-route.ts`）：`%401` → `@1`、`%252` → `%2`；残缺 `%2` / `%zz` 不抛 `URIError`，保留原段继续导航，避免整页错误卡。
-- 选择事件 `vibeterm:user-initiated-selection` 的 `detail.nodeId`：路径里的来源 id；若等于入口节点真实 id 则**折叠成 `self`**（与 `useRouteNodeId` 同口径）。`usePaneActiveFollow` 忽略 `detail.nodeId !== runtime.nodeId` 的事件，避免入口 runtime 误跟他节点选择、把 `NodeRuntimeBoundary` 重挂成白屏。Watch `CustomEvent.detail` 同样带 `nodeId`。
+- `navigateToAppUrl` / Watch `host.navigate` 只抽取 pathname 后原样做 SPA 导航（默认 replace），由路由层按 `/n/<id>` 前缀选运行时。无前缀的本机 OSC toast 仍走 `/devices/…`，行为不变。
+- 导航目标保留原始编码段，不在跳转时解码：残缺 `%2` / `%zz` 不抛 `URIError`，交给路由解析处理，避免整页错误卡。
+- 打开深链只改写当前标签页的路由，不派发任何全局选择事件；控制台路由只随本页操作变化，tmux active 不驱动导航（见 `packages/panels/src/device-console/use-device-pane-selection.ts`）。
 
 ## 安全边界
 

@@ -1,4 +1,5 @@
-// 设备事件与 tmux 事件（bell / notification / pane-active）的状态与副作用处理。
+// 设备事件与 tmux 事件（bell / notification）的状态与副作用处理。
+// pane-active 等 tmux 选择变化是其他客户端的操作，只是数据，这里不记账也不导航。
 
 import {
   claimToastFor,
@@ -166,25 +167,9 @@ const handleNotification: TmuxEventHandler = (ctx, payload) => {
   });
 };
 
-const handlePaneActive: TmuxEventHandler = (ctx, payload) => {
-  const data = eventData(payload);
-  const windowId = stringField(data, 'windowId');
-  const paneId = stringField(data, 'paneId');
-  if (!windowId || !paneId) {
-    return;
-  }
-  ctx.setState((prev) => ({
-    activePaneFromEvent: {
-      ...prev.activePaneFromEvent,
-      [payload.deviceId]: { windowId, paneId },
-    },
-  }));
-};
-
 const tmuxEventHandlers = new Map<TmuxEventType, TmuxEventHandler>([
   ['bell', handleBell],
   ['notification', handleNotification],
-  ['pane-active', handlePaneActive],
 ]);
 
 export function handleTmuxEvent(ctx: TmuxDomainEventContext, payload: EventTmuxPayload): void {

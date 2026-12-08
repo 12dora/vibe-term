@@ -18,10 +18,7 @@ describe('pane route pattern', () => {
   });
 
   test('matches the /n/:nodeId route for a remote host', () => {
-    const host = createBrowserHostServices({
-      nodeId: NODE_A,
-      appPath: (path) => `/n/${NODE_A}${path}`,
-    });
+    const host = createBrowserHostServices({ appPath: (path) => `/n/${NODE_A}${path}` });
     const pattern = hostAppPath(host, AGENT_PANE_ROUTE_PATH);
     expect(pattern).toBe(`/n/${NODE_A}/devices/:deviceId/windows/:windowId/panes/:paneId`);
 

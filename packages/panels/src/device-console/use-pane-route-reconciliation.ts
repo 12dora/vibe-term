@@ -39,7 +39,7 @@ export function usePaneRouteReconciliation({
   const selectPane = useTmuxStore((state) => state.selectPane);
 
   const { lastDispatchedSelectRef, lastFullSelectWindowRef } = refs;
-  const { getSelectSize, recordSelectRequest } = dispatch;
+  const { getSelectSize } = dispatch;
 
   useRouteTargetRecovery({
     deviceId,
@@ -86,7 +86,6 @@ export function usePaneRouteReconciliation({
     if (action.kind === 'skip') return;
 
     lastDispatchedSelectRef.current = action.dispatchKey;
-    recordSelectRequest(windowId, resolvedPaneId);
 
     if (action.kind === 'focus') {
       focusPane(deviceId, windowId, resolvedPaneId);
@@ -114,7 +113,6 @@ export function usePaneRouteReconciliation({
     isSplitView,
     lastDispatchedSelectRef,
     lastFullSelectWindowRef,
-    recordSelectRequest,
     resolvedPaneId,
     selectPane,
     selectedWindow,

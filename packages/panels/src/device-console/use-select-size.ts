@@ -1,25 +1,17 @@
-// select 下发的两件小事：尺寸换算与「最近下发过」的记账（用于压制 tmux active 回声）。
-// 从 use-pane-selection-dispatch 拆出来，那边只留路由改写与用户动作编排。
+// select 下发时携带的尺寸换算：分屏按整个终端区域、移动端不带、否则取本地终端尺寸并回落到快照。
 
 import type { TmuxWindow } from '@vibeterm/shared';
 import type { TerminalRef, TerminalSizeSnapshot } from '@vibeterm/terminal-ui';
 import { type RefObject, useCallback } from 'react';
-import {
-  appendRecentSelectRequest,
-  resolveSnapshotSelectSize,
-  resolveSplitSelectSize,
-} from './pane-selection-rules';
+import { resolveSnapshotSelectSize, resolveSplitSelectSize } from './pane-selection-rules';
 import type { PaneSelectionRefs } from './use-pane-selection-state';
 
-const RECENT_SELECT_REQUEST_TTL_MS = 2000;
-const RECENT_SELECT_REQUEST_LIMIT = 8;
+export type GetSelectSize = (
+  windowId?: string,
+  paneId?: string
+) => TerminalSizeSnapshot | undefined;
 
-export interface SelectRequestTools {
-  getSelectSize: (windowId?: string, paneId?: string) => TerminalSizeSnapshot | undefined;
-  recordSelectRequest: (windowId: string, paneId: string) => void;
-}
-
-export function useSelectRequest({
+export function useSelectSize({
   windows,
   terminalRef,
   terminalContainerRef,
@@ -29,10 +21,10 @@ export function useSelectRequest({
   terminalRef: RefObject<TerminalRef | null>;
   terminalContainerRef: RefObject<HTMLDivElement | null>;
   refs: PaneSelectionRefs;
-}): SelectRequestTools {
-  const { isMobileRef, isSplitViewRef, recentSelectRequestsRef } = refs;
+}): GetSelectSize {
+  const { isMobileRef, isSplitViewRef } = refs;
 
-  const getSelectSize = useCallback(
+  return useCallback(
     (targetWindowId?: string, targetPaneId?: string) => {
       const terminal = terminalRef.current;
 
@@ -62,17 +54,4 @@ export function useSelectRequest({
     },
     [isMobileRef, isSplitViewRef, terminalContainerRef, terminalRef, windows]
   );
-
-  const recordSelectRequest = useCallback(
-    (targetWindowId: string, targetPaneId: string) => {
-      recentSelectRequestsRef.current = appendRecentSelectRequest(
-        recentSelectRequestsRef.current,
-        { windowId: targetWindowId, paneId: targetPaneId, at: Date.now() },
-        { ttlMs: RECENT_SELECT_REQUEST_TTL_MS, limit: RECENT_SELECT_REQUEST_LIMIT }
-      );
-    },
-    [recentSelectRequestsRef]
-  );
-
-  return { getSelectSize, recordSelectRequest };
 }

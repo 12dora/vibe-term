@@ -1,13 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  appendRecentSelectRequest,
   paneRouteKey,
-  resolveActivePaneEventFollow,
   resolveConfirmedPaneClosure,
   resolveMissingSelection,
   resolveRemotePaneSizeSync,
   resolveSelectDispatch,
-  resolveSnapshotActiveFollow,
   resolveSnapshotSelectSize,
   resolveSplitSelectSize,
   resolveSplitView,
@@ -77,7 +74,20 @@ describe('resolveConfirmedPaneClosure', () => {
       resolveConfirmedPaneClosure({
         routeKey,
         seenRouteKey: routeKey,
+        isWindowMissing: false,
         isPaneMissing: true,
+        hasSelectedPane: false,
+      })
+    ).toBe(true);
+  });
+
+  test('confirms the closure when the seen pane vanished together with its window', () => {
+    expect(
+      resolveConfirmedPaneClosure({
+        routeKey,
+        seenRouteKey: routeKey,
+        isWindowMissing: true,
+        isPaneMissing: false,
         hasSelectedPane: false,
       })
     ).toBe(true);
@@ -88,6 +98,7 @@ describe('resolveConfirmedPaneClosure', () => {
       resolveConfirmedPaneClosure({
         routeKey,
         seenRouteKey: null,
+        isWindowMissing: false,
         isPaneMissing: true,
         hasSelectedPane: false,
       })
@@ -96,6 +107,7 @@ describe('resolveConfirmedPaneClosure', () => {
       resolveConfirmedPaneClosure({
         routeKey,
         seenRouteKey: paneRouteKey({ deviceId: 'd1', windowId: '@1', resolvedPaneId: '%9' }),
+        isWindowMissing: false,
         isPaneMissing: true,
         hasSelectedPane: false,
       })
@@ -107,6 +119,7 @@ describe('resolveConfirmedPaneClosure', () => {
       resolveConfirmedPaneClosure({
         routeKey,
         seenRouteKey: routeKey,
+        isWindowMissing: false,
         isPaneMissing: false,
         hasSelectedPane: true,
       })
@@ -165,41 +178,6 @@ describe('resolveStackedLayoutTarget', () => {
       })
     ).toBeNull();
     expect(resolveStackedLayoutTarget({ isMobile: true })).toBeNull();
-  });
-});
-
-describe('appendRecentSelectRequest', () => {
-  test('drops entries older than the ttl and keeps the newest', () => {
-    const requests = [
-      { windowId: '@1', paneId: '%1', at: 0 },
-      { windowId: '@1', paneId: '%2', at: 1500 },
-    ];
-    expect(
-      appendRecentSelectRequest(
-        requests,
-        { windowId: '@2', paneId: '%3', at: 2000 },
-        { ttlMs: 2000, limit: 8 }
-      )
-    ).toEqual([
-      { windowId: '@1', paneId: '%2', at: 1500 },
-      { windowId: '@2', paneId: '%3', at: 2000 },
-    ]);
-  });
-
-  test('caps the buffer at the limit', () => {
-    const requests = Array.from({ length: 8 }, (_, index) => ({
-      windowId: '@1',
-      paneId: `%${index}`,
-      at: 100,
-    }));
-    const next = appendRecentSelectRequest(
-      requests,
-      { windowId: '@1', paneId: '%new', at: 200 },
-      { ttlMs: 2000, limit: 8 }
-    );
-    expect(next).toHaveLength(8);
-    expect(next[0]?.paneId).toBe('%1');
-    expect(next.at(-1)?.paneId).toBe('%new');
   });
 });
 
@@ -307,141 +285,6 @@ describe('select size resolution', () => {
     expect(
       resolveSnapshotSelectSize({ windows: undefined, windowId: '@1', paneId: '%1' })
     ).toBeUndefined();
-  });
-});
-
-describe('resolveActivePaneEventFollow', () => {
-  const now = 10_000;
-
-  test('follows a genuine active change and records it as handled', () => {
-    expect(
-      resolveActivePaneEventFollow({
-        now,
-        activePaneFromEvent: { windowId: '@2', paneId: '%3' },
-        currentRoute: { windowId: '@1', paneId: '%1' },
-        pendingUserSelection: null,
-        recentSelectRequests: [],
-        lastHandledActive: null,
-      })
-    ).toEqual({
-      prunedPendingUserSelection: null,
-      handledActive: { windowId: '@2', paneId: '%3' },
-      clearPendingUserSelection: false,
-      follow: { windowId: '@2', paneId: '%3' },
-    });
-  });
-
-  test('ignores the echo of the pane the route already points at', () => {
-    const decision = resolveActivePaneEventFollow({
-      now,
-      activePaneFromEvent: { windowId: '@1', paneId: '%1' },
-      currentRoute: { windowId: '@1', paneId: '%1' },
-      pendingUserSelection: null,
-      recentSelectRequests: [],
-      lastHandledActive: null,
-    });
-    expect(decision.follow).toBeNull();
-    expect(decision.handledActive).toBeNull();
-  });
-
-  test('prunes an expired pending user selection', () => {
-    const decision = resolveActivePaneEventFollow({
-      now,
-      activePaneFromEvent: { windowId: '@2', paneId: '%3' },
-      currentRoute: { windowId: '@1', paneId: '%1' },
-      pendingUserSelection: { windowId: '@3', paneId: '%9', at: 0 },
-      recentSelectRequests: [],
-      lastHandledActive: null,
-    });
-    expect(decision.prunedPendingUserSelection).toBeNull();
-    expect(decision.follow).toEqual({ windowId: '@2', paneId: '%3' });
-  });
-
-  test('clears the pending user selection once the event fulfils it', () => {
-    const pending = { windowId: '@2', paneId: '%3', at: now - 100 };
-    const decision = resolveActivePaneEventFollow({
-      now,
-      activePaneFromEvent: { windowId: '@2', paneId: '%3' },
-      currentRoute: { windowId: '@1', paneId: '%1' },
-      pendingUserSelection: pending,
-      recentSelectRequests: [{ windowId: '@2', paneId: '%3', at: now - 100 }],
-      lastHandledActive: null,
-    });
-    expect(decision.clearPendingUserSelection).toBe(true);
-    expect(decision.follow).toEqual({ windowId: '@2', paneId: '%3' });
-  });
-
-  test('does not re-follow an active it already handled', () => {
-    const decision = resolveActivePaneEventFollow({
-      now,
-      activePaneFromEvent: { windowId: '@2', paneId: '%3' },
-      currentRoute: { windowId: '@1', paneId: '%1' },
-      pendingUserSelection: null,
-      recentSelectRequests: [],
-      lastHandledActive: { windowId: '@2', paneId: '%3' },
-    });
-    expect(decision.follow).toBeNull();
-  });
-});
-
-describe('resolveSnapshotActiveFollow', () => {
-  const now = 10_000;
-
-  test('follows a snapshot active the route does not point at', () => {
-    expect(
-      resolveSnapshotActiveFollow({
-        now,
-        snapshotActive: { windowId: '@2', paneId: '%3' },
-        currentRoute: { windowId: '@1', paneId: '%1' },
-        pendingUserSelection: null,
-        recentSelectRequests: [],
-        lastSnapshotActive: null,
-      })
-    ).toEqual({
-      prunedPendingUserSelection: null,
-      handledActive: { windowId: '@2', paneId: '%3' },
-      clearPendingUserSelection: false,
-      follow: { windowId: '@2', paneId: '%3' },
-    });
-  });
-
-  test('records the active but does not navigate when the route already matches', () => {
-    const decision = resolveSnapshotActiveFollow({
-      now,
-      snapshotActive: { windowId: '@1', paneId: '%1' },
-      currentRoute: { windowId: '@1', paneId: '%1' },
-      pendingUserSelection: null,
-      recentSelectRequests: [],
-      lastSnapshotActive: null,
-    });
-    expect(decision.handledActive).toEqual({ windowId: '@1', paneId: '%1' });
-    expect(decision.follow).toBeNull();
-  });
-
-  test('does not bounce back to a stale active right after a select was sent', () => {
-    const decision = resolveSnapshotActiveFollow({
-      now,
-      snapshotActive: { windowId: '@1', paneId: '%1' },
-      currentRoute: { windowId: '@2', paneId: '%3' },
-      pendingUserSelection: null,
-      recentSelectRequests: [{ windowId: '@2', paneId: '%3', at: now - 100 }],
-      lastSnapshotActive: null,
-    });
-    expect(decision.follow).toBeNull();
-    expect(decision.handledActive).toBeNull();
-  });
-
-  test('does not re-follow an unchanged snapshot active', () => {
-    const decision = resolveSnapshotActiveFollow({
-      now,
-      snapshotActive: { windowId: '@2', paneId: '%3' },
-      currentRoute: { windowId: '@1', paneId: '%1' },
-      pendingUserSelection: null,
-      recentSelectRequests: [],
-      lastSnapshotActive: { windowId: '@2', paneId: '%3' },
-    });
-    expect(decision.follow).toBeNull();
-    expect(decision.handledActive).toBeNull();
   });
 });
 

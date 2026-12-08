@@ -83,8 +83,7 @@ function createHarness(options: HarnessOptions = {}) {
     deviceErrors: {},
     deviceReconnecting: {},
     selectedPanes: {},
-    activePaneFromEvent: {},
-    pendingCreateWindowAt: {},
+    pendingCreation: {},
     viewportPolicy: {},
     deviceLatency: {},
     deviceLatencySupported: false,
@@ -1021,18 +1020,16 @@ describe('tmux transport event router', () => {
     ]);
   });
 
-  test('tmux pane-active event records the active pane', () => {
+  test('tmux pane-active event from another client leaves the state untouched', () => {
     const harness = createHarness();
+    const before = harness.getState();
 
     harness.route({
       type: 'tmux-event',
       event: { deviceId: 'device-a', type: 'pane-active', data: { windowId: '@2', paneId: '%9' } },
     });
 
-    expect(harness.getState().activePaneFromEvent['device-a']).toEqual({
-      windowId: '@2',
-      paneId: '%9',
-    });
+    expect(harness.getState()).toBe(before);
   });
 
   test('unknown event types are handled without throwing', () => {

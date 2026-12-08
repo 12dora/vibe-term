@@ -41,7 +41,6 @@ class FakeTransport implements GatewayTransport {
     sequencedTerminal: true,
     atomicScreen: true,
     cursorHistory: true,
-    serverSelection: true,
   };
   readonly hasConnectedOnce = true;
   readonly latencyMs = null;

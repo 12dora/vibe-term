@@ -31,7 +31,7 @@ describe('createBrowserHostServices().navigate', () => {
 
   test('replace:false 压栈，路径与 node 前缀不变', () => {
     const nodeId = 'cc'.repeat(16);
-    const host = createBrowserHostServices({ nodeId, appPath: (p) => `/n/${nodeId}${p}` });
+    const host = createBrowserHostServices({ appPath: (p) => `/n/${nodeId}${p}` });
     host.navigate(`/n/${nodeId}/file/abc`, { replace: false });
     expect(navCalls).toEqual([{ to: `/n/${nodeId}/file/abc`, replace: false }]);
   });

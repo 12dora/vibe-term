@@ -126,7 +126,7 @@ export const EnvelopeSchema = b.struct({
 | 0x0204 | TMUX_CLOSE_WINDOW | C2S | 关闭 window |
 | 0x0205 | TMUX_CLOSE_PANE | C2S | 关闭 pane |
 | 0x0206 | TMUX_RENAME_WINDOW | C2S | 重命名 window |
-| 0x0207 | TMUX_EVENT | S2C | tmux 事件（pane-active/bell 等） |
+| 0x0207 | TMUX_EVENT | S2C | tmux 事件（bell/notification 等） |
 | 0x020A | TMUX_SET_WINDOW_STYLE | C2S | 按前端主题更新 window-style |
 | 0x020B | TMUX_REORDER_WINDOWS | C2S | 按给定顺序重排 window |
 | 0x020C | TMUX_REORDER_PANES | C2S | 按给定顺序重排 window 内 pane |
@@ -452,7 +452,7 @@ Linux 宿主上 tmux ≥ 3.6 把每个 pane 放进独立的 systemd 用户 scope
   - 4 window-active
   - 5 pane-add
   - 6 pane-close
-  - 7 pane-active
+  - 7 pane-active（保留编号，网关不再下发）
   - 8 layout-change
   - 9 bell
   - 10 output
@@ -467,7 +467,7 @@ Linux 宿主上 tmux ≥ 3.6 把每个 pane 放进独立的 systemd 用户 scope
 - window-active：`{ windowId: string }`
 - pane-add：`{ paneId: string; windowId: string }`
 - pane-close：`{ paneId: string }`
-- pane-active：`{ windowId: string; paneId: string }`
+- pane-active：`{ windowId: string; paneId: string }`（仅为兼容保留编解码；网关不再下发，客户端收到即忽略。tmux 的 active window/pane 只经快照传递，前端不据此导航）
 - layout-change：`{ windowId: string; layout: string }`
 - bell：
   - `windowId: option(string)`

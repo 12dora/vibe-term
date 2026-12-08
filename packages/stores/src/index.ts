@@ -45,6 +45,7 @@ export {
 } from './sidebar-device-visibility';
 export { createSiteStore, type SiteStore } from './site';
 export { createTmuxStore, type DeviceInitialErrorInput, type TmuxStore } from './tmux';
+export type { PendingCreation } from './tmux-state';
 export {
   createAgentStore,
   type AgentStore,
@@ -93,20 +94,13 @@ export { decodePaneIdFromUrlParam, encodePaneIdForUrl } from './tmux-url';
 export { parseNodeIdFromPath, safeDecodePaneParam } from './pane-route';
 export { decodeFileRef, encodeFileRef, fileRoute, type FileRef } from './file-url';
 export * from './terminal-meta';
-export {
-  USER_INITIATED_SELECTION_EVENT,
-  dispatchUserInitiatedSelection,
-  navigateToAppUrl,
-  toAppPath,
-  type UserInitiatedSelectionDetail,
-} from './app-navigation';
+export { navigateToAppUrl, toAppPath } from './app-navigation';
 export {
   bridgeCloseMobileSidebar,
   bridgeIsMobile,
   bridgeNavigate,
   bridgeOpenMobileSidebar,
   resetFlowBridgesForTest,
-  setEntryNodeIdBridge,
   setNavigateBridge,
   setSidebarBridge,
 } from './flow-bridges';

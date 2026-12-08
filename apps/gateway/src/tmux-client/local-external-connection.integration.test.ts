@@ -647,12 +647,7 @@ describe('LocalExternalTmuxConnection integration', () => {
       if (!secondPaneId) {
         throw new Error('split pane missing');
       }
-      const splitEvent = events.find(
-        (event) =>
-          event.type === 'pane-active' &&
-          (event.data as { paneId?: string } | undefined)?.paneId === secondPaneId
-      );
-      expect(splitEvent).toBeTruthy();
+      expect(events.some((event) => event.type === 'pane-active')).toBe(false);
       const rightPane = afterSplit.panes.find((pane) => pane.id === secondPaneId);
       expect((rightPane?.left ?? 0) > 0).toBe(true);
 
@@ -676,18 +671,14 @@ describe('LocalExternalTmuxConnection integration', () => {
         return Math.abs((widths[0] ?? 0) - (widths[1] ?? 0)) <= 1 ? win : null;
       });
 
-      // focusPane：切回第一个 pane，发 pane-active 但不触发 history capture
+      // focusPane：切回第一个 pane，不广播 pane-active、不触发 history capture
       const historyCountBefore = histories.length;
       connection.focusPane(windowId, firstPaneId);
       await waitFor(() => {
         const win = snapshots.at(-1)?.session?.windows[0];
         return win?.panes.find((pane) => pane.id === firstPaneId)?.active ? win : null;
       });
-      const focusEvent = events
-        .slice()
-        .reverse()
-        .find((event) => event.type === 'pane-active');
-      expect((focusEvent?.data as { paneId?: string } | undefined)?.paneId).toBe(firstPaneId);
+      expect(events.some((event) => event.type === 'pane-active')).toBe(false);
       expect(histories.length).toBe(historyCountBefore);
 
       // 向下分屏：三 pane，layout 出现垂直排列

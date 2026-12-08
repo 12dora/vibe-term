@@ -1,28 +1,21 @@
-// select / 路由改写的共享下发口：route 对账与 active 跟随都经由这里发消息，
-// 保证 select 尺寸计算、请求去重记录与 URL 改写只有一份实现。本 hook 不含 effect，
-// 放在 hook 调用序列的任意位置都不影响副作用执行顺序。
+// 路由改写与用户动作的共享出口：route 对账、建窗跟随、分屏点选、关闭回落都经由这里改写 URL，
+// select 尺寸计算也只有一份实现。本 hook 不含 effect，放在 hook 调用序列的任意位置都不影响
+// 副作用执行顺序。
 
 import type { TmuxWindow } from '@vibeterm/shared';
 import { type HostServices, encodePaneIdForUrl, hostAppPath } from '@vibeterm/stores';
 import { useRuntime, useTmuxStore } from '@vibeterm/stores/react';
-import type { PaneSelection, TerminalRef, TerminalSizeSnapshot } from '@vibeterm/terminal-ui';
+import type { TerminalRef } from '@vibeterm/terminal-ui';
 import { type RefObject, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { resolveCloseFallback } from './close-pane-fallback';
-import { isRetainedPane } from './terminal-keep-alive';
 import type { PaneSelectionRefs } from './use-pane-selection-state';
-import { useSelectRequest } from './use-select-request';
+import { type GetSelectSize, useSelectSize } from './use-select-size';
 
 export interface PaneSelectionDispatch {
   navigateToPane: (deviceId: string, windowId: string, paneId: string) => void;
   navigateToDeviceList: () => void;
-  getSelectSize: (windowId?: string, paneId?: string) => TerminalSizeSnapshot | undefined;
-  recordSelectRequest: (windowId: string, paneId: string) => void;
-  followSelection: (
-    deviceId: string,
-    target: PaneSelection,
-    options?: { forceFullSelect?: boolean }
-  ) => void;
+  getSelectSize: GetSelectSize;
   handleUserSelectPane: (windowId: string, paneId: string) => void;
   /** 关闭 pane：若关的是 URL 点名的 pane，先把路由挪到幸存目标再发 close-pane */
   handleClosePane: (windowId: string, paneId: string) => void;
@@ -59,10 +52,8 @@ export function usePaneSelectionDispatch({
 }): PaneSelectionDispatch {
   const runtime = useRuntime();
   const navigate = useNavigate();
-  const selectPane = useTmuxStore((state) => state.selectPane);
   const closePane = useTmuxStore((state) => state.closePane);
-
-  const { isSplitViewRef, userInitiatedSelectionRef } = refs;
+  const clearPendingCreation = useTmuxStore((state) => state.clearPendingCreation);
 
   // URL 点名的 pane：每次渲染同步成入参，并在导航时立刻更新。
   // 同一次点击里可能已经先发生过一次 navigate（焦点跟随），此时入参还停在上一帧的值，
@@ -87,48 +78,16 @@ export function usePaneSelectionDispatch({
     navigate(hostAppPath(runtime.host, '/devices'), { replace: true });
   }, [navigate, runtime.host]);
 
-  const { getSelectSize, recordSelectRequest } = useSelectRequest({
-    windows,
-    terminalRef,
-    terminalContainerRef,
-    refs,
-  });
-
-  // 跟随一个新的 active 目标：下发 select（分屏内同 window 除外，交给 select effect 走
-  // 轻量 FOCUS_PANE）并把路由改写过去。
-  const followSelection = useCallback(
-    (targetDeviceId: string, target: PaneSelection, options?: { forceFullSelect?: boolean }) => {
-      const splitSameWindow =
-        !options?.forceFullSelect && isSplitViewRef.current && target.windowId === windowId;
-      if (!splitSameWindow) {
-        const size = getSelectSize(target.windowId, target.paneId);
-        recordSelectRequest(target.windowId, target.paneId);
-        const warm = isRetainedPane(targetDeviceId, target.paneId);
-        selectPane(
-          targetDeviceId,
-          target.windowId,
-          target.paneId,
-          size,
-          warm ? { warm: true } : undefined
-        );
-      }
-      navigateToPane(targetDeviceId, target.windowId, target.paneId);
-    },
-    [getSelectSize, isSplitViewRef, navigateToPane, recordSelectRequest, selectPane, windowId]
-  );
+  const getSelectSize = useSelectSize({ windows, terminalRef, terminalContainerRef, refs });
 
   // 分屏：点击非焦点 pane 切焦点（URL 为真相源，select effect 走轻量 FOCUS_PANE）
   const handleUserSelectPane = useCallback(
     (targetWindowId: string, targetPaneId: string) => {
       if (!deviceId) return;
-      userInitiatedSelectionRef.current = {
-        windowId: targetWindowId,
-        paneId: targetPaneId,
-        at: Date.now(),
-      };
+      clearPendingCreation(deviceId);
       navigateToPane(deviceId, targetWindowId, targetPaneId);
     },
-    [deviceId, navigateToPane, userInitiatedSelectionRef]
+    [clearPendingCreation, deviceId, navigateToPane]
   );
 
   // 关闭 pane：路由指向它时先落到幸存目标（本窗剩余 pane → 其他窗口 → 设备列表），
@@ -145,26 +104,19 @@ export function usePaneSelectionDispatch({
         closingPaneId: targetPaneId,
       });
       if (fallback.kind === 'pane') {
-        userInitiatedSelectionRef.current = {
-          windowId: fallback.windowId,
-          paneId: fallback.paneId,
-          at: Date.now(),
-        };
         navigateToPane(deviceId, fallback.windowId, fallback.paneId);
       } else if (fallback.kind === 'device-list') {
         navigateToDeviceList();
       }
       closePane(deviceId, targetPaneId);
     },
-    [closePane, deviceId, navigateToDeviceList, navigateToPane, userInitiatedSelectionRef, windows]
+    [closePane, deviceId, navigateToDeviceList, navigateToPane, windows]
   );
 
   return {
     navigateToPane,
     navigateToDeviceList,
     getSelectSize,
-    recordSelectRequest,
-    followSelection,
     handleUserSelectPane,
     handleClosePane,
   };

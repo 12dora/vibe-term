@@ -582,11 +582,6 @@ export class SessionCommands {
 
     await this.runTmux(['select-window', '-t', windowId], true);
     await this.runTmux(['select-pane', '-t', paneId], true);
-
-    this.host.callbacks.onEvent({
-      type: 'pane-active',
-      data: { windowId, paneId },
-    });
     await this.host.requestSnapshotInternal();
   }
 
@@ -605,10 +600,6 @@ export class SessionCommands {
       await this.resizePaneInternal(paneId, size.cols, size.rows);
     }
 
-    this.host.callbacks.onEvent({
-      type: 'pane-active',
-      data: { windowId, paneId },
-    });
     await this.capturePaneHistory(paneId);
     await this.host.requestSnapshotInternal();
   }
@@ -704,10 +695,6 @@ export class SessionCommands {
     if (isTmuxWindowId(windowId) && isTmuxPaneId(newPaneId)) {
       this.host.activeWindowId = windowId;
       this.host.activePaneId = newPaneId;
-      this.host.callbacks.onEvent({
-        type: 'pane-active',
-        data: { windowId, paneId: newPaneId },
-      });
     }
   }
 

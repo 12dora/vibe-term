@@ -1,30 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import { navigateToAppUrl } from './app-navigation';
-import { setEntryNodeIdBridge, setNavigateBridge, setSidebarBridge } from './flow-bridges';
+import { setNavigateBridge, setSidebarBridge } from './flow-bridges';
 
-// bun 测试环境无 DOM：用最小 window 桩捕获 dispatch 的 CustomEvent（CustomEvent 是 Bun 内建全局）。
+// bun 测试环境无 DOM：用最小 window 桩提供 location.origin。
 // 导航/侧边栏走 flow-bridges 公共注册接口注入 spy，无需 mock 模块。
 
-let dispatched: CustomEvent[] = [];
 let navCalls: Array<{ to: string; opts?: { replace?: boolean } }> = [];
 let sidebarCloseCalls: boolean[] = [];
 let isMobile = true;
 
 beforeEach(() => {
-  dispatched = [];
   navCalls = [];
   sidebarCloseCalls = [];
   isMobile = true;
-  (
-    globalThis as unknown as {
-      window: { dispatchEvent: (e: Event) => boolean; location: { origin: string } };
-    }
-  ).window = {
-    dispatchEvent: (e: Event) => {
-      dispatched.push(e as CustomEvent);
-      return true;
-    },
+  (globalThis as unknown as { window: { location: { origin: string } } }).window = {
     location: { origin: 'https://vibeterm.test' },
   };
   setNavigateBridge((to, opts) => {
@@ -47,18 +37,8 @@ afterEach(() => {
 });
 
 describe('navigateToAppUrl', () => {
-  test('pane 路由：dispatch user-initiated-selection（解码后的原始 paneId）+ SPA 导航(replace) + 关移动端 sidebar', () => {
-    // %251 是 encodeURIComponent('%1') 的结果，解码回原始 tmux pane id '%1'
+  test('pane 路由：SPA 导航(replace) + 关移动端 sidebar', () => {
     navigateToAppUrl('/devices/dev1/windows/win2/panes/%251');
-
-    expect(dispatched).toHaveLength(1);
-    expect(dispatched[0].type).toBe('vibeterm:user-initiated-selection');
-    expect(dispatched[0].detail).toEqual({
-      nodeId: 'self',
-      deviceId: 'dev1',
-      windowId: 'win2',
-      paneId: '%1',
-    });
 
     expect(navCalls).toEqual([
       { to: '/devices/dev1/windows/win2/panes/%251', opts: { replace: true } },
@@ -66,117 +46,49 @@ describe('navigateToAppUrl', () => {
     expect(sidebarCloseCalls).toEqual([false]);
   });
 
-  test('非 pane 路由（降级 /devices/:id）：不 dispatch 选择事件，仍走 router 导航(replace) + 关 sidebar', () => {
-    navigateToAppUrl('/devices/dev1');
-
-    expect(dispatched).toHaveLength(0);
-    expect(navCalls).toEqual([{ to: '/devices/dev1', opts: { replace: true } }]);
-    expect(sidebarCloseCalls).toEqual([false]);
-  });
-
-  test('非移动端：pane 路由仍 dispatch + 导航，但不触发关闭 sidebar', () => {
+  test('非移动端：仍导航，但不触发关闭 sidebar', () => {
     isMobile = false;
     navigateToAppUrl('/devices/dev1/windows/win2/panes/p3');
 
-    expect(dispatched).toHaveLength(1);
-    expect(dispatched[0].detail).toEqual({
-      nodeId: 'self',
-      deviceId: 'dev1',
-      windowId: 'win2',
-      paneId: 'p3',
-    });
     expect(navCalls).toEqual([
       { to: '/devices/dev1/windows/win2/panes/p3', opts: { replace: true } },
     ]);
     expect(sidebarCloseCalls).toEqual([]);
   });
 
-  test('服务端绝对 URL（带 origin / loopback siteUrl）：抽 pathname 后仍 dispatch + 导航到当前 origin 的同路径', () => {
+  test('服务端绝对 URL（带 origin / loopback siteUrl）：抽 pathname 后导航到当前 origin 的同路径', () => {
     // tmux bell/notification 的 paneUrl 来自服务端，形如 `${siteUrl}/devices/...`，siteUrl 可能是 loopback。
     navigateToAppUrl('http://127.0.0.1:9883/devices/dev1/windows/win2/panes/%251');
 
-    expect(dispatched).toHaveLength(1);
-    expect(dispatched[0].detail).toEqual({
-      nodeId: 'self',
-      deviceId: 'dev1',
-      windowId: 'win2',
-      paneId: '%1',
-    });
     // 导航目标是 pathname（去掉 loopback origin），避免整页跳到 127.0.0.1。
     expect(navCalls).toEqual([
       { to: '/devices/dev1/windows/win2/panes/%251', opts: { replace: true } },
     ]);
   });
 
-  test('尾斜杠 URL 不视为 pane 路由：不 dispatch，仅 router 导航', () => {
-    navigateToAppUrl('/devices/dev1/windows/win2/panes/p1/');
+  test('跨节点路由与坏转义 pane 段：导航目标保持原样不抛', () => {
+    const nodeId = 'bb'.repeat(16);
+    expect(() => navigateToAppUrl(`/n/${nodeId}/devices/d1/windows/%401/panes/%2`)).not.toThrow();
+    expect(() => navigateToAppUrl('/devices/d1/windows/@1/panes/%zz')).not.toThrow();
 
-    expect(dispatched).toHaveLength(0);
-    expect(navCalls).toEqual([
-      { to: '/devices/dev1/windows/win2/panes/p1/', opts: { replace: true } },
+    expect(navCalls.map((call) => call.to)).toEqual([
+      `/n/${nodeId}/devices/d1/windows/%401/panes/%2`,
+      '/devices/d1/windows/@1/panes/%zz',
     ]);
   });
 
-  test('其它页面路由（/settings）：不 dispatch，仅走 router', () => {
+  test('其它页面路由（/settings）：同样走 router', () => {
     navigateToAppUrl('/settings');
 
-    expect(dispatched).toHaveLength(0);
     expect(navCalls).toEqual([{ to: '/settings', opts: { replace: true } }]);
-  });
-
-  test('跨节点 pane 路由：从 /n/<id> 解析 nodeId，paneId 还原为原始 tmux id，导航目标保持编码', () => {
-    const nodeId = 'bb'.repeat(16);
-    expect(() => navigateToAppUrl(`/n/${nodeId}/devices/d1/windows/%401/panes/%252`)).not.toThrow();
-
-    expect(dispatched).toHaveLength(1);
-    expect(dispatched[0].detail).toEqual({
-      nodeId,
-      deviceId: 'd1',
-      windowId: '@1',
-      paneId: '%2',
-    });
-    expect(navCalls).toEqual([
-      { to: `/n/${nodeId}/devices/d1/windows/%401/panes/%252`, opts: { replace: true } },
-    ]);
-  });
-
-  test('路径前缀是入口节点自己的 id：选择事件折叠成 self（与 useRouteNodeId 同口径）', () => {
-    const entry = 'aa'.repeat(16);
-    setEntryNodeIdBridge(entry);
-    try {
-      navigateToAppUrl(`/n/${entry}/devices/d1/windows/%401/panes/%252`);
-    } finally {
-      setEntryNodeIdBridge(null);
-    }
-    expect(dispatched[0].detail).toMatchObject({ nodeId: 'self', paneId: '%2' });
-    expect(navCalls[0]?.to).toBe(`/n/${entry}/devices/d1/windows/%401/panes/%252`);
-  });
-
-  test('pane 段为未编码 tmux id %2 或坏转义 %zz 时不抛，仍导航并保留原段', () => {
-    const nodeId = 'aa'.repeat(16);
-    expect(() => navigateToAppUrl(`/n/${nodeId}/devices/d1/windows/%401/panes/%2`)).not.toThrow();
-    expect(dispatched[0].detail).toMatchObject({
-      nodeId,
-      deviceId: 'd1',
-      windowId: '@1',
-      paneId: '%2',
-    });
-    expect(navCalls[0]?.to).toBe(`/n/${nodeId}/devices/d1/windows/%401/panes/%2`);
-
-    expect(() => navigateToAppUrl('/devices/d1/windows/@1/panes/%zz')).not.toThrow();
-    expect(dispatched[1].detail).toMatchObject({
-      nodeId: 'self',
-      paneId: '%zz',
-    });
-    expect(navCalls[1]?.to).toBe('/devices/d1/windows/@1/panes/%zz');
   });
 });
 
 describe('navigateToAppUrl 的 replace 选项', () => {
   test('显式 replace:false 压栈；省略或 true 仍是 replace', () => {
-    navigateToAppUrl('/file/abc', 'self', { replace: false });
-    navigateToAppUrl('/file/abc', 'self', {});
-    navigateToAppUrl('/file/abc', 'self', { replace: true });
+    navigateToAppUrl('/file/abc', { replace: false });
+    navigateToAppUrl('/file/abc', {});
+    navigateToAppUrl('/file/abc', { replace: true });
     navigateToAppUrl('/file/abc');
 
     expect(navCalls.map((call) => call.opts?.replace)).toEqual([false, true, true, true]);

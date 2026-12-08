@@ -3,7 +3,6 @@
 // 会被同一次提交里后续 effect（select 派发、跟随、尺寸回灌）读取。
 
 import type { TmuxPane, TmuxWindow } from '@vibeterm/shared';
-import type { PaneSelection, TimedPaneSelection } from '@vibeterm/terminal-ui';
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import {
   paneRouteKey,
@@ -12,18 +11,13 @@ import {
   resolveSplitView,
   resolveStackedLayoutTarget,
 } from './pane-selection-rules';
-import { resolveSnapshotActiveSelection } from './selection-recovery';
 
-// URL 目标未出现在快照时的失效判定/回落宽限：覆盖 select 状态机 ackTimeoutMs(1500ms) + 快照传播。
+// 从未在快照里出现过的 URL 目标（深链、刚 split/新建）的失效宽限：覆盖 select 状态机
+// ackTimeoutMs(1500ms) + 快照传播。已在快照里见过又消失的目标是确认销毁，不走宽限。
 const SELECT_SETTLE_GRACE_MS = 2500;
 
 export interface PaneSelectionRefs {
   autoSelectedRef: RefObject<boolean>;
-  /** 用户主动发起的选择，用于压制 tmux active 回声把路由弹回去 */
-  userInitiatedSelectionRef: RefObject<TimedPaneSelection | null>;
-  recentSelectRequestsRef: RefObject<TimedPaneSelection[]>;
-  lastHandledActiveRef: RefObject<PaneSelection | null>;
-  lastSnapshotActiveRef: RefObject<PaneSelection | null>;
   // 跟踪当前 Terminal 实例已下发过的 SELECT_START：device/pane 变化时 Terminal 重挂载，
   // 需要让 select 效果重新派发（否则切到其他 device 再切回会命中短路、终端空白）
   lastDispatchedSelectRef: RefObject<string | null>;
@@ -48,7 +42,6 @@ export interface PaneSelectionState {
   isSplitView: boolean;
   /** 移动端多 pane window 的拼接布局目标 windowId */
   stackedLayoutTarget: string | null;
-  snapshotActiveSelection: PaneSelection | null;
   refs: PaneSelectionRefs;
 }
 
@@ -72,10 +65,6 @@ export function usePaneSelectionState({
   isMobile: boolean;
 }): PaneSelectionState {
   const autoSelectedRef = useRef(false);
-  const userInitiatedSelectionRef = useRef<TimedPaneSelection | null>(null);
-  const recentSelectRequestsRef = useRef<TimedPaneSelection[]>([]);
-  const lastHandledActiveRef = useRef<PaneSelection | null>(null);
-  const lastSnapshotActiveRef = useRef<PaneSelection | null>(null);
   const lastDispatchedSelectRef = useRef<string | null>(null);
   const lastFullSelectWindowRef = useRef<string | null>(null);
   const hasWindowSnapshotRef = useRef(false);
@@ -93,21 +82,21 @@ export function usePaneSelectionState({
   });
 
   // URL 点名的 window/pane 不在当前快照 ≠ 目标失效：select 不等快照校验就已下发，
-  // 深链目标可能尚未出现在最新快照里（快照传播中、重连中）。若立即按失效处理/回落，
-  // 会把刚下发的合法深链 replace 掉。因此给「URL 点名了 window」的场景一个 settle
-  // 宽限期，宽限内目标仍未出现才视为失效。
+  // 深链 / 刚新建的目标可能尚未出现在最新快照里。若立即按失效处理/回落，会把刚下发的
+  // 合法深链 replace 掉。因此给从未见过的目标一个 settle 宽限期，只在设备已连接时计时
+  // （断线期间快照不更新，不能拿陈旧快照判失效）。
   const [settledMissingKey, setSettledMissingKey] = useState<string | null>(null);
   useEffect(() => {
     setSettledMissingKey(null);
-    if (!missingSelectionKey) return;
+    if (!missingSelectionKey || !deviceConnected) return;
     const timer = window.setTimeout(
       () => setSettledMissingKey(missingSelectionKey),
       SELECT_SETTLE_GRACE_MS
     );
     return () => window.clearTimeout(timer);
-  }, [missingSelectionKey]);
+  }, [missingSelectionKey, deviceConnected]);
 
-  // 曾在快照里见过 URL 点名的 pane：它之后从快照消失就是「被关闭」，无需等宽限期
+  // 曾在快照里见过 URL 点名的 pane：它之后（单独或随所在 window）从快照消失就是「被关闭」，无需等宽限期
   const routeKey = paneRouteKey({ deviceId, windowId, resolvedPaneId });
   const seenPaneRouteKeyRef = useRef<string | null>(null);
   useEffect(() => {
@@ -117,6 +106,7 @@ export function usePaneSelectionState({
   const isPaneConfirmedClosed = resolveConfirmedPaneClosure({
     routeKey,
     seenRouteKey: seenPaneRouteKeyRef.current,
+    isWindowMissing,
     isPaneMissing,
     hasSelectedPane: Boolean(selectedPane),
   });
@@ -143,14 +133,10 @@ export function usePaneSelectionState({
     hasWindowSnapshotRef.current = Boolean(windows) && Boolean(windowId);
   }, [windows, windowId]);
 
-  // 切设备时清空仅由 ref 持有的跟随/去重状态，避免上个设备的回声污染新设备
+  // 切设备时允许新设备做一次首次进入的默认选中
   useEffect(() => {
     if (!deviceId) return;
     autoSelectedRef.current = false;
-    lastHandledActiveRef.current = null;
-    lastSnapshotActiveRef.current = null;
-    userInitiatedSelectionRef.current = null;
-    recentSelectRequestsRef.current = [];
   }, [deviceId]);
 
   useEffect(() => {
@@ -159,15 +145,9 @@ export function usePaneSelectionState({
     }
   }, [deviceConnected]);
 
-  const snapshotActiveSelection = useMemo(() => resolveSnapshotActiveSelection(windows), [windows]);
-
   const refs = useMemo<PaneSelectionRefs>(
     () => ({
       autoSelectedRef,
-      userInitiatedSelectionRef,
-      recentSelectRequestsRef,
-      lastHandledActiveRef,
-      lastSnapshotActiveRef,
       lastDispatchedSelectRef,
       lastFullSelectWindowRef,
       hasWindowSnapshotRef,
@@ -188,7 +168,6 @@ export function usePaneSelectionState({
     canInteractWithPane,
     isSplitView,
     stackedLayoutTarget,
-    snapshotActiveSelection,
     refs,
   };
 }

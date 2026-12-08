@@ -1,16 +1,16 @@
 // 窗口/pane 域动作：窗口与 pane 的结构增删改、终端输入下发、pane 数据订阅门面。
-// 除 createWindow/clearPendingCreateWindow 记账 pendingCreateWindowAt 外，其余均为纯下发。
+// 除 createWindow / splitPane 记账 pendingCreation（本页自己的新建，供路由跳到新对象）外，其余均为纯下发。
 
 import type { PaneSubscriptionManager } from './pane-subscriptions';
 import type { RuntimeCore } from './runtime';
-import type { TmuxSetState, TmuxState } from './tmux-state';
+import type { PendingCreation, TmuxSetState, TmuxState } from './tmux-state';
 
 export type TmuxWindowActions = Pick<
   TmuxState,
   | 'sendInput'
   | 'paste'
   | 'createWindow'
-  | 'clearPendingCreateWindow'
+  | 'clearPendingCreation'
   | 'closeWindow'
   | 'closePane'
   | 'renameWindow'
@@ -32,6 +32,46 @@ export interface TmuxWindowActionsDeps {
   >;
 }
 
+function deviceWindows(state: TmuxState, deviceId: string) {
+  return state.snapshots[deviceId]?.session?.windows;
+}
+
+function withPendingCreation(
+  state: TmuxState,
+  deviceId: string,
+  pending: PendingCreation
+): Pick<TmuxState, 'pendingCreation'> {
+  return { pendingCreation: { ...state.pendingCreation, [deviceId]: pending } };
+}
+
+/** 没有快照（或被分屏的 pane 不在快照里）时无从比对新对象，不记账 */
+function recordWindowCreation(state: TmuxState, deviceId: string): Partial<TmuxState> {
+  const windows = deviceWindows(state, deviceId);
+  if (!windows) return state;
+  return withPendingCreation(state, deviceId, {
+    kind: 'window',
+    at: Date.now(),
+    knownWindowIds: windows.map((window) => window.id),
+  });
+}
+
+function recordPaneCreation(
+  state: TmuxState,
+  deviceId: string,
+  paneId: string
+): Partial<TmuxState> {
+  const window = deviceWindows(state, deviceId)?.find((candidate) =>
+    candidate.panes.some((pane) => pane.id === paneId)
+  );
+  if (!window) return state;
+  return withPendingCreation(state, deviceId, {
+    kind: 'pane',
+    at: Date.now(),
+    windowId: window.id,
+    knownPaneIds: window.panes.map((pane) => pane.id),
+  });
+}
+
 export function createTmuxWindowActions(
   core: RuntimeCore,
   deps: TmuxWindowActionsDeps
@@ -50,18 +90,16 @@ export function createTmuxWindowActions(
     createWindow(deviceId, name, cwd) {
       if (!deviceId) return;
       core.transport.send({ type: 'create-window', deviceId, name, cwd });
-      deps.setState((prev) => ({
-        pendingCreateWindowAt: { ...prev.pendingCreateWindowAt, [deviceId]: Date.now() },
-      }));
+      deps.setState((prev) => recordWindowCreation(prev, deviceId));
     },
 
-    clearPendingCreateWindow(deviceId) {
+    clearPendingCreation(deviceId) {
       if (!deviceId) return;
       deps.setState((prev) => {
-        if (prev.pendingCreateWindowAt[deviceId] === undefined) return prev;
-        const next = { ...prev.pendingCreateWindowAt };
+        if (prev.pendingCreation[deviceId] === undefined) return prev;
+        const next = { ...prev.pendingCreation };
         delete next[deviceId];
-        return { pendingCreateWindowAt: next };
+        return { pendingCreation: next };
       });
     },
 
@@ -103,6 +141,7 @@ export function createTmuxWindowActions(
     splitPane(deviceId, paneId, direction, cwd) {
       if (!deviceId || !paneId) return;
       core.transport.send({ type: 'split-pane', deviceId, paneId, direction, cwd });
+      deps.setState((prev) => recordPaneCreation(prev, deviceId, paneId));
     },
 
     renamePane(deviceId, paneId, name) {

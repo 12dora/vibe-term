@@ -2,14 +2,17 @@
 // 子域按副作用执行顺序调用，顺序即语义，不可调换：
 //   1. usePaneSelectionState  派生状态 + 共享 ref（isSplitViewRef 等需先于消费者更新）
 //   2. usePaneRouteReconciliation  路由对账 / 自动选中 / select 派发
-//   3. usePaneActiveFollow  pending 记账 → pane-active 事件 → 快照 active → 建窗跟随
+//   3. useOwnCreationFollow  本页 createWindow / splitPane 兑现后跳到新建的对象
 //   4. usePaneSizeSync  本地 resize 下发 + 远端尺寸回灌（回灌会拉 history，必须最后）
+// tmux 的 active window/pane 只是数据：其他客户端（别的标签页、手机、CLI）改 active
+// 绝不改写本页路由；本页路由只随本页用户操作、本页新建（窗口 / 分屏）、目标被确认销毁或
+// 同一 pane 被 move/break 而变化。
 // 纯决策逻辑见 ./pane-selection-rules 与 ./selection-recovery。
 
 import type { TmuxPane, TmuxWindow } from '@vibeterm/shared';
 import type { TerminalRef } from '@vibeterm/terminal-ui';
 import type { RefObject } from 'react';
-import { usePaneActiveFollow } from './use-pane-active-follow';
+import { useOwnCreationFollow } from './use-own-creation-follow';
 import { usePaneRouteReconciliation } from './use-pane-route-reconciliation';
 import { usePaneSelectionDispatch } from './use-pane-selection-dispatch';
 import { usePaneSelectionState } from './use-pane-selection-state';
@@ -92,16 +95,7 @@ export function useDevicePaneSelection({
     dispatch,
   });
 
-  usePaneActiveFollow({
-    deviceId,
-    windowId,
-    resolvedPaneId,
-    windows,
-    deviceConnected,
-    snapshotActiveSelection: state.snapshotActiveSelection,
-    refs: state.refs,
-    dispatch,
-  });
+  useOwnCreationFollow({ deviceId, windows, deviceConnected, dispatch });
 
   const { handleResize, handleSync, handleResizeSettled } = usePaneSizeSync({
     deviceId,

@@ -122,10 +122,7 @@ export function createShareRuntime(options: ShareRuntimeOptions): ShareRuntimeHa
     // 浏览器级偏好（语言、外观）一律不由本运行时改写。
     controlsBrowserPrefs: false,
     host: {
-      ...createBrowserHostServices({
-        nodeId: options.nodeId,
-        appPath: createShareAppPath(base),
-      }),
+      ...createBrowserHostServices({ appPath: createShareAppPath(base) }),
       navigate: () => undefined,
     },
     features: { agentUi: false, watchUi: false, filesUi: false, shareViewer: true },

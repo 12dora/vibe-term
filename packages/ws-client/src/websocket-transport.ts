@@ -70,7 +70,6 @@ export class WebSocketGatewayTransport implements GatewayTransport {
     sequencedTerminal: false,
     atomicScreen: false,
     cursorHistory: false,
-    serverSelection: true,
   };
 
   /**

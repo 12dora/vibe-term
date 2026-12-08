@@ -466,7 +466,7 @@ describe('SessionCommands', () => {
     expect(harness.shutdowns).toEqual([]);
   });
 
-  test('splitPaneInternal emits pane-active from the formatted tmux response', async () => {
+  test('splitPaneInternal records the new pane from the formatted tmux response without broadcasting', async () => {
     const { host, events, snapshots, responses } = createHost();
     responses.set(
       `split-window -h -t %1 -c /tmp/work -P -F #{window_id}${SNAPSHOT_FIELD_SEPARATOR}#{pane_id}${SNAPSHOT_FIELD_SEPARATOR}#{pane_pid}`,
@@ -475,7 +475,7 @@ describe('SessionCommands', () => {
     await new SessionCommands(host).splitPaneInternal('%1', 'h');
     expect(host.activeWindowId).toBe('@2');
     expect(host.activePaneId).toBe('%8');
-    expect(events).toEqual([{ type: 'pane-active', data: { windowId: '@2', paneId: '%8' } }]);
+    expect(events).toEqual([]);
     expect(snapshots).toEqual([1]);
   });
 

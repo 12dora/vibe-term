@@ -2,14 +2,9 @@
 // 副作用编排见 ./use-pane-*.ts，路由对账见 ./selection-recovery。
 
 import {
-  type PaneSelection,
   type TerminalSizeSnapshot,
-  type TimedPaneSelection,
   type TimedTerminalSizeSnapshot,
-  resolvePendingUserSelection,
   shouldApplyRemotePaneSize,
-  shouldIgnoreActivePaneEvent,
-  shouldSkipSnapshotFollow,
 } from '@vibeterm/terminal-ui';
 
 export interface RuleWindowLike {
@@ -71,21 +66,23 @@ export function resolveMissingSelection({
 }
 
 /**
- * URL 点名的 pane 是否已被快照确认关闭：它曾出现在快照里、随后从快照消失。
- * 「还没出现在快照里」（深链、刚 split 出来的 pane）不算，仍走 settle 宽限期。
+ * URL 点名的 pane 是否已被快照确认关闭：它曾出现在快照里、随后连同所在 window 或单独从快照消失。
+ * 「还没出现在快照里」（深链、刚 split / 新建出来的目标）不算，仍走 settle 宽限期。
  */
 export function resolveConfirmedPaneClosure({
   routeKey,
   seenRouteKey,
+  isWindowMissing,
   isPaneMissing,
   hasSelectedPane,
 }: {
   routeKey: string;
   seenRouteKey: string | null;
+  isWindowMissing: boolean;
   isPaneMissing: boolean;
   hasSelectedPane: boolean;
 }): boolean {
-  if (hasSelectedPane || !isPaneMissing) return false;
+  if (hasSelectedPane || !(isWindowMissing || isPaneMissing)) return false;
   return seenRouteKey === routeKey;
 }
 
@@ -117,15 +114,6 @@ export function resolveStackedLayoutTarget({
   selectedWindow?: RuleWindowLike;
 }): string | null {
   return isMobile && selectedWindow && selectedWindow.panes.length > 1 ? selectedWindow.id : null;
-}
-
-export function appendRecentSelectRequest(
-  requests: readonly TimedPaneSelection[],
-  request: TimedPaneSelection,
-  { ttlMs, limit }: { ttlMs: number; limit: number }
-): TimedPaneSelection[] {
-  const next = [...requests.filter((entry) => request.at - entry.at < ttlMs), request];
-  return next.slice(-limit);
 }
 
 export type SelectDispatchAction =
@@ -212,121 +200,6 @@ export function resolveSnapshotSelectSize({
     return undefined;
   }
   return { cols: targetPane.width, rows: targetPane.height };
-}
-
-export interface FollowDecision {
-  /** 过期裁剪后的 pending 用户选择，需回写 ref */
-  prunedPendingUserSelection: TimedPaneSelection | null;
-  /** 非空表示本次 active 已被处理，需记入对应的「上次处理」ref */
-  handledActive: PaneSelection | null;
-  /** pending 用户选择已被本次 active 兑现，需清空 ref */
-  clearPendingUserSelection: boolean;
-  /** 非空表示需要跟随到该目标 */
-  follow: PaneSelection | null;
-}
-
-function matches(left: PaneSelection | null | undefined, right: PaneSelection): boolean {
-  return Boolean(left && left.windowId === right.windowId && left.paneId === right.paneId);
-}
-
-/** pane-active 事件驱动的跟随判定 */
-export function resolveActivePaneEventFollow({
-  now,
-  activePaneFromEvent,
-  currentRoute,
-  pendingUserSelection,
-  recentSelectRequests,
-  lastHandledActive,
-}: {
-  now: number;
-  activePaneFromEvent: PaneSelection;
-  currentRoute: PaneSelection;
-  pendingUserSelection: TimedPaneSelection | null;
-  recentSelectRequests: TimedPaneSelection[];
-  lastHandledActive: PaneSelection | null;
-}): FollowDecision {
-  const pruned = resolvePendingUserSelection(pendingUserSelection, now);
-
-  if (
-    shouldIgnoreActivePaneEvent({
-      now,
-      pendingUserSelection: pruned,
-      activePaneFromEvent,
-      currentRoute,
-      recentSelectRequests,
-      lastHandledActive,
-    })
-  ) {
-    return {
-      prunedPendingUserSelection: pruned,
-      handledActive: null,
-      clearPendingUserSelection: false,
-      follow: null,
-    };
-  }
-
-  return {
-    prunedPendingUserSelection: pruned,
-    handledActive: { ...activePaneFromEvent },
-    clearPendingUserSelection: matches(pruned, activePaneFromEvent),
-    follow: activePaneFromEvent,
-  };
-}
-
-/** 无 pane-active 事件的环境下由快照 active 驱动的跟随判定 */
-export function resolveSnapshotActiveFollow({
-  now,
-  snapshotActive,
-  currentRoute,
-  pendingUserSelection,
-  recentSelectRequests,
-  lastSnapshotActive,
-}: {
-  now: number;
-  snapshotActive: PaneSelection;
-  currentRoute: { windowId?: string; paneId?: string };
-  pendingUserSelection: TimedPaneSelection | null;
-  recentSelectRequests: TimedPaneSelection[];
-  lastSnapshotActive: PaneSelection | null;
-}): FollowDecision {
-  const pruned = resolvePendingUserSelection(pendingUserSelection, now);
-
-  // 刚下发 TMUX_SELECT 后快照可能仍是旧 active，跟随会把用户的选择弹回去
-  if (
-    shouldSkipSnapshotFollow({
-      now,
-      pendingUserSelection: pruned,
-      snapshotActive,
-      recentSelectRequests,
-    })
-  ) {
-    return {
-      prunedPendingUserSelection: pruned,
-      handledActive: null,
-      clearPendingUserSelection: false,
-      follow: null,
-    };
-  }
-
-  if (matches(lastSnapshotActive, snapshotActive)) {
-    return {
-      prunedPendingUserSelection: pruned,
-      handledActive: null,
-      clearPendingUserSelection: false,
-      follow: null,
-    };
-  }
-
-  const routeMatchesActive =
-    currentRoute.windowId === snapshotActive.windowId &&
-    currentRoute.paneId === snapshotActive.paneId;
-
-  return {
-    prunedPendingUserSelection: pruned,
-    handledActive: { ...snapshotActive },
-    clearPendingUserSelection: matches(pruned, snapshotActive),
-    follow: routeMatchesActive ? null : snapshotActive,
-  };
 }
 
 export type RemotePaneSizeAction =

@@ -1,3 +1,10 @@
+import type { PendingCreation } from '@vibeterm/stores';
+
+export interface PaneSelection {
+  windowId: string;
+  paneId: string;
+}
+
 export interface SelectionPaneLike {
   id: string;
   active?: boolean;
@@ -24,21 +31,6 @@ export function resolveDeviceDefaultSelection({
   return targetPane ? { windowId: targetWindow.id, paneId: targetPane.id } : null;
 }
 
-export function resolveSettledMissingWindowFallback({
-  windows,
-  routeWindowId,
-  settled,
-}: {
-  windows: readonly SelectionWindowLike[];
-  routeWindowId: string;
-  settled: boolean;
-}): { windowId: string; paneId: string } | null {
-  if (!settled || windows.some((window) => window.id === routeWindowId)) {
-    return null;
-  }
-  return resolveDeviceDefaultSelection({ windows });
-}
-
 export function pickActiveSelectionPane(
   window: SelectionWindowLike
 ): SelectionPaneLike | undefined {
@@ -50,7 +42,11 @@ export type RouteSelectionAction =
   | { kind: 'leave-device' }
   | { kind: 'navigate'; windowId: string; paneId: string };
 
-/** 路由点名的 window/pane 与快照对账：决定停留、回落到设备列表，还是改写路由。 */
+/**
+ * 路由点名的 window/pane 与快照对账：决定停留、回落到设备列表，还是改写路由。
+ * tmux active 只是数据，从不作为改写路由的理由；只有目标被确认销毁（settledMissing）
+ * 或同一 pane 被 move/break 到别的窗口时才离开 URL。
+ */
 export function resolveRouteTarget({
   windows,
   routeWindowId,
@@ -62,95 +58,81 @@ export function resolveRouteTarget({
   routePaneId?: string;
   settledMissing: boolean;
 }): RouteSelectionAction {
-  if (windows.length === 0) {
-    return { kind: 'leave-device' };
-  }
-
   const targetWindow = windows.find((window) => window.id === routeWindowId);
-  if (!targetWindow) {
-    const fallback = resolveSettledMissingWindowFallback({
-      windows,
-      routeWindowId,
-      settled: settledMissing,
-    });
-    return fallback ? { kind: 'navigate', ...fallback } : { kind: 'stay' };
+  if (targetWindow && !routePaneId) {
+    return navigateToWindowPane(targetWindow);
   }
-
-  if (!routePaneId) {
-    const targetPane = pickActiveSelectionPane(targetWindow);
-    return targetPane
-      ? { kind: 'navigate', windowId: targetWindow.id, paneId: targetPane.id }
-      : { kind: 'stay' };
-  }
-
-  if (targetWindow.panes.some((pane) => pane.id === routePaneId)) {
+  if (targetWindow?.panes.some((pane) => pane.id === routePaneId)) {
     return { kind: 'stay' };
   }
 
-  // pane 不在本窗口时先查它是否被 move/break 到了其他窗口——是则跟随过去
-  // （否则抢先导航回本窗口会与 pane-active 事件竞争，把 tmux 焦点拉回来）
-  const relocatedWindow = windows.find((window) =>
-    window.panes.some((pane) => pane.id === routePaneId)
-  );
-  if (relocatedWindow) {
+  // pane 被 move/break/join 到了其他窗口（原窗口可能已随之消失）：跟随 pane id
+  const relocatedWindow = routePaneId
+    ? windows.find((window) => window.panes.some((pane) => pane.id === routePaneId))
+    : undefined;
+  if (relocatedWindow && routePaneId) {
     return { kind: 'navigate', windowId: relocatedWindow.id, paneId: routePaneId };
   }
 
-  // 快照里没有 ≠ 已关闭：settle 宽限内等快照追上，宽限后仍未出现才按已关闭回落
+  // 快照里没有 ≠ 已关闭：未确认销毁前一律停在 URL 上
   if (!settledMissing) {
     return { kind: 'stay' };
   }
-
-  const activePane = pickActiveSelectionPane(targetWindow);
-  return activePane
-    ? { kind: 'navigate', windowId: targetWindow.id, paneId: activePane.id }
-    : { kind: 'stay' };
+  if (windows.length === 0) {
+    return { kind: 'leave-device' };
+  }
+  if (targetWindow) {
+    return navigateToWindowPane(targetWindow);
+  }
+  const fallback = resolveDeviceDefaultSelection({ windows });
+  return fallback ? { kind: 'navigate', ...fallback } : { kind: 'stay' };
 }
 
-export function resolveSnapshotActiveSelection(
-  windows: readonly SelectionWindowLike[] | undefined
-): { windowId: string; paneId: string } | null {
-  if (!windows || windows.length === 0) {
-    return null;
-  }
-  const activeWindow = windows.find((window) => window.active);
-  const activePane = activeWindow?.panes.find((pane) => pane.active);
-  if (!activeWindow || !activePane) {
-    return null;
-  }
-  return { windowId: activeWindow.id, paneId: activePane.id };
+function navigateToWindowPane(window: SelectionWindowLike): RouteSelectionAction {
+  const pane = pickActiveSelectionPane(window);
+  return pane ? { kind: 'navigate', windowId: window.id, paneId: pane.id } : { kind: 'stay' };
 }
 
-export type PendingCreateWindowAction =
+export type PendingCreationAction =
   | { kind: 'clear' }
   | { kind: 'defer'; delayMs: number }
   | { kind: 'follow'; windowId: string; paneId: string };
 
-/** createWindow 后强制跟随快照 active：等到 active 与 URL 不一致（证明新窗口已入快照）再跟过去。 */
-export function resolvePendingCreateWindowAction({
-  pendingAt,
+/**
+ * 本页自己的新建（createWindow / splitPane）兑现判定：快照里出现发起时不认识的 window / pane id，
+ * 就是本页新建的对象，路由跳过去；TTL 内没出现则继续等，过期丢弃。从不参考 tmux active。
+ */
+export function resolvePendingCreationAction({
+  pending,
   now,
   ttlMs,
-  snapshotActive,
-  routeWindowId,
-  routePaneId,
+  windows,
 }: {
-  pendingAt: number;
+  pending: PendingCreation;
   now: number;
   ttlMs: number;
-  snapshotActive: { windowId: string; paneId: string } | null;
-  routeWindowId?: string;
-  routePaneId?: string;
-}): PendingCreateWindowAction {
-  const elapsed = now - pendingAt;
+  windows: readonly SelectionWindowLike[] | undefined;
+}): PendingCreationAction {
+  const elapsed = now - pending.at;
   if (elapsed > ttlMs) {
     return { kind: 'clear' };
   }
-  if (!snapshotActive) {
-    return { kind: 'defer', delayMs: ttlMs - elapsed };
+  const target = windows ? findCreatedTarget(pending, windows) : null;
+  return target ? { kind: 'follow', ...target } : { kind: 'defer', delayMs: ttlMs - elapsed };
+}
+
+function findCreatedTarget(
+  pending: PendingCreation,
+  windows: readonly SelectionWindowLike[]
+): PaneSelection | null {
+  if (pending.kind === 'window') {
+    const created = windows.find(
+      (window) => !pending.knownWindowIds.includes(window.id) && window.panes.length > 0
+    );
+    const pane = created ? pickActiveSelectionPane(created) : undefined;
+    return created && pane ? { windowId: created.id, paneId: pane.id } : null;
   }
-  if (routeWindowId === snapshotActive.windowId && routePaneId === snapshotActive.paneId) {
-    return { kind: 'defer', delayMs: ttlMs - elapsed };
-  }
-  return { kind: 'follow', ...snapshotActive };
+  const window = windows.find((candidate) => candidate.id === pending.windowId);
+  const pane = window?.panes.find((candidate) => !pending.knownPaneIds.includes(candidate.id));
+  return window && pane ? { windowId: window.id, paneId: pane.id } : null;
 }

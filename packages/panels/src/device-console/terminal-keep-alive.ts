@@ -249,12 +249,12 @@ export function isKeepAliveWarmTarget(
   return pool.deviceId === deviceId && pool.visiblePaneId === paneId && pool.visibleIsWarm;
 }
 
-/** 目标当前挂载中（还未被置为可见时的查询口） */
 /** React key：设备 + pane + 该 pane 自己的化身号，化身号一变才重挂 */
 export function keepAlivePaneKey(pool: KeepAlivePool, paneId: string): string {
   return `${pool.deviceId ?? ''}:${paneId}#${pool.incarnations[paneId] ?? 0}`;
 }
 
+/** 目标当前挂载在池中（可见或隐藏）；纯池查询，目前只供测试观测池内容 */
 export function isKeepAliveRetained(
   pool: KeepAlivePool,
   deviceId: string,
@@ -284,10 +284,6 @@ export function unpublishKeepAlivePool(owner: KeepAlivePoolOwner): void {
 
 export function isWarmSelectTarget(deviceId: string, paneId: string): boolean {
   return isKeepAliveWarmTarget(publishedPool, deviceId, paneId);
-}
-
-export function isRetainedPane(deviceId: string, paneId: string): boolean {
-  return isKeepAliveRetained(publishedPool, deviceId, paneId);
 }
 
 export function resetKeepAlivePublicationForTest(): void {

@@ -63,6 +63,5 @@ export * from './utils/virtualKeyboard';
 export * from './utils/terminalKeySequence';
 export * from './utils/terminal-input-focus';
 export * from './utils/resizeSyncGuards';
-export * from './utils/selectionGuards';
 
 export * from './hooks/use-keyboard-avoidance';

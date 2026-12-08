@@ -171,8 +171,7 @@ export function createTmuxStore(
       deviceErrors: {},
       deviceReconnecting: {},
       selectedPanes: {},
-      activePaneFromEvent: {},
-      pendingCreateWindowAt: {},
+      pendingCreation: {},
       viewportPolicy: {},
 
       ensureSocketConnected() {

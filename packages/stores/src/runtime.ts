@@ -239,8 +239,6 @@ async function browserSaveFile(file: SaveFileInput): Promise<void> {
 }
 
 export interface BrowserHostOptions {
-  /** 本 host 所属 node；导航时随全局选择事件一并派发 */
-  nodeId?: string;
   /** 包内构造的应用内路径前缀变换（多 node 宿主传 `/n/<id>` 前缀器） */
   appPath?(path: string): string;
 }
@@ -255,8 +253,7 @@ export function createBrowserHostServices(options: BrowserHostOptions = {}): Hos
     // navigate 接收的一律是「已是宿主路由形状」的路径（调用方负责先过 hostAppPath），
     // 否则 watch / rsync 等已显式 hostAppPath 的调用点会被二次加前缀。
     navigate(to, opts) {
-      // 路径自带 /n/<id> 时由 navigateToAppUrl 解析并折叠入口 id；这里只给无前缀路径兜底。
-      navigateViaAppNavigation(to, options.nodeId ?? SELF_NODE_ID, opts);
+      navigateViaAppNavigation(to, opts);
     },
     ...(options.appPath ? { appPath: toAppPath } : {}),
     isMobile: bridgeIsMobile,

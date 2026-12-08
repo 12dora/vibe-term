@@ -210,15 +210,8 @@ describe('handleTmuxEvent notification', () => {
     expect(h.navigations).toEqual(['/devices/d/panes/%1']);
   });
 
-  test('gateway pane-url 格式（绝对 URL + %252）点 Open 不抛，选择落在原始 pane id', () => {
-    const dispatched: CustomEvent[] = [];
+  test('gateway pane-url 格式（绝对 URL + %252）点 Open 不抛，导航到当前 origin 的同路径', () => {
     const navCalls: Array<{ to: string; opts?: { replace?: boolean } }> = [];
-    const win = globalThis.window as Window & { dispatchEvent?: (e: Event) => boolean };
-    const previousDispatch = win.dispatchEvent;
-    win.dispatchEvent = (e: Event) => {
-      dispatched.push(e as CustomEvent);
-      return typeof previousDispatch === 'function' ? previousDispatch.call(win, e) : true;
-    };
     setNavigateBridge((to, opts) => {
       navCalls.push({ to, opts });
     });
@@ -231,7 +224,7 @@ describe('handleTmuxEvent notification', () => {
       storagePrefix: 'device-events-paneurl:',
       features: { agentUi: false, hostManagedNotifications: false },
       t: (key) => String(key),
-      host: createBrowserHostServices({ nodeId: 'self' }),
+      host: createBrowserHostServices(),
       notifications: {
         info: (title, options) => {
           infos.push({ title, options });
@@ -246,7 +239,6 @@ describe('handleTmuxEvent notification', () => {
       connection.dispose();
       setNavigateBridge(null);
       setSidebarBridge(null);
-      win.dispatchEvent = previousDispatch;
     });
 
     const deviceId = '550e8400-e29b-41d4-a716-446655440000';
@@ -264,12 +256,6 @@ describe('handleTmuxEvent notification', () => {
     const action = infos[0]?.options?.action;
     expect(action).toBeDefined();
     expect(() => action?.onClick()).not.toThrow();
-    expect(dispatched[0]?.detail).toEqual({
-      nodeId: 'self',
-      deviceId,
-      windowId: '@1',
-      paneId: '%2',
-    });
     expect(navCalls).toEqual([
       { to: `/devices/${deviceId}/windows/%401/panes/%252`, opts: { replace: true } },
     ]);
@@ -324,39 +310,25 @@ describe('handleTmuxEvent notification', () => {
   });
 });
 
-describe('handleTmuxEvent pane-active', () => {
-  test('记录事件上报的活动 pane', () => {
-    const h = makeHarness();
-    handleTmuxEvent(h.ctx, tmuxEvent('pane-active', { windowId: '@1', paneId: '%1' }));
-    expect(h.state().activePaneFromEvent['device-1']).toEqual({ windowId: '@1', paneId: '%1' });
-  });
-
-  test.each([[undefined], [{ windowId: '@1' }], [{ paneId: '%1' }], [{}]])(
-    'data 不完整时不写状态 (%p)',
-    (data) => {
-      const h = makeHarness();
-      handleTmuxEvent(h.ctx, tmuxEvent('pane-active', data));
-      expect(h.state().activePaneFromEvent['device-1']).toBeUndefined();
-    }
-  );
-});
-
 describe('handleTmuxEvent 其它事件类型', () => {
   test.each([
     ['window-add'],
     ['window-close'],
     ['window-renamed'],
     ['window-active'],
+    ['pane-active'],
     ['pane-add'],
     ['pane-close'],
     ['layout-change'],
     ['output'],
   ] as const)('%s 不产生副作用', (type) => {
     const h = makeHarness();
+    const before = h.state();
     handleTmuxEvent(h.ctx, tmuxEvent(type, { windowId: '@1', paneId: '%1' }));
     expect(h.infos).toHaveLength(0);
     expect(h.bellPlays).toHaveLength(0);
-    expect(h.state().activePaneFromEvent['device-1']).toBeUndefined();
+    expect(h.navigations).toHaveLength(0);
+    expect(h.state()).toBe(before);
   });
 });
 
