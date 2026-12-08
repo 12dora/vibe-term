@@ -151,7 +151,7 @@ describe('dispatchCli routing', () => {
       );
       expect(process.exitCode).toBe(4);
     } finally {
-      process.exitCode = previousExit;
+      process.exitCode = previousExit ?? 0;
       if (previousBundle === undefined) delete process.env.VIBETERM_CLI_BUNDLE;
       else process.env.VIBETERM_CLI_BUNDLE = previousBundle;
     }
