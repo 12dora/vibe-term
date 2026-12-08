@@ -2,7 +2,8 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-export type TestTarget = { dir: string; args: string[]; retry?: boolean };
+// split：并行模式下每个测试文件一个进程（大包的长尾）；retry：失败后逐文件隔离重跑（见 unit-run）。
+export type TestTarget = { dir: string; args: string[]; retry?: boolean; split?: boolean };
 
 export const ROOT = join(import.meta.dir, '..', '..');
 export const GATEWAY = 'apps/gateway';
@@ -19,8 +20,8 @@ export const TARGETS: TestTarget[] = [
   { dir: 'packages/api-client', args: ['test'] },
   { dir: 'packages/notifications', args: ['test'] },
   { dir: 'packages/transfer', args: ['test'] },
-  { dir: 'packages/cli', args: ['test'] },
-  { dir: 'packages/app', args: ['test', 'src'] },
+  { dir: 'packages/cli', args: ['test'], split: true },
+  { dir: 'packages/app', args: ['test', 'src'], split: true },
   { dir: 'apps/fe', args: ['test', 'src/'] },
   { dir: '.', args: ['test', 'scripts/complexity'] },
   { dir: '.', args: ['test', 'scripts/release'] },
@@ -39,7 +40,7 @@ for (const entry of readdirSync(join(ROOT, GATEWAY, 'src'))) {
   const rel = join('src', entry);
   const isDir = statSync(join(ROOT, GATEWAY, rel)).isDirectory();
   if (isDir ? !hasTests(join(ROOT, GATEWAY, rel)) : !/\.test\.tsx?$/.test(entry)) continue;
-  TARGETS.push({ dir: GATEWAY, args: ['test', rel], retry: true });
+  TARGETS.push({ dir: GATEWAY, args: ['test', rel], retry: true, split: true });
 }
 
 export function listTestFiles(dir: string): string[] {
@@ -67,6 +68,39 @@ export function testFilesOf(target: TestTarget): string[] {
   return out;
 }
 
+// 仓库相对路径 → 覆盖它的测试目标。
+export function testIndex(targets: readonly TestTarget[]): Map<string, TestTarget> {
+  const out = new Map<string, TestTarget>();
+  for (const target of targets) {
+    for (const f of testFilesOf(target))
+      out.set(target.dir === '.' ? f : `${target.dir}/${f}`, target);
+  }
+  return out;
+}
+
+function unitOf(target: TestTarget, files: readonly string[]): TestTarget {
+  const unit: TestTarget = { dir: target.dir, args: ['test', ...files] };
+  return target.retry ? { ...unit, retry: true } : unit;
+}
+
+const usesModuleMock = (target: TestTarget, file: string) =>
+  readFileSync(join(ROOT, target.dir, file), 'utf8').includes('mock.module(');
+
+// 选中的测试文件（相对 target.dir）→ 进程：并行且 split 时每文件一个；否则 mock.module 文件各自独立，其余合跑。
+export function expandFiles(
+  target: TestTarget,
+  files: readonly string[],
+  parallel: boolean
+): TestTarget[] {
+  if (parallel && target.split) return files.map((f) => unitOf(target, [f]));
+  const isolated = files.filter((f) => usesModuleMock(target, f));
+  const shared = files.filter((f) => !isolated.includes(f));
+  return [
+    ...(shared.length > 0 ? [unitOf(target, shared)] : []),
+    ...isolated.map((f) => unitOf(target, [f])),
+  ];
+}
+
 // bun 的 mock.module 是进程级且不可撤销：含它的测试文件必须各自独立进程跑，其余文件合跑一次。
 export function expand(target: TestTarget): TestTarget[] {
   const [cmd, scope = ''] = target.args;
@@ -74,20 +108,13 @@ export function expand(target: TestTarget): TestTarget[] {
   const base = join(ROOT, target.dir, scope);
   if (!existsSync(base) || !statSync(base).isDirectory()) return [target];
   const files = listTestFiles(base).map((f) => join(scope, f));
-  const isolated = files.filter((f) =>
-    readFileSync(join(ROOT, target.dir, f), 'utf8').includes('mock.module(')
-  );
-  if (isolated.length === 0) return [target];
-  const shared = files.filter((f) => !isolated.includes(f));
-  const out: TestTarget[] = [];
-  if (shared.length > 0) out.push({ ...target, args: ['test', ...shared] });
-  for (const f of isolated) out.push({ ...target, args: ['test', f] });
-  return out;
+  if (!files.some((f) => usesModuleMock(target, f))) return [target];
+  return expandFiles(target, files, false);
 }
 
-// 并行模式：gateway 目录组拆成每文件一个进程，消掉 src/mesh 这类长尾。
+// 并行模式：split 目标（gateway 目录组、packages/app、packages/cli）拆成每文件一个进程，消掉长尾。
 export function expandParallel(target: TestTarget): TestTarget[] {
-  if (!target.retry) return expand(target);
+  if (!target.split) return expand(target);
   const files = testFilesOf(target);
-  return files.length > 0 ? files.map((f) => ({ ...target, args: ['test', f] })) : [target];
+  return files.length > 0 ? expandFiles(target, files, true) : [target];
 }

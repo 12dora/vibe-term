@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "test": "bun run test:e2e",
     "test:e2e": "bun run scripts/run-e2e.ts",
+    "test:e2e:changed": "bun run scripts/e2e-changed.ts",
     "test:ui": "bun run scripts/run-e2e.ts --ui"
   },
   "dependencies": {

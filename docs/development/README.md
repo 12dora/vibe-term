@@ -15,5 +15,6 @@
 | [font-pipeline.md](./font-pipeline.md) | 终端字体打包流水线 |
 | [performance-hot-paths.md](./performance-hot-paths.md) | 热路径优化、基准脚本、Rust / WASM 评估 |
 | [performance-frontend.md](./performance-frontend.md) | 前端流畅度、WS 重连、设置页加载、静态资源缓存 |
+| [unit-test-selection.md](./unit-test-selection.md) | 单测入口：`test:changed` 文件级选择、`--base`、进程切分 |
 | [live-integration-tests.md](./live-integration-tests.md) | 打真实 endpoint 的实测约定 |
 | [relay-live-harness.md](./relay-live-harness.md) | 中继三进程实测主管 |

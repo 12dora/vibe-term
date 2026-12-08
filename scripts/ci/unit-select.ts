@@ -1,16 +1,20 @@
-// --changed 选择：改动文件 → 所属依赖图节点（workspace 包或仓库根测试目录）→ 该节点及其（传递）依赖者的测试目标。
-import { isPathUnder, posix, stripTestSuffix } from './unit-paths';
-import { GATEWAY, type TestTarget } from './unit-targets';
-import { type Workspace, dependentChains, ownerOf } from './unit-workspace';
+// --changed 选择（文件级）：改动文件 → 反向导入闭包 → 闭包内的单测文件（含改动的测试文件本身）。
+// 包级配置（package.json、bunfig.toml 及其 preload、tsconfig、迁移等）落在闭包内时该包测试全跑。
+import { type Affected, chainOf } from './unit-graph';
+import type { PackageInfo } from './unit-packages';
+import { isPathUnder, posix } from './unit-paths';
+import type { TestTarget } from './unit-targets';
 
 export const FULL = 'FULL' as const;
 
-export type Selected = { target: TestTarget; reasons: string[] };
+// files 缺省表示整个目标；否则只跑这些测试文件（相对 target.dir）→ 选中原因。
+export type Selected = { target: TestTarget; reasons: string[]; files?: Map<string, string> };
 
 export type SelectContext = {
-  workspace: Workspace;
-  // gateway src 改动文件 → 其（传递）导入者，值为最初的改动文件
-  gatewayAffected: (changed: readonly string[]) => ReadonlyMap<string, string>;
+  packages: readonly PackageInfo[];
+  // 仓库相对的测试文件 → 覆盖它的目标
+  tests: ReadonlyMap<string, TestTarget>;
+  affected: (changed: readonly string[]) => Affected;
 };
 
 const FULL_FILES = new Set([
@@ -20,94 +24,50 @@ const FULL_FILES = new Set([
   'tsconfig.json',
   'bunfig.toml',
   'scripts/test/preload.ts',
+  'scripts/test/kdf-preload.ts',
 ]);
-// 运行器自身（unit-*.ts，不含其测试文件）：改动后无法信任增量选择。
-const RUNNER_FILE = /^scripts\/ci\/unit-(?!tests\.test\.ts$)[^/]+\.ts$/;
-const GATEWAY_GLOBAL = new Set(
-  ['package.json', 'bunfig.toml', 'test-preload.ts', 'tsconfig.json'].map((f) => `${GATEWAY}/${f}`)
-);
+// 运行器自身（unit-*.ts，不含测试文件）：改动后无法信任增量选择。
+const RUNNER_FILE = /^scripts\/ci\/unit-[^/]+(?<!\.test)\.ts$/;
 const MAX_REASONS = 3;
+const MAX_FILES = 20;
 
 export function isFullTrigger(file: string): boolean {
   return FULL_FILES.has(file) || RUNNER_FILE.test(file);
 }
 
-function isGatewayGlobal(file: string): boolean {
-  return (
-    GATEWAY_GLOBAL.has(file) || file.startsWith(`${GATEWAY}/drizzle`) || file === 'env/test.env'
-  );
+// 导入链 → 原因：中间层多时只留首尾。
+function compactChain(chain: readonly string[]): string {
+  if (chain.length <= 3) return chain.join(' → ');
+  return `${chain[0]} → …${chain.length - 2} 层… → ${chain[chain.length - 1]}`;
 }
 
-function scopeOf(target: TestTarget): string {
-  return posix(target.args[1] ?? '').replace(/\/$/, '');
+// 测试文件的导入链（末尾是它自己）→ 原因。
+export function formatChain(chain: readonly string[]): string {
+  return chain.length > 1 ? compactChain(chain.slice(0, -1)) : '改动';
 }
 
-// 目标在依赖图中的节点：workspace 包目录；仓库根目标（dir '.'）用其限定的目录（如 scripts/release）。
-export function targetNode(target: TestTarget): string {
-  return target.dir === '.' ? scopeOf(target) : target.dir;
-}
-
-// gateway 目录组由 args[1] 限定范围（src 下的目录或顶层测试文件，测试文件同时匹配其被测源文件）。
-function matchesGatewayScope(target: TestTarget, file: string): boolean {
-  const scope = scopeOf(target);
-  if (!scope || !isPathUnder(file, GATEWAY)) return false;
-  const rel = file.slice(GATEWAY.length + 1);
-  return isPathUnder(rel, scope) || stripTestSuffix(rel) === stripTestSuffix(scope);
-}
-
-function describeFiles(files: readonly string[]): string {
-  return files.length > 1 ? `${files[0]} 等 ${files.length} 个文件` : files[0];
-}
-
-type Reasons = Map<string, string[]>;
-
-function addReason(map: Reasons, key: string, reason: string): void {
-  map.set(key, [...(map.get(key) ?? []), reason]);
-}
-
-// own：包自身有改动；viaDeps：包因依赖链上的包改动而受影响。
-function packageReasons(ws: Workspace, files: readonly string[]) {
-  const byPackage = new Map<string, string[]>();
-  for (const file of files) {
-    const pkg = ownerOf(ws, file);
-    if (pkg) byPackage.set(pkg, [...(byPackage.get(pkg) ?? []), file]);
-  }
-  const own: Reasons = new Map();
-  const viaDeps: Reasons = new Map();
-  for (const [pkg, pkgFiles] of byPackage) {
-    const origin = describeFiles(pkgFiles);
-    addReason(own, pkg, `${origin} → ${pkg}`);
-    for (const [dir, chain] of dependentChains(ws, pkg)) {
-      addReason(viaDeps, dir, `${origin} → ${chain.join(' → ')}`);
+function packageWide(packages: readonly PackageInfo[], affected: Affected): Map<string, string> {
+  const wide = new Map<string, string>();
+  for (const file of affected.keys()) {
+    for (const pkg of packages) {
+      if (wide.has(pkg.dir) || !pkg.config.some((c) => isPathUnder(file, c))) continue;
+      wide.set(pkg.dir, `${compactChain(chainOf(affected, file))}（包级配置）`);
     }
   }
-  return { own, viaDeps };
+  return wide;
 }
 
-type GatewayPlan = { all: string[] } | { affected: ReadonlyMap<string, string> };
-
-// 依赖包改动或 gateway 全局文件改动 → 所有目录组；src 内改动 → 该目录组 + 导入它的目录组。
-function planGateway(
-  files: readonly string[],
-  ctx: SelectContext,
-  viaDeps: Reasons
-): GatewayPlan | undefined {
-  const deps = viaDeps.get(GATEWAY);
-  if (deps) return { all: deps };
-  const globals = files.filter(isGatewayGlobal);
-  if (globals.length > 0) return { all: globals };
-  const src = files.filter((f) => isPathUnder(f, `${GATEWAY}/src`));
-  return src.length > 0 ? { affected: ctx.gatewayAffected(src) } : undefined;
-}
-
-function gatewayReasons(plan: GatewayPlan | undefined, target: TestTarget): string[] {
-  if (!plan) return [];
-  if ('all' in plan) return plan.all;
-  const byOrigin = new Map<string, string>();
-  for (const [file, origin] of plan.affected) {
-    if (matchesGatewayScope(target, file) && !byOrigin.has(origin)) byOrigin.set(origin, file);
+function pickFiles(ctx: SelectContext, affected: Affected, wide: ReadonlyMap<string, string>) {
+  const picked = new Map<TestTarget, Map<string, string>>();
+  for (const file of affected.keys()) {
+    const target = ctx.tests.get(file);
+    if (!target || wide.has(target.dir)) continue;
+    const rel = target.dir === '.' ? file : file.slice(target.dir.length + 1);
+    const files = picked.get(target) ?? new Map<string, string>();
+    files.set(rel, formatChain(chainOf(affected, file)));
+    picked.set(target, files);
   }
-  return [...byOrigin].map(([origin, file]) => (origin === file ? file : `${origin} → ${file}`));
+  return picked;
 }
 
 export function selectTargets(
@@ -118,16 +78,15 @@ export function selectTargets(
   const files = changedFiles.map(posix).filter(Boolean);
   if (files.length === 0) return [];
   if (files.some(isFullTrigger)) return FULL;
-  const { own, viaDeps } = packageReasons(ctx.workspace, files);
-  const gateway = planGateway(files, ctx, viaDeps);
+  const affected = ctx.affected(files);
+  const wide = packageWide(ctx.packages, affected);
+  const picked = pickFiles(ctx, affected, wide);
   const out: Selected[] = [];
   for (const target of targets) {
-    const node = targetNode(target);
-    const reasons =
-      target.dir === GATEWAY
-        ? gatewayReasons(gateway, target)
-        : [...(own.get(node) ?? []), ...(viaDeps.get(node) ?? [])];
-    if (reasons.length > 0) out.push({ target, reasons });
+    const reason = wide.get(target.dir);
+    const files = picked.get(target);
+    if (reason) out.push({ target, reasons: [reason] });
+    else if (files) out.push({ target, reasons: [], files });
   }
   return out;
 }
@@ -139,12 +98,30 @@ export function targetLabel(target: TestTarget): string {
   return `${target.dir}: bun ${[head, shown].filter(Boolean).join(' ')}${more}`;
 }
 
-export function formatSelection(items: readonly Selected[]): string {
-  const lines = [`共 ${items.length} 个目标：`];
-  for (const { target, reasons } of items) {
-    lines.push(`  ${targetLabel(target)}`);
+function formatItem(item: Selected, count: number): string[] {
+  const { target, reasons, files } = item;
+  if (!files) {
+    const lines = [`  ${targetLabel(target)}（全部 ${count} 个文件）`];
     for (const reason of reasons.slice(0, MAX_REASONS)) lines.push(`    原因：${reason}`);
     if (reasons.length > MAX_REASONS) lines.push(`    … 另有 ${reasons.length - MAX_REASONS} 条`);
+    return lines;
   }
+  const lines = [`  ${targetLabel(target)}（${files.size} 个文件）`];
+  for (const [file, reason] of [...files].slice(0, MAX_FILES)) {
+    lines.push(`    ${file} ← ${reason}`);
+  }
+  if (files.size > MAX_FILES) lines.push(`    … 另有 ${files.size - MAX_FILES} 个文件`);
+  return lines;
+}
+
+// countOf：整个目标的测试文件数。
+export function formatSelection(
+  items: readonly Selected[],
+  countOf: (target: TestTarget) => number
+): string {
+  const counts = items.map((item) => item.files?.size ?? countOf(item.target));
+  const total = counts.reduce((a, b) => a + b, 0);
+  const lines = [`共 ${items.length} 个目标，${total} 个测试文件：`];
+  for (const [i, item] of items.entries()) lines.push(...formatItem(item, counts[i]));
   return lines.join('\n');
 }

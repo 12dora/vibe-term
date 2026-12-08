@@ -26,10 +26,11 @@
 ## 执行原则（重要）
 
 - 单测入口（`scripts/ci/unit-tests.ts`）：
-  - 日常：`bun run test:changed`（相对 HEAD 的改动；按 workspace 依赖图（package.json 依赖 + 源码跨包相对导入）选「改动包 + 传递依赖它的包」，gateway 只选改动的 `src` 一级目录及导入它的目录；空工作区立刻退出 0）。`--list` 只打印选中的目标与原因。
+  - 日常：`bun run test:changed [--base <ref>]`（改动 = 工作区相对 HEAD + 未跟踪文件，给 `--base` 时并入 `<ref>...HEAD` 的已提交改动，如分支对 `origin/main`）。改名同时计旧路径。按全仓文件级反向导入图（相对导入、`import.meta.dir`/`import.meta.url` 路径引用、workspace 包名 / tsconfig 别名经 `exports` 解析到源文件，包名导入另连该包 `package.json`）只选闭包内的单测文件；按运行时位置（`import.meta.dir`/`url`、`process.cwd()`）读文件且路径不全是字面量的测试依赖本包全部源文件（全字面量的精确连边），越出本包且导入图看不到读取范围的（从仓库根扫描、目录存进变量后再拼）须在 `scripts/ci/unit-packages.ts` 的 `SCAN_ROOTS` 登记（守卫单测强制）；包的 `package.json`/`bunfig.toml`（含 preload 及其导入链）/`tsconfig*.json` 改动跑该包全部单测；`apps/fe/tests/**`（Playwright）改动只带上 e2e 映射守卫单测；无改动立刻退出 0。`--list` 只打印选中的测试文件与原因链。详见 `docs/development/unit-test-selection.md`。
   - 修复后：`bun run test:failed` 只重跑上次失败的目标（记录在 `node_modules/.cache/vibeterm-unit/last.json`，每个目标结束即落盘；中断时未跑完的目标也算失败）。
-  - 发布 / CI：`bun run test:unit`（全量）。本机 PATH 上有 `testq` 且未给 `--jobs` 时自动持有一个授权并按授权数并行，否则串行（CI）；也可显式 `--jobs N`。只有一个目标时直接串行；并行第一轮失败的目标会串行重跑一次，以重跑结果为准。
+  - 发布 / CI：`bun run test:unit`（全量）。本机 PATH 上有 `testq` 且未给 `--jobs` 时自动持有一个授权并按授权数并行，否则串行（CI）；也可显式 `--jobs N`；并行时 gateway、`packages/app`、`packages/cli` 每个测试文件一个进程。只有一个目标时直接串行；并行第一轮失败的目标会串行重跑一次，以重跑结果为准。
   - 不要跑 `bun run --filter '*' test`。
+  - e2e（Playwright，不在 CI）：`bun run test:e2e:changed [--base <ref>] [--list] [-- <playwright 参数>]`（根与 `apps/fe` 均可）只跑受改动影响的用例，改动口径同 `test:changed`（`--base` 并入 `<ref>...HEAD`）；用例改动 → 自身，`tests/helpers` 等 → 导入它的用例，源码 → `apps/fe/tests/e2e-affected.ts` 的映射表，运行时共用代码与未映射源码 → 冒烟集；mesh 用例自动分组并带 `--project=mesh`。新增用例必须挂进映射表（`src/e2e-affected.test.ts` 守卫）。发版前全量仍用 `cd apps/fe && bun run test:e2e`。
 
 ## **始终参考代码和文档，禁止猜测**
 
