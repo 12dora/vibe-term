@@ -2,6 +2,7 @@
 // 覆盖「从根目录直接 bun test <path>」——这种调用不走某个 workspace 的 bunfig。
 // 用相对路径导入：根 node_modules 无 @vibeterm/shared 的 workspace symlink。
 import { loadEnv } from '../../packages/shared/src/env/load-env';
+import './kdf-preload';
 
 // 生产安装目录标记：`tmex` 是改名前的目录名，已有安装原地升级后仍在旧目录，必须继续识别。
 const PROD_MARKERS = [

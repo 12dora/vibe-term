@@ -44,8 +44,7 @@ export async function createFakeUser(options: {
   rootEpoch?: number;
   totp?: boolean;
 }): Promise<FakeUser> {
-  // 单测里把 argon2 参数压到最低，否则每次登录都要 64 MiB / 3 轮。
-  const kdfParams: KdfParams = { ...generateKdfParams(), memory_kib: 8, iterations: 1 };
+  const kdfParams: KdfParams = generateKdfParams();
   const seed = await deriveSeed(options.password, kdfParams);
   const rootKey = rootKeyFromSeed(seed);
   const uid = options.uid ?? 'u-1';

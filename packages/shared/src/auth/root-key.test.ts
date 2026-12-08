@@ -14,11 +14,13 @@ import {
   KDF_BUDGET_MEMORY_KIB_MAX,
   KdfParamsBudgetError,
   assertKdfParamsWithinBudget,
+  defaultKdfCost,
   deriveSeed,
   generateEd25519KeyPair,
   generateKdfParams,
   generateX25519KeyPair,
   rootKeyFromSeed,
+  setDefaultKdfCostForTests,
   setKdfLockHookForTests,
   signEd25519,
   verifyEd25519,
@@ -154,14 +156,30 @@ describe('assertKdfParamsWithinBudget', () => {
 });
 
 describe('Ed25519 / X25519 wrappers', () => {
-  it('generateKdfParams uses a 16-byte random salt and fixed costs', () => {
-    const a = generateKdfParams();
-    const b = generateKdfParams();
-    expect(a.salt.length).toBe(16);
-    expect(a.memory_kib).toBe(65536);
-    expect(a.iterations).toBe(3);
-    expect(a.parallelism).toBe(1);
-    expect(bytesEqual(a.salt, b.salt)).toBe(false);
+  it('generateKdfParams uses a 16-byte random salt and the production costs', () => {
+    const testCost = defaultKdfCost();
+    setDefaultKdfCostForTests(null);
+    try {
+      const a = generateKdfParams();
+      const b = generateKdfParams();
+      expect(a.salt.length).toBe(16);
+      expect(a.memory_kib).toBe(ARGON2ID_MEMORY_KIB);
+      expect(a.iterations).toBe(ARGON2ID_ITERATIONS);
+      expect(a.parallelism).toBe(ARGON2ID_PARALLELISM);
+      expect(bytesEqual(a.salt, b.salt)).toBe(false);
+    } finally {
+      setDefaultKdfCostForTests(testCost);
+    }
+  });
+
+  it('generateKdfParams follows the test cost override', () => {
+    const testCost = defaultKdfCost();
+    setDefaultKdfCostForTests({ memory_kib: 16, iterations: 2, parallelism: 1 });
+    try {
+      expect(generateKdfParams()).toMatchObject({ memory_kib: 16, iterations: 2, parallelism: 1 });
+    } finally {
+      setDefaultKdfCostForTests(testCost);
+    }
   });
 
   it('sign/verify is RFC 8032 strict (zip215: false)', () => {

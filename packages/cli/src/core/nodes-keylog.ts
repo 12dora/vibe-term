@@ -2,15 +2,13 @@
 
 import { NODE_ID_PATTERN, SELF_NODE_ID } from '@vibeterm/api-client/node-url';
 import {
-  ARGON2ID_ITERATIONS,
-  ARGON2ID_MEMORY_KIB,
-  ARGON2ID_PARALLELISM,
   type KeyLogType,
   type RootKey,
   buildKeyLogRecord,
   buildRenameNodePayload,
   bytesEqual,
   decodeBase64url,
+  defaultKdfCost,
   deriveSeed,
   encodeBase64url,
   encodeKeyLogRecord,
@@ -43,10 +41,11 @@ export function assertKdfParamsFloor(params: {
   iterations: number;
   parallelism: number;
 }): void {
+  const floor = defaultKdfCost();
   if (
-    params.memory_kib < ARGON2ID_MEMORY_KIB ||
-    params.iterations < ARGON2ID_ITERATIONS ||
-    params.parallelism < ARGON2ID_PARALLELISM
+    params.memory_kib < floor.memory_kib ||
+    params.iterations < floor.iterations ||
+    params.parallelism < floor.parallelism
   ) {
     throw new AuthError(
       'auth mode advertised weaker argon2id parameters than this client accepts',

@@ -4,4 +4,4 @@
 # 从仓库根直接指定文件跑（`bun test packages/app/...`）走的是根 bunfig，没有沙箱：
 # 断言沙箱的用例按 VIBETERM_TEST_HOME 自行跳过，其余用例一律显式注入目录，照样安全。
 [test]
-preload = ["./scripts/test/home-sandbox.ts"]
+preload = ["./scripts/test/home-sandbox.ts", "../../scripts/test/kdf-preload.ts"]

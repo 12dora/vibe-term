@@ -8,6 +8,7 @@ import {
   buildPasskeyDelegation,
   createDelegation,
   decodeBase64url,
+  defaultKdfCost,
   encodeBase64url,
   encodeCertificate,
   encodeClearTotpPayload,
@@ -537,7 +538,7 @@ describe('auth-routes', () => {
       expect(body.nodeId).toBe(NODE_ID);
       expect(body.username).toBe('alice');
       expect(body.uid).toBe(mesh.boot.userId);
-      expect(body.kdfParams.memory_kib).toBe(65536);
+      expect(body.kdfParams.memory_kib).toBe(defaultKdfCost().memory_kib);
       expect(body.passkeysForThisOrigin).toBe(false);
       expect(body.passkeyAvailable).toBe(true);
       expect(body.passkeySecondFactor).toBe(false);
@@ -994,7 +995,7 @@ describe('auth-routes', () => {
       expect(anon.status).toBe(200);
       expect(anonBody.uid).toBe(mesh.boot.userId);
       expect(anonBody.username).toBe('alice');
-      expect(anonBody.kdfParams.memory_kib).toBe(65536);
+      expect(anonBody.kdfParams.memory_kib).toBe(defaultKdfCost().memory_kib);
       expect(anonBody.totpEnabled).toBe(false);
       expect(anonBody.rootEpoch).toBe(mesh.boot.rootEpoch);
       expect(anonBody.passkeysForThisOrigin).toBe(false);

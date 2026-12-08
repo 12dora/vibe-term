@@ -1,7 +1,5 @@
 import {
-  ARGON2ID_ITERATIONS,
-  ARGON2ID_MEMORY_KIB,
-  ARGON2ID_PARALLELISM,
+  defaultKdfCost,
   deriveSeed,
   encodeBase64url,
   randomBytes,
@@ -16,12 +14,6 @@ export const RELAY_PASSWORD_MIN_LENGTH = 8;
 export function relayPasswordTooShort(password: string): boolean {
   return password.length > 0 && password.length < RELAY_PASSWORD_MIN_LENGTH;
 }
-
-export type RelayArgon2idParams = {
-  memoryKib?: number;
-  iterations?: number;
-  parallelism?: number;
-};
 
 type StoredRelayPassword = {
   kdf: 'argon2id';
@@ -56,18 +48,16 @@ function derive(password: string, salt: Uint8Array, params: StoredRelayPassword)
 }
 
 /** 中继全站口令：argon2id（与根密钥同参数），落库形态是自描述 JSON。 */
-export async function hashRelayPassword(
-  password: string,
-  overrides?: RelayArgon2idParams
-): Promise<string> {
+export async function hashRelayPassword(password: string): Promise<string> {
   const salt = randomBytes(RELAY_PASSWORD_SALT_LENGTH);
+  const cost = defaultKdfCost();
   const params: StoredRelayPassword = {
     kdf: 'argon2id',
     salt: toHex(salt),
     hash: '',
-    memoryKib: overrides?.memoryKib ?? ARGON2ID_MEMORY_KIB,
-    iterations: overrides?.iterations ?? ARGON2ID_ITERATIONS,
-    parallelism: overrides?.parallelism ?? ARGON2ID_PARALLELISM,
+    memoryKib: cost.memory_kib,
+    iterations: cost.iterations,
+    parallelism: cost.parallelism,
   };
   const digest = await derive(password, salt, params);
   return JSON.stringify({ ...params, hash: toHex(digest) } satisfies StoredRelayPassword);

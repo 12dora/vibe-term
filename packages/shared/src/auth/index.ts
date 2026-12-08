@@ -125,15 +125,17 @@ export {
   ARGON2ID_MEMORY_KIB,
   ARGON2ID_PARALLELISM,
   KDF_SALT_LENGTH,
+  defaultKdfCost,
   deriveSeed,
   generateEd25519KeyPair,
   generateKdfParams,
   generateX25519KeyPair,
   rootKeyFromSeed,
+  setDefaultKdfCostForTests,
   signEd25519,
   verifyEd25519,
 } from './root-key';
-export type { Ed25519KeyPair, RootKey, X25519KeyPair } from './root-key';
+export type { Ed25519KeyPair, KdfCost, RootKey, X25519KeyPair } from './root-key';
 
 export { ACCOUNT_PASSWORD_MIN_LENGTH, checkAccountPassword } from './password-policy';
 export type { AccountPasswordIssue } from './password-policy';

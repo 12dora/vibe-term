@@ -1,6 +1,16 @@
 import { ed25519, x25519 } from '@noble/curves/ed25519.js';
 import { AsyncMutex } from './async-mutex';
 import { type KdfParams, randomBytes } from './encoding';
+import { defaultKdfCost } from './kdf-cost';
+
+export {
+  ARGON2ID_ITERATIONS,
+  ARGON2ID_MEMORY_KIB,
+  ARGON2ID_PARALLELISM,
+  defaultKdfCost,
+  setDefaultKdfCostForTests,
+} from './kdf-cost';
+export type { KdfCost } from './kdf-cost';
 
 const kdfMutex = new AsyncMutex();
 
@@ -27,9 +37,6 @@ export function setKdfLockHookForTests(hook: KdfLockHook | null): void {
   kdfLockHook = hook;
 }
 
-export const ARGON2ID_MEMORY_KIB = 65536;
-export const ARGON2ID_ITERATIONS = 3;
-export const ARGON2ID_PARALLELISM = 1;
 export const ARGON2ID_HASH_LENGTH = 32;
 export const KDF_SALT_LENGTH = 16;
 export const KDF_BUDGET_MEMORY_KIB_MAX = 262_144;
@@ -77,9 +84,7 @@ export interface X25519KeyPair {
 export function generateKdfParams(): KdfParams {
   return {
     salt: randomBytes(KDF_SALT_LENGTH),
-    memory_kib: ARGON2ID_MEMORY_KIB,
-    iterations: ARGON2ID_ITERATIONS,
-    parallelism: ARGON2ID_PARALLELISM,
+    ...defaultKdfCost(),
   };
 }
 

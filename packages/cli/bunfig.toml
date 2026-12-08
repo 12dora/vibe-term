@@ -1,0 +1,3 @@
+# bun 只读工作目录下的 bunfig.toml；本包单测从包目录起跑，需自带 Argon2 低代价 preload。
+[test]
+preload = ["../../scripts/test/kdf-preload.ts"]

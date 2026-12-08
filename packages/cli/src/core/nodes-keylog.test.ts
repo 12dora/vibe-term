@@ -1,19 +1,25 @@
 import { describe, expect, test } from 'bun:test';
-import { encodeBase64url } from '@vibeterm/shared/auth';
+import { defaultKdfCost, encodeBase64url, setDefaultKdfCostForTests } from '@vibeterm/shared/auth';
 import { AuthError, UsageError } from './errors';
 import { assertKdfParamsFloor, assertNodeHexId, assertRootMatchesMode } from './nodes-keylog';
 
 describe('nodes-keylog guards', () => {
   test('assertKdfParamsFloor refuses weaker argon2id params', () => {
-    expect(() => assertKdfParamsFloor({ memory_kib: 64, iterations: 3, parallelism: 1 })).toThrow(
-      AuthError
-    );
-    expect(() =>
-      assertKdfParamsFloor({ memory_kib: 65536, iterations: 2, parallelism: 1 })
-    ).toThrow(AuthError);
-    expect(() =>
-      assertKdfParamsFloor({ memory_kib: 65536, iterations: 3, parallelism: 1 })
-    ).not.toThrow();
+    const testCost = defaultKdfCost();
+    setDefaultKdfCostForTests(null);
+    try {
+      expect(() => assertKdfParamsFloor({ memory_kib: 64, iterations: 3, parallelism: 1 })).toThrow(
+        AuthError
+      );
+      expect(() =>
+        assertKdfParamsFloor({ memory_kib: 65536, iterations: 2, parallelism: 1 })
+      ).toThrow(AuthError);
+      expect(() =>
+        assertKdfParamsFloor({ memory_kib: 65536, iterations: 3, parallelism: 1 })
+      ).not.toThrow();
+    } finally {
+      setDefaultKdfCostForTests(testCost);
+    }
   });
 
   test('assertRootMatchesMode rejects a typo and a missing advertised key', () => {

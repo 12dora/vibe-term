@@ -11,6 +11,7 @@ import {
   encodeKeyLogRecord,
   encodeRevokeNodePayload,
   encodeRotateRootKeepPayload,
+  generateKdfParams,
   hexToBytes,
   randomBytes,
   rootKeyFromSeed,
@@ -97,7 +98,7 @@ export async function rotateTenantRoot(
     'rotate-root-keep',
     encodeRotateRootKeepPayload({
       root_public_key: next.publicKey,
-      kdf_params: { salt: randomBytes(16), memory_kib: 19_456, iterations: 2, parallelism: 1 },
+      kdf_params: generateKdfParams(),
       totp: null,
     })
   );

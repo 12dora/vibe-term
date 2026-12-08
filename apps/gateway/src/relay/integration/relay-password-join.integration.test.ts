@@ -5,6 +5,7 @@ import {
   deriveSeed,
   encodeBase64url,
   encodeRotateRootKeepPayload,
+  generateKdfParams,
   randomBytes,
   rootKeyFromSeed,
 } from '@vibeterm/shared/auth';
@@ -135,7 +136,7 @@ async function rotateTenantRootByPassword(
   tenant: RelayTenant,
   password: string
 ): Promise<RootKey> {
-  const kdf = { salt: randomBytes(16), memory_kib: 19_456, iterations: 2, parallelism: 1 };
+  const kdf = generateKdfParams();
   const next = rootKeyFromSeed(await deriveSeed(password, kdf));
   const applied = await tenant.submitRecord(
     tenant.owner,

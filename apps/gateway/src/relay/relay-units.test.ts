@@ -25,11 +25,9 @@ import {
   serializeRelayQuota,
 } from './relay-quota';
 
-const FAST_ARGON = { memoryKib: 512, iterations: 1, parallelism: 1 };
-
 describe('relay password hashing', () => {
   test('verifies the right password and rejects the wrong one', async () => {
-    const stored = await hashRelayPassword('correct horse', FAST_ARGON);
+    const stored = await hashRelayPassword('correct horse');
     expect(await verifyRelayPassword(stored, 'correct horse')).toBe(true);
     expect(await verifyRelayPassword(stored, 'correct horse ')).toBe(false);
     expect(await verifyRelayPassword(stored, '')).toBe(false);

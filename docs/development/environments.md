@@ -58,6 +58,7 @@
 | dev gateway | `apps/gateway/src/index.ts` 首行 `import './bootstrap-env'`（在 import config 前调 `loadEnv()`） |
 | 生产 runtime | `packages/app/src/runtime/server.ts` 首行 `import './bootstrap-env'`（production 走 `applyProductionEnv()`） |
 | 单元测试 | 根 `bunfig.toml` 与 `apps/gateway/bunfig.toml` 的 preload：先设 `DATABASE_URL`（未设/含生产标记→`:memory:`），再调 `loadEnv()` |
+| 单元测试 Argon2 | 各包 `bunfig.toml` 的 preload `scripts/test/kdf-preload.ts` 把默认 KDF 代价压到下限（8 KiB / 1 轮）；断言生产参数的用例用 `setDefaultKdfCostForTests(null)` 临时恢复 |
 | dev-supervisor | `export NODE_ENV=development` 后 source `development.env`（仅为自身拿到端口做健康检查）；净化与相对 DATABASE_URL 解析交给应用侧 `loadEnv()` |
 | e2e playwright | gateway/fe webServer 只注入接线键（`NODE_ENV=test` + 动态端口/db/URL），行为配置由 webServer 进程自身 `loadEnv()` 加载 |
 
