@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'bun:test';
 import { encodeFrame, peekFrameHeader } from './codec';
 import { createBytePipe } from './in-memory-link';
+import { LinkMux } from './mux';
 import {
   SecureChannelLink,
   deriveSecureChannelKeys,
   secureChannelDirections,
 } from './secure-channel-link';
-import { type ByteTransport, CTL_STREAM_ID, FrameOp } from './types';
+import { byteTransportFromStream } from './stream-transport';
+import { type ByteTransport, CTL_STREAM_ID, FrameOp, type LinkStream } from './types';
 
 const keys = deriveSecureChannelKeys(
   new Uint8Array(32).fill(0x11),
@@ -15,7 +17,8 @@ const keys = deriveSecureChannelKeys(
   new Uint8Array(16).fill(0x44)
 );
 
-const MB = 1024 * 1024;
+const KB = 1024;
+const MB = 1024 * KB;
 
 function dataFrame(streamId: number, tag: number, size = 512 * 1024): Uint8Array {
   const payload = new Uint8Array(size).fill(tag);
@@ -56,12 +59,16 @@ function flowInner() {
   return { inner, peer: rawB, handed, setWritable };
 }
 
-function receiver(peer: ByteTransport): Uint8Array[] {
-  const sc = new SecureChannelLink(peer, {
+function acceptor(inner: ByteTransport): SecureChannelLink {
+  return new SecureChannelLink(inner, {
     sendKey: keys.recvKey,
     recvKey: keys.sendKey,
     ...secureChannelDirections('acceptor'),
   });
+}
+
+function receiver(peer: ByteTransport): Uint8Array[] {
+  const sc = acceptor(peer);
   const got: Uint8Array[] = [];
   sc.onData((bytes) => got.push(bytes.slice()));
   return got;
@@ -70,6 +77,28 @@ function receiver(peer: ByteTransport): Uint8Array[] {
 function sender(inner: ByteTransport): SecureChannelLink {
   return new SecureChannelLink(inner, { ...keys, ...secureChannelDirections('initiator') });
 }
+
+function delayed(inner: ByteTransport, delayMs: number): ByteTransport {
+  if (delayMs === 0) return inner;
+  return {
+    send: (bytes) => void setTimeout(() => inner.send(bytes), delayMs),
+    onData: (cb) => inner.onData(cb),
+    onClose: (cb) => inner.onClose(cb),
+    close: (reason) => inner.close(reason),
+  };
+}
+
+/** 中转载体：一条 hub mux 流的两端，可选单向时延。 */
+async function relayStreams(window: number, delayMs = 0): Promise<[LinkStream, LinkStream]> {
+  const [rawA, rawB] = createBytePipe();
+  const hubA = new LinkMux(delayed(rawA, delayMs), { role: 'initiator', streamWindow: window });
+  const hubB = new LinkMux(delayed(rawB, delayMs), { role: 'acceptor', streamWindow: window });
+  const incoming = new Promise<LinkStream>((resolve) => hubB.onStream(resolve));
+  const a = await hubA.openStream(new Uint8Array([1]));
+  return [a, await incoming];
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -193,5 +222,64 @@ describe('SecureChannelLink urgent priority', () => {
     }
     await Promise.all(pending);
     sc.close();
+  });
+});
+
+describe('relay carrier urgent priority', () => {
+  it('writes an urgent frame ahead of queued data without waiting for normal credit', async () => {
+    const [hubA, hubB] = await relayStreams(256 * KB);
+    const sc = sender(byteTransportFromStream(hubA));
+    const done: number[] = [];
+    const data = [1, 2, 3, 4, 5, 6].map((i) =>
+      sc.send(dataFrame(1, i, 64 * KB)).then(() => void done.push(i))
+    );
+    await until(() => done.length === 3);
+    const ping = await Promise.race([sc.send(ctlPing(0xaa)).then(() => 'sent'), sleep(200)]);
+    expect(ping).toBe('sent');
+    expect(done).toEqual([1, 2, 3]);
+    const got = receiver(byteTransportFromStream(hubB));
+    await Promise.all(data);
+    await until(() => got.length === 7);
+    expect(got.map((frame) => peekFrameHeader(frame)?.streamId)).toEqual([1, 1, 1, 0, 1, 1, 1]);
+    expect(got.filter((_, i) => i !== 3).map((frame) => frame[10])).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(got[3]?.[10]).toBe(0xaa);
+    sc.close();
+  });
+
+  it('a mux ctl round trip completes while the relay carrier is still draining a large write', async () => {
+    const oneWayMs = 40;
+    const total = 8 * MB;
+    const [hubA, hubB] = await relayStreams(MB, oneWayMs);
+    const muxA = new LinkMux(sender(byteTransportFromStream(hubA)), { role: 'initiator' });
+    const muxB = new LinkMux(acceptor(byteTransportFromStream(hubB)), { role: 'acceptor' });
+    muxB.ctl.onMessage((msg) => muxB.ctl.send(msg));
+    const incoming = new Promise<LinkStream>((resolve) => muxB.onStream(resolve));
+    const out = await muxA.openStream(new Uint8Array([1]));
+    const inn = await incoming;
+    let received = 0;
+    const drained = (async () => {
+      const reader = inn.readable.getReader();
+      while (received < total) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        received += value.bytes.byteLength;
+      }
+    })();
+    const write = out.write(new Uint8Array(total).fill(7));
+    await sleep(10);
+    const pong = new Promise<number>((resolve) =>
+      muxA.ctl.onMessage(() => resolve(performance.now()))
+    );
+    const sentAt = performance.now();
+    muxA.ctl.send(new Uint8Array([0xaa]));
+    const rtt = (await pong) - sentAt;
+    const receivedAtPong = received;
+    await Promise.all([write, drained]);
+    // 修复前 ping 要多等一个 hub 信用往返（≥ 4 × 单程）；阈值留足负载余量又能区分两者
+    expect(rtt).toBeLessThan(3.5 * oneWayMs);
+    expect(receivedAtPong).toBeLessThan(total);
+    expect(received).toBe(total);
+    muxA.close();
+    muxB.close();
   });
 });

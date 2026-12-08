@@ -29,7 +29,7 @@
 - 每条打开的路径（live 与 standby）都由 ctl ping 测量：路径挂上即发首个 ping，之后每 `PEER_PING_INTERVAL_MS`（5 s）一个槽。
 - 评分 = 近 60 s 内最多 12 个样本的**中位数**；样本少于 3 个为未测量（`null`）。常量见 `path-policy.ts`，估计器 `PathRtt`（`path-estimator.ts`）。三种传输用同一口径，可直接比较；`/api/mesh/nodes` 的 `rttMs` 就是 live 路径的评分。
 - 漏 pong：一个槽发出的 ping 在下一个槽之前没有 pong，记一次 miss（与入站数据帧无关）。连续 **2** 个 miss（约 10 s）为 `unhealthy`，立即失去 live 资格并触发改选，不等 streak。路径是否判死关闭仍由自适应 missed-pong 窗口决定（按入站帧计，≥ 15 s），live 与 standby 同规则；DataChannel 另有 10 s `ChannelLiveness`。
-- 优先发送：ctl 流帧（ping/pong）、WINDOW / RST / END 在三种传输上都排在排队的数据帧之前，且不拆分单条消息。DataChannel 用 `controlQueue`；ws-secure 与中继在 `SecureChannelLink` 里分紧急 / 数据两个明文队列，加密与计数器顺序仍与交给传输的顺序一致；ws 传输只在 `flow.writable()`（客户端 `bufferedAmount` < 1 MiB、队列空、未暂停）时才放行数据帧。ping 因此度量的是网络与内核排队，而不是几 MB 的 JS FIFO。中继流没有流控信号，紧急帧最多排在正在写出的那一帧之后。
+- 优先发送：ctl 流帧（ping/pong）、WINDOW / RST / END 在三种传输上都排在排队的数据帧之前，且不拆分单条消息。DataChannel 用 `controlQueue`；ws-secure 与中继在 `SecureChannelLink` 里分紧急 / 数据两个明文队列，加密与计数器顺序仍与交给传输的顺序一致；数据帧只在内层 `flow.writable(帧长)` 为真时交出：ws 传输要求队列空、未暂停、客户端 `bufferedAmount` < 1 MiB；中继流（`byteTransportFromStream`）要求没有普通写在途、且这一帧能立刻占到 hub 流的发送信用。紧急帧走 `flow.sendUrgent`：ws 传输把它插在已排队的普通帧之前，中继流用 mux 优先写（独立写链 + 16 KiB 预留信用），不等普通信用。`SecureChannelLink` 同一时刻只交出一帧，插队不会打乱密文计数器顺序；END 仍由 mux 在该流 DATA 全部交出后才发。DataChannel 收包回调里不发送，回调期间入队的帧在下一个宏任务统一 flush，放行点不随后续收包顺延。ping 因此度量的是网络与内核排队，而不是 JS 队列或载体信用等待。
 - DataChannel 快路径不为 ctl ping/pong 与 SCTP 存活帧生成冗余副本，空闲 standby DC 不产生副本与定时器。
 
 中继 uplink 的心跳与中继自动优选有自己的度量，只用于挑 uplink，不参与对端路径选择（见「上行路径周期采样与劣化重赛」与 [公共中继](./relay.md) §9）。

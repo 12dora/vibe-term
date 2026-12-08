@@ -5,12 +5,12 @@ import { FrameDecoder, encodeFrameHeader, writeU32LE } from './codec';
 import {
   AES_GCM_IV_LENGTH,
   type ByteTransport,
+  type ByteTransportFlow,
   FRAME_HEADER_SIZE,
   type Frame,
   GCM_TAG_LENGTH,
   LinkError,
   type LinkRole,
-  type LinkStream,
   MAX_FRAME_PAYLOAD,
   SC_DIRECTION_ACCEPTOR,
   SC_DIRECTION_INITIATOR,
@@ -123,66 +123,6 @@ export function buildAesGcmNonce(direction: number, counter: bigint): Uint8Array
   return nonce;
 }
 
-export function byteTransportFromStream(stream: LinkStream): ByteTransport {
-  let reading = false;
-  const dataCbs: Array<(bytes: Uint8Array) => void> = [];
-  const closeCbs: Array<(reason?: string) => void> = [];
-  let closed = false;
-
-  const startRead = () => {
-    if (reading) return;
-    reading = true;
-    const reader = stream.readable.getReader();
-    void (async () => {
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (value) {
-            for (const cb of dataCbs) cb(value.bytes);
-          }
-        }
-      } catch {
-        // stream aborted
-      } finally {
-        if (!closed) {
-          closed = true;
-          for (const cb of closeCbs) cb('stream-closed');
-        }
-      }
-    })();
-  };
-
-  stream.onAbort(() => {
-    if (closed) return;
-    closed = true;
-    for (const cb of closeCbs) cb('stream-aborted');
-  });
-  void stream.closed.then((info) => {
-    if (closed) return;
-    closed = true;
-    for (const cb of closeCbs) cb(info.message ?? info.reason);
-  });
-
-  return {
-    send(bytes) {
-      return stream.write(bytes);
-    },
-    onData(cb) {
-      dataCbs.push(cb);
-      startRead();
-    },
-    onClose(cb) {
-      closeCbs.push(cb);
-    },
-    close(reason) {
-      if (closed) return;
-      closed = true;
-      stream.reset(reason);
-    },
-  };
-}
-
 type SendItem = {
   frames: Frame[];
   urgent: boolean;
@@ -192,6 +132,23 @@ type SendItem = {
 
 function closedError(): LinkError {
   return new LinkError('closed', 'secure channel is closed');
+}
+
+/** 没有流控的内层（内存管道等）：永远可写，紧急帧照普通帧发。 */
+function unpacedFlow(inner: ByteTransport): ByteTransportFlow {
+  return {
+    writable: () => true,
+    onWritable: (cb) => cb(),
+    sendUrgent: async (bytes) => inner.send(bytes),
+  };
+}
+
+function wireBytes(item: SendItem): number {
+  let total = 0;
+  for (const frame of item.frames) {
+    total += FRAME_HEADER_SIZE + frame.payload.byteLength + GCM_TAG_LENGTH;
+  }
+  return total;
 }
 
 /**
@@ -210,12 +167,14 @@ function closedError(): LinkError {
  * Send path keeps plaintext in two queues (urgent: ctl stream / WINDOW / RST / END;
  * data: everything else) and hands one `send()` call at a time to the inner
  * transport: assign counter → encrypt → inner.send, so wire order equals counter
- * order. Urgent items go first; data items wait while `inner.flow` reports the
- * inner transport is not writable, so queued data never piles up below the
- * priority point. Any encrypt/send failure closes the channel and rejects the rest.
+ * order. Urgent items go first through `flow.sendUrgent`; a data item is handed over
+ * only once `flow.writable(size)` says it goes straight to the wire, so an urgent frame
+ * never waits behind data stuck below the priority point (socket queue, carrier credit).
+ * Any encrypt/send failure closes the channel and rejects the rest.
  */
 export class SecureChannelLink implements ByteTransport {
   private readonly inner: ByteTransport;
+  private readonly innerFlow: ByteTransportFlow;
   private readonly sendDirection: number;
   private readonly recvDirection: number;
   private readonly decoder = new FrameDecoder({
@@ -241,6 +200,7 @@ export class SecureChannelLink implements ByteTransport {
 
   constructor(inner: ByteTransport, opts: SecureChannelOptions) {
     this.inner = inner;
+    this.innerFlow = inner.flow ?? unpacedFlow(inner);
     this.sendDirection = opts.sendDirection >>> 0;
     this.recvDirection = opts.recvDirection >>> 0;
     this.sendCounter = opts.sendCounter ?? 0n;
@@ -328,12 +288,12 @@ export class SecureChannelLink implements ByteTransport {
   private nextItem(): SendItem | undefined {
     const urgent = this.urgentQueue.shift();
     if (urgent) return urgent;
-    if (this.dataQueue.length === 0) return undefined;
-    const flow = this.inner.flow;
-    if (flow && !this.closed && !flow.writable()) {
+    const head = this.dataQueue[0];
+    if (!head) return undefined;
+    if (!this.closed && !this.innerFlow.writable(wireBytes(head))) {
       if (!this.awaitingWritable) {
         this.awaitingWritable = true;
-        flow.onWritable(() => {
+        this.innerFlow.onWritable(() => {
           this.awaitingWritable = false;
           this.kick();
         });
@@ -351,8 +311,7 @@ export class SecureChannelLink implements ByteTransport {
         throw new LinkError('rekey', 'secure channel rekey required');
       }
       const wire = await this.encryptFrame(frame);
-      const flow = this.inner.flow;
-      await (item.urgent && flow ? flow.sendUrgent(wire) : this.inner.send(wire));
+      await (item.urgent ? this.innerFlow.sendUrgent(wire) : this.inner.send(wire));
     }
   }
 

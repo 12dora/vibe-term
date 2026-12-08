@@ -34,12 +34,12 @@ export {
   deriveSecureChannelKeys,
   x25519SharedSecret,
   buildAesGcmNonce,
-  byteTransportFromStream,
   secureChannelDirections,
   type SecureChannelKeys,
   type SecureChannelOptions,
   type SecureChannelDirections,
 } from './secure-channel-link';
+export { byteTransportFromStream } from './stream-transport';
 export {
   DC_MAX_MESSAGE_BYTES,
   DEFAULT_FRAME_TIMEOUT_MS,

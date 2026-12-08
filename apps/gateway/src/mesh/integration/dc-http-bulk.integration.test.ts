@@ -58,7 +58,7 @@ class RateLimitedDataChannel implements DataChannelLike {
   private readonly delayMs: number;
   private readonly sendCap: number;
   inboundDepth = 0;
-  holdReceiveCallbackMs = 0;
+  holdReceiveCallbackMicrotasks = false;
   readonly wire: Uint8Array[] = [];
 
   constructor(
@@ -68,7 +68,7 @@ class RateLimitedDataChannel implements DataChannelLike {
       bytesPerTick: number;
       delayMs: number;
       sendCap: number;
-      holdReceiveCallbackMs?: number;
+      holdReceiveCallbackMicrotasks?: boolean;
     }
   ) {
     this.label = label;
@@ -76,7 +76,7 @@ class RateLimitedDataChannel implements DataChannelLike {
     this.bytesPerTick = opts.bytesPerTick;
     this.delayMs = opts.delayMs;
     this.sendCap = opts.sendCap;
-    this.holdReceiveCallbackMs = opts.holdReceiveCallbackMs ?? 0;
+    this.holdReceiveCallbackMicrotasks = opts.holdReceiveCallbackMicrotasks ?? false;
   }
 
   getLabel(): string {
@@ -169,10 +169,10 @@ class RateLimitedDataChannel implements DataChannelLike {
     try {
       cb(msg);
     } finally {
-      if (this.holdReceiveCallbackMs > 0) {
-        setTimeout(() => {
+      if (this.holdReceiveCallbackMicrotasks) {
+        queueMicrotask(() => {
           this.inboundDepth = Math.max(0, this.inboundDepth - 1);
-        }, this.holdReceiveCallbackMs);
+        });
       } else {
         this.inboundDepth -= 1;
       }
@@ -237,13 +237,13 @@ class RateLimitedDataChannel implements DataChannelLike {
   }
 }
 
-function pairRateLimitedChannels(holdReceiveCallbackMs = 0): SlowDcPair {
+function pairRateLimitedChannels(holdReceiveCallbackMicrotasks = false): SlowDcPair {
   const opts = {
     tickMs: SLOW_DC_TICK_MS,
     bytesPerTick: SLOW_DC_BYTES_PER_TICK,
     delayMs: SLOW_DC_DELAY_MS,
     sendCap: SLOW_DC_SEND_CAP,
-    holdReceiveCallbackMs,
+    holdReceiveCallbackMicrotasks,
   };
   const a = new RateLimitedDataChannel('peer', opts);
   const b = new RateLimitedDataChannel('peer', opts);
@@ -653,7 +653,7 @@ describeRtc('HTTP-style bulk over PeerManager DataChannel', () => {
   test(
     '8 MiB with a keeping-up consumer on a delayed DC still credits WINDOW after onMessage',
     async () => {
-      const pair = pairRateLimitedChannels(1);
+      const pair = pairRateLimitedChannels(true);
       fixtures.push({ close: pair.close });
       const left = new DataChannelLink(pair.a, {
         peer: 'peer-b',
@@ -735,7 +735,7 @@ describeRtc('HTTP-style bulk over PeerManager DataChannel', () => {
   test(
     '8 MiB immediately after a DC re-dial completes without aborting at one mux window',
     async () => {
-      const first = pairRateLimitedChannels(1);
+      const first = pairRateLimitedChannels(true);
       fixtures.push({ close: first.close });
       const left0 = new DataChannelLink(first.a, { liveness: false });
       const right0 = new DataChannelLink(first.b, { liveness: false });
@@ -757,7 +757,7 @@ describeRtc('HTTP-style bulk over PeerManager DataChannel', () => {
       right0.close();
       first.close();
 
-      const pair = pairRateLimitedChannels(1);
+      const pair = pairRateLimitedChannels(true);
       fixtures.push({ close: pair.close });
       const left = new DataChannelLink(pair.a, {
         peer: 'peer-b',

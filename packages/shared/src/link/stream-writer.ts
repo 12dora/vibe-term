@@ -86,6 +86,10 @@ export class StreamWriter {
     return Promise.all([this.normalChain, this.priorityChain]).then(() => undefined);
   }
 
+  normalCredit(): number {
+    return this.available(false);
+  }
+
   credit(delta: number): void {
     this.sendWindow += delta;
     this.flushWaiters();

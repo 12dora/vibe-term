@@ -1959,10 +1959,6 @@
     "reason": "round46 收紧门禁时冻结的存量",
     "cc": 13
   },
-  "packages/shared/src/link/secure-channel-link.ts:startRead": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "nesting": 5
-  },
   "packages/shared/src/link/secure-channel-link.ts:drainIncoming": {
     "reason": "round46 收紧门禁时冻结的存量",
     "nesting": 5

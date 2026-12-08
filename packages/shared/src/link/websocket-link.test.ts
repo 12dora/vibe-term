@@ -394,6 +394,28 @@ describe('WebSocketLink', () => {
     transport.close();
   });
 
+  it('client flow: urgent sends go ahead of queued data, never ahead of a frame already sent', async () => {
+    const [wsA, wsB] = clientSocketPair();
+    const transport = createClientWebSocketTransport(wsA as unknown as WebSocket);
+    const flow = transport.flow;
+    if (!flow) throw new Error('expected flow');
+    const got: number[] = [];
+    wsB.addEventListener('message', (ev) => {
+      got.push(new Uint8Array((ev as { data: ArrayBuffer }).data)[0] ?? -1);
+    });
+    wsA.bufferedAmount = 4 * 1024 * 1024 + 8;
+    await transport.send(new Uint8Array([1]));
+    const data = [2, 3].map((tag) => transport.send(new Uint8Array([tag])));
+    expect(got).toEqual([1]);
+    await flow.sendUrgent(new Uint8Array([9]));
+    await flow.sendUrgent(new Uint8Array([10]));
+    expect(got).toEqual([1, 9, 10]);
+    wsA.bufferedAmount = 512 * 1024;
+    await Promise.all(data);
+    expect(got).toEqual([1, 9, 10, 2, 3]);
+    transport.close();
+  });
+
   it('server flow: urgent sends bypass a -1 pause but never the 1 MiB limit', async () => {
     const [wsA] = serverSocketPair();
     const sent: number[] = [];

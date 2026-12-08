@@ -196,7 +196,7 @@ function createQueuedTransport(hooks: QueuedTransportHooks): ByteTransport {
 
   const serverBuffered = () => hooks.bufferedAmount?.() ?? serverQueued;
 
-  // 暂停只拦普通帧；队首的紧急帧照发（服务端仍按 1 MiB 检查）。
+  // 暂停只拦普通帧；紧急帧总在普通帧之前，照发（服务端仍按 1 MiB 检查）。
   const pump = () => {
     if (pumping || closed) return;
     pumping = true;
@@ -212,11 +212,11 @@ function createQueuedTransport(hooks: QueuedTransportHooks): ByteTransport {
             break;
           }
         }
+        queue.shift();
         let result: number | undefined;
         try {
           result = hooks.send(item.bytes);
         } catch (err) {
-          queue.shift();
           const message = err instanceof Error ? err.message : 'ws send failed';
           item.reject(err instanceof Error ? err : new LinkError('closed', message));
           fail(message);
@@ -224,7 +224,6 @@ function createQueuedTransport(hooks: QueuedTransportHooks): ByteTransport {
         }
         if (hooks.kind === 'server') {
           if (result === 0) {
-            queue.shift();
             item.reject(new LinkError('closed', 'websocket send discarded'));
             fail('websocket send discarded');
             return;
@@ -241,7 +240,6 @@ function createQueuedTransport(hooks: QueuedTransportHooks): ByteTransport {
           paused = true;
           scheduleClientPoll();
         }
-        queue.shift();
         item.resolve();
       }
     } finally {
@@ -275,7 +273,10 @@ function createQueuedTransport(hooks: QueuedTransportHooks): ByteTransport {
   const enqueue = (bytes: Uint8Array, urgent: boolean): Promise<void> => {
     if (closed) return Promise.reject(new LinkError('closed', 'websocket is closed'));
     return new Promise<void>((resolve, reject) => {
-      queue.push({ bytes: bytes.slice(), urgent, resolve, reject });
+      // 紧急帧排在已排队的普通帧之前；已交给 socket 的帧在 send 前就已出队。
+      const at = urgent ? queue.findIndex((queued) => !queued.urgent) : -1;
+      const item = { bytes: bytes.slice(), urgent, resolve, reject };
+      queue.splice(at < 0 ? queue.length : at, 0, item);
       pump();
     });
   };

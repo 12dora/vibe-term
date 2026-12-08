@@ -38,10 +38,6 @@ export type LinkMuxOptions = {
   now?: () => number;
 };
 
-function copyBytes(bytes: Uint8Array): Uint8Array {
-  return bytes.slice();
-}
-
 function rstReason(payload: Uint8Array): string | undefined {
   if (payload.byteLength === 0) return undefined;
   try {
@@ -155,6 +151,10 @@ class MuxStream implements LinkStream {
 
   get sentBytes(): number {
     return this.sentTotal;
+  }
+
+  get normalSendCredit(): number {
+    return this.writer.normalCredit();
   }
 
   write(bytes: Uint8Array, opts?: WriteOptions): Promise<void> {
@@ -382,7 +382,7 @@ export class LinkMux implements LinkSession {
 
     this.ctl = {
       send: (bytes) => {
-        this.ctlOutbox.push(copyBytes(bytes));
+        this.ctlOutbox.push(bytes.slice());
         void this.flushCtlOutbox();
       },
       onMessage: (cb) => {
@@ -406,7 +406,7 @@ export class LinkMux implements LinkSession {
   async openStream(openPayload: Uint8Array): Promise<LinkStream> {
     this.assertOpen();
     const id = this.allocStreamId();
-    const payload = copyBytes(openPayload);
+    const payload = openPayload.slice();
     const stream = new MuxStream(this, id, payload);
     this.streams.set(id, stream);
     await this.sendFrame({
@@ -545,7 +545,7 @@ export class LinkMux implements LinkSession {
   }
 
   deliverCtl(bytes: Uint8Array): Promise<void> | void {
-    const copy = copyBytes(bytes);
+    const copy = bytes.slice();
     if (this.ctlListeners.length === 0) {
       if (this.ctlInbox.length >= MAX_CTL_INBOX) {
         this.protocolError(`ctl inbox ${this.ctlInbox.length + 1} exceeds ${MAX_CTL_INBOX}`);
@@ -687,7 +687,7 @@ export class LinkMux implements LinkSession {
       return;
     }
     this.remoteMaxStreamId = frame.streamId;
-    const stream = new MuxStream(this, frame.streamId, copyBytes(frame.payload));
+    const stream = new MuxStream(this, frame.streamId, frame.payload.slice());
     this.streams.set(frame.streamId, stream);
     if (this.streamListeners.length === 0) return void this.pendingIncoming.push(stream);
     for (const cb of this.streamListeners) {

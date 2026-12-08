@@ -28,8 +28,6 @@ import { exitRtcLogContext, rtcLog } from './rtc-log';
 import { logDataChannelClosed } from './rtc-peer-helpers';
 
 export const DC_FLUSH_RETRY_MS = 8;
-/** 原生回调返回后仍视作回调栈内的短窗口：send 落在窗口内会被原生层静默吞掉。 */
-export const DC_CALLBACK_GUARD_MS = 2;
 
 export type DataChannelLinkOptions = RtcLivenessClock & {
   reassembler?: FrameReassembler;
@@ -259,7 +257,11 @@ export class DataChannelLink implements ByteTransport {
     }
   }
 
-  /** 原生回调栈内不能 send：回调返回 DC_CALLBACK_GUARD_MS 后才放行并 flush，期间入队的数据不丢。 */
+  /**
+   * 原生回调（及其微任务）里不 send：期间入队的帧在回调之后的下一个宏任务统一 flush。
+   * 实测 node-datachannel 0.33.1：回调返回后立即 send 不会丢，不需要毫秒级的延后窗口。
+   * 放行点只由第一个回调定一次，后续回调不顺延，持续收包也不会把控制帧一直压着。
+   */
   private runChannelCallback(fn: () => void): void {
     if (this.closed) return;
     this.callbackGuarded = true;
@@ -271,13 +273,12 @@ export class DataChannelLink implements ByteTransport {
   }
 
   private armGuardRelease(): void {
-    if (this.closed) return;
-    if (this.guardHandle != null) this.clearTimeoutFn(this.guardHandle);
+    if (this.closed || this.guardHandle != null) return;
     this.guardHandle = this.setTimeoutFn(() => {
       this.guardHandle = null;
       this.callbackGuarded = false;
       this.flush();
-    }, DC_CALLBACK_GUARD_MS);
+    }, 0);
   }
 
   private flush(): void {

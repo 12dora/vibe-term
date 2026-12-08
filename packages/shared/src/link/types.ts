@@ -83,6 +83,8 @@ export interface LinkStream {
    * 信用」的那部分，避免把同一段字节既算进自己的队列又算进 `outstandingBytes`。
    */
   readonly sentBytes?: number;
+  /** 普通写此刻不等信用就能占用的字节数（窗口余量扣掉优先预留）。 */
+  readonly normalSendCredit?: number;
   /** 对端回窗口信用时触发，即发送侧在途下降。 */
   onSendWindowCredit?(cb: () => void): void;
   /**
@@ -121,11 +123,18 @@ export type ByteTransport = {
 };
 
 export type ByteTransportFlow = {
-  /** 现在交给 send() 的帧会直接进入 socket，且 socket 缓冲低于普通帧水位。 */
-  writable(): boolean;
-  /** 一次性：writable() 变为 true（或承载层关闭）时回调。 */
+  /**
+   * 现在交给 send() 的 `bytes` 字节普通帧会直接进入底层（不排队、不等信用），
+   * 且底层缓冲低于普通帧水位。
+   */
+  writable(bytes?: number): boolean;
+  /** 一次性：可写性可能已变化（或承载层关闭）时回调，调用方自行重查 writable()。 */
   onWritable(cb: () => void): void;
-  /** 紧急帧：不越过已排队的帧，但可越过普通帧的暂停（服务端仍受硬上限约束）。 */
+  /**
+   * 紧急帧：排在本端已排队的普通帧之前、更早的紧急帧之后，不等普通帧的暂停与信用
+   * （服务端仍受硬上限约束）；已交给底层的帧不会被越过。SecureChannelLink 同一时刻
+   * 只交出一帧，插队不会打乱密文计数器顺序。
+   */
   sendUrgent(bytes: Uint8Array): Promise<void>;
 };
 

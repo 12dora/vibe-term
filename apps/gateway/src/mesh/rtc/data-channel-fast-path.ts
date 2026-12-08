@@ -50,7 +50,7 @@ export type DcFastPathOptions = {
   /** 按序交付给 Link 的原有入站处理（liveness / 重组 / mux）。 */
   deliver: (bytes: Uint8Array) => void;
   onDesync: () => void;
-  /** 包一层 Link 的 native 回调保护（callbackDepth）。 */
+  /** 包一层 Link 的 native 回调保护（callbackGuarded）。 */
   runCallback: (fn: () => void) => void;
 };
 
@@ -111,7 +111,7 @@ export class DcFastPath {
       if (this.closed || this.channel !== dc || typeof msg === 'string') return;
       const raw = toUint8Array(msg);
       const index = readFastCopyIndex(raw);
-      // 晚到的重复副本（健康链路上几乎全是）不进 runCallback，免得白白冻结 `peer` 的发送 8 ms。
+      // 晚到的重复副本（健康链路上几乎全是）不进 runCallback，免得白白把 `peer` 的发送推迟到下一个宏任务。
       if (index === null || this.merge.dropIfLate(index)) return;
       const bytes = raw.slice(FAST_COPY_INDEX_BYTES);
       this.opts.runCallback(() => this.merge.pushFast(index, bytes));

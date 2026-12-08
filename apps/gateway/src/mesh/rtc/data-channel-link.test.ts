@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  CTL_STREAM_ID,
   FAST_COPY_MAX_BYTES,
   FrameOp,
   LinkMux,
@@ -10,7 +11,7 @@ import {
 import { FANOUT_MAX_PENDING_BYTES, fanoutDataChannel } from './channel-fanout';
 import { DC_HIGH_WATER_BYTES } from './data-channel-carrier';
 import { fastPathCoolingFor, resetFastPathDesyncForTest } from './data-channel-fast-path';
-import { DC_CALLBACK_GUARD_MS, DC_FLUSH_RETRY_MS, DataChannelLink } from './data-channel-link';
+import { DC_FLUSH_RETRY_MS, DataChannelLink } from './data-channel-link';
 import {
   FRAGMENT_HEADER_SIZE,
   FRAGMENT_SEND_PAYLOAD_SIZE,
@@ -254,7 +255,7 @@ describe('DataChannelLink', () => {
     const left = new DataChannelLink(a, livenessOpts(clock, 'left'));
     const right = new DataChannelLink(b, livenessOpts(clock, 'right'));
     expect(left.proven).toBe(false);
-    clock.advance(DC_CALLBACK_GUARD_MS);
+    clock.advance(0);
     expect(a.sent.some((chunk) => parseLivenessChunk(chunk) === 'ping')).toBe(true);
     clock.advance(DC_FLUSH_RETRY_MS * 2);
     expect(left.proven).toBe(true);
@@ -453,7 +454,7 @@ describe('DataChannelLink', () => {
     const [a, b] = pairDataChannels('peer');
     const left = new DataChannelLink(a, livenessOpts(clock, 'right'));
     const right = new DataChannelLink(b, livenessOpts(clock, 'left'));
-    clock.advance(DC_CALLBACK_GUARD_MS);
+    clock.advance(0);
     a.buffered = DC_HIGH_WATER_BYTES + 1;
 
     let dataResolved = false;
@@ -462,7 +463,8 @@ describe('DataChannelLink', () => {
     });
     await Promise.resolve();
     expect(dataResolved).toBe(false);
-    expect(a.sent.every((chunk) => parseLivenessChunk(chunk) === 'ping')).toBe(true);
+    // 放行点只隔一个宏任务，ping 与 pong 都可能已发出：断言的是只有 liveness 越过高水位
+    expect(a.sent.every((chunk) => parseLivenessChunk(chunk) !== null)).toBe(true);
 
     const windowFrame = encodeFrame({
       streamId: 1,
@@ -493,7 +495,7 @@ describe('DataChannelLink', () => {
       setTimeoutFn: clock.setTimeout,
       clearTimeoutFn: clock.clearTimeout,
     });
-    clock.advance(DC_CALLBACK_GUARD_MS);
+    clock.advance(0);
     a.acceptButReturnFalse = true;
     a.buffered = DC_HIGH_WATER_BYTES - 100;
     let dataResolved = false;
@@ -516,13 +518,13 @@ describe('DataChannelLink', () => {
 
     a.buffered = 0;
     a.emitLow();
-    clock.advance(DC_CALLBACK_GUARD_MS);
+    clock.advance(0);
     await dataSent;
     expect(a.sent).toHaveLength(3);
     left.close();
   });
 
-  test('sends inside the onBufferedAmountLow guard window wait for the guard and are not dropped', async () => {
+  test('sends inside the onBufferedAmountLow callback wait for the next macrotask and are not dropped', async () => {
     const clock = new FakeClock();
     const [a, b] = pairDataChannels('peer');
     const opts = {
@@ -532,7 +534,7 @@ describe('DataChannelLink', () => {
     };
     const left = new DataChannelLink(a, opts);
     const right = new DataChannelLink(b, opts);
-    clock.advance(DC_CALLBACK_GUARD_MS);
+    clock.advance(0);
     const got: Uint8Array[] = [];
     right.onData((frame) => got.push(frame));
     a.buffered = DC_HIGH_WATER_BYTES + 1;
@@ -543,14 +545,14 @@ describe('DataChannelLink', () => {
     a.emitLow();
     const second = left.send(payload(2));
     expect(a.sent).toHaveLength(0);
-    clock.advance(DC_CALLBACK_GUARD_MS);
+    clock.advance(0);
     await Promise.all([first, second]);
     expect(got).toEqual([payload(1), payload(2)]);
     left.close();
     right.close();
   });
 
-  test('sends right after the onOpen callback wait for the guard window', async () => {
+  test('sends right after the onOpen callback wait for the next macrotask', async () => {
     const clock = new FakeClock();
     const [a] = pairDataChannels('peer');
     const left = new DataChannelLink(a, {
@@ -560,7 +562,7 @@ describe('DataChannelLink', () => {
     });
     const sent = left.send(new Uint8Array([7]));
     expect(a.sent).toHaveLength(0);
-    clock.advance(DC_CALLBACK_GUARD_MS);
+    clock.advance(0);
     await sent;
     expect(a.sent).toHaveLength(1);
     left.close();
@@ -670,8 +672,8 @@ describe('DataChannelLink', () => {
     const [a, b] = pairDataChannels('peer');
     a.dropSendsFromReceiveCallback = true;
     b.dropSendsFromReceiveCallback = true;
-    a.holdReceiveCallbackMs = 1;
-    b.holdReceiveCallbackMs = 1;
+    a.holdReceiveCallbackMicrotasks = true;
+    b.holdReceiveCallbackMicrotasks = true;
     const left = new DataChannelLink(a, { liveness: false });
     const right = new DataChannelLink(b, { liveness: false });
     const muxA = new LinkMux(left, { role: 'initiator', streamWindow: 1024 });
@@ -866,7 +868,7 @@ describe('DataChannelLink fast path (peer-rt)', () => {
     expect(replyAt(true)).toBe(base);
   });
 
-  test('outbound after an inbound callback goes out after the short guard, not after 8 ms', () => {
+  test('outbound after an inbound callback goes out on the next macrotask', () => {
     const clock = new FakeClock();
     const [a, b] = pairDataChannels('peer');
     const right = new DataChannelLink(b, {
@@ -879,8 +881,36 @@ describe('DataChannelLink fast path (peer-rt)', () => {
       a.sendMessageBinary(fragmentFrame(round + 1, new Uint8Array([1]))[0] as Uint8Array);
       void right.send(new Uint8Array([2]));
       expect(b.sent.length).toBe(round);
-      clock.advance(DC_CALLBACK_GUARD_MS);
+      clock.advance(0);
       expect(b.sent.length).toBe(round + 1);
+    }
+    right.close();
+  });
+
+  test('a ctl frame leaves one macrotask after the callback while inbound DATA keeps arriving', () => {
+    const clock = new FakeClock();
+    const [a, b] = pairDataChannels('peer');
+    const right = new DataChannelLink(b, {
+      liveness: false,
+      now: clock.now,
+      setTimeoutFn: clock.setTimeout,
+      clearTimeoutFn: clock.clearTimeout,
+    });
+    right.onData(() => {});
+    clock.advance(0);
+    let frameId = 0;
+    const inbound = () =>
+      a.sendMessageBinary(fragmentFrame(++frameId, new Uint8Array(1024))[0] as Uint8Array);
+    const ctl = (tag: number) =>
+      encodeFrame({ streamId: CTL_STREAM_ID, op: FrameOp.DATA, payload: new Uint8Array([tag]) });
+    for (let i = 1; i <= 20; i++) {
+      inbound();
+      void right.send(ctl(i));
+      inbound();
+      expect(b.sent).toHaveLength(i - 1);
+      clock.advance(0);
+      expect(b.sent).toHaveLength(i);
+      clock.advance(1);
     }
     right.close();
   });
