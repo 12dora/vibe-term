@@ -1,0 +1,1395 @@
+{
+  "_comment": "霰弹门禁(shotgun-check.mjs)的存量基线,由 --update 生成。key 是文件路径,每条规则每处记 1。`rules` 是本基线管辖的规则,不在名单里的规则只提示、下次 --update 时冻结存量。口径见 EasyUI docs/GATES.md「霰弹门禁」。这份文件只应该变小,不要手改。",
+  "rules": [
+    "shotgun-clone",
+    "shotgun-valueset",
+    "shotgun-owner"
+  ],
+  "files": {
+    "apps/fe/src/auth/login-throttle.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/auth/session-pop-client.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/components/forms/password-field-with-generate.tsx": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/fe/src/components/page-layouts/components/use-sidebar-agent-sessions.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/fe/src/components/side-panels/connect-devices/connect-path.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/components/side-panels/connect-devices/host-status.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/node/create-polling-store.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/fe/src/node/device-node-badges.tsx": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/fe/src/node/direct-diagnostics.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/fe/src/node/enrollment-watch.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/node/enrollment.ts": {
+      "shotgun-clone": [
+        1
+      ],
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/fe/src/node/merge-nodes.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/fe/src/node/mesh-events-codec.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/fe/src/node/node-session-probe.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/node/relay-extras.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/devices/device-snapshot-store.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/devices/transfer/pane-state.ts": {
+      "shotgun-clone": [
+        1,
+        1
+      ]
+    },
+    "apps/fe/src/pages/devices/transfer/use-transfer-pane.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/explorer/explorer-tab.tsx": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/fe/src/pages/explorer/explorer-transfer-plan.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/explorer/use-explorer-transfer.tsx": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/explorer/use-keep-tab-focus.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/explorer/use-tab-root.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/nodes/copy-feedback.tsx": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/nodes/https/https-section.tsx": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/nodes/https/tls-form.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/nodes/https/tls-mutations.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/nodes/machine-status.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/nodes/management/login-code-text.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/nodes/management/upgrade-batch.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/nodes/management/upgrade-io.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/nodes/management/use-node-upgrade.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/nodes/membership/intent.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/nodes/membership/role-transition.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/nodes/memory-limits-form.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/nodes/port-reach.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/nodes/relay/relay-row-model.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/nodes/setup/validation.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/remote-access/access-step.tsx": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/remote-access/status-card.tsx": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/remote-access/tunnel-model.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/share/replay-decode.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/fe/src/pages/settings/share/replay-timeline.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/fe/vite-plugins/compress-static.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/gateway/src/api/agent-session-config.ts": {
+      "shotgun-clone": [
+        1
+      ],
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/api/device-patch.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/api/file-mkdir.ts": {
+      "shotgun-clone": [
+        1
+      ],
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/api/llm.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/gateway/src/api/system.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/gateway/src/api/tunnel-routes.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/api/watch-rule-config.ts": {
+      "shotgun-clone": [
+        1
+      ],
+      "shotgun-valueset": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "apps/gateway/src/auth/login-records-forward.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/auth/login-records-hooks.ts": {
+      "shotgun-valueset": [
+        1,
+        1,
+        1
+      ]
+    },
+    "apps/gateway/src/auth/login-records-meta.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/gateway/src/auth/login-records-store.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/gateway/src/auth/mesh-relay-store.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/auth/session-pop.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/auth/user-key-persistence.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/config.ts": {
+      "shotgun-valueset": [
+        1,
+        1,
+        1
+      ]
+    },
+    "apps/gateway/src/events/channels/pane-url.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/exec/channel/process-pipe.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/gateway/src/exec/child.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/gateway/src/files/delete-local.ts": {
+      "shotgun-clone": [
+        1
+      ],
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/files/device-storage.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/files/directory-browse.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/files/local-fs.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/gateway/src/files/move-types.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/gateway/src/files/posix-path.ts": {
+      "shotgun-clone": [
+        1
+      ],
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/files/rsync.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/address-class.ts": {
+      "shotgun-clone": [
+        1
+      ],
+      "shotgun-valueset": [
+        1,
+        1,
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/auth-audit-log.ts": {
+      "shotgun-clone": [
+        1
+      ],
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/auth-key-log-login.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/auth-login-policy-http.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/browser-request-guard.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/dc-reroll-policy.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/exec-forward-pump.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/forwarder-pre-dispatch-retry.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/forwarder-unreachable.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/forwarder.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/key-log-session-effects.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/mesh-egress-noproxy.ts": {
+      "shotgun-clone": [
+        1
+      ],
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/mesh-egress-proxy.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/mesh-internal-notifications-routes.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/mesh-local-ui-paths.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/path-policy.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/peer-dialer-relay.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/peer-endpoint-backoff.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/peer-endpoint-parse.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/peer-endpoints.ts": {
+      "shotgun-clone": [
+        1
+      ],
+      "shotgun-valueset": [
+        1,
+        1,
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/peer-path-rtt.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/peer-ws-race.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/port-reach-derived.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/relay-dial-breaker.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/relay-dial.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/relay-status-row.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/relay-wiring.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/rtc/dc-fast-path.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/rtc/ice.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/rtc/liveness.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/rtc/native.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/rtc/rtc-log.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/rtc/rtc-peer-helpers.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/rtc/turn-config.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/rtc/turn-probe.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/types.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/mesh/uplink-reconnect.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/gateway/src/portmap/target-policy.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/gateway/src/relay/relay-member.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/relay/relay-public-routes.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/relay/relay-turn-config.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/relay/turn/denied-peers.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/relay/turn/local-address.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/relay/turn/turn-relay-io.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/share/share-access-routes.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/system/lan-interfaces.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "apps/gateway/src/system/release-download.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/gateway/src/system/remote-upgrade-delivery.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/system/remote-upgrade-io.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/system/remote-upgrade-job.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/system/uninstall.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/system/upgrade-manifest.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/system/upgrade-service.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/system/upgrade-staging.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/tmux/local-shell-path.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/transfer/dest.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/transfer/job-registry.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/transfer/receiver.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/tunnel/access-client.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/tunnel/access-mode.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/tunnel/access-rules.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/tunnel/config-store.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/tunnel/connector-health.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/gateway/src/tunnel/platform.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/tunnel/supervisor.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/gateway/src/window-memory/settings-store.ts": {
+      "shotgun-clone": [
+        1
+      ],
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "apps/gateway/src/ws/canonical/encoded-size.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/gateway/src/ws/canonical/frame-sizer.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/gateway/src/ws/canonical/pane-stream.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "apps/gateway/src/ws/websocket-send-guard.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/api-client/src/auth/session-interceptor.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/api-client/src/file-mutations.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/api-client/src/relay/tenant-status.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/commands/doctor-checks.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/commands/init.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/commands/relay-status.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/lib/fs-utils.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/lib/install-layout.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/lib/platform.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/lib/prompt.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/lib/relay-session.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/lib/upgrade-db.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/lib/upgrade-gc.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/lib/upgrade-health.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/lib/upgrade-legacy.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/lib/upgrade-migrate-dir.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/lib/upgrade-port-env.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/lib/upgrade-repair-meta.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/lib/upgrade-service-control.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/lib/upgrade-txn-commit.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/runtime/local-port-plan.ts": {
+      "shotgun-clone": [
+        1
+      ],
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/runtime/mode.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/runtime/relay-setup-service.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/runtime/static-compression.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/app/src/tls/dns-provider.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/app/src/tls/tls-service.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "packages/cli/src/commands/agent.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/cli/src/commands/cp.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/cli/src/commands/exec-json.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/cli/src/commands/files.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/cli/src/commands/forward.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/cli/src/commands/settings-llm.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/cli/src/commands/settings-memory.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/cli/src/commands/settings-shortcuts.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/cli/src/commands/term.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/cli/src/commands/tmux-layout.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/cli/src/core/auth-format.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/cli/src/core/cmd.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "packages/cli/src/core/devices-body.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "packages/cli/src/core/exec-channel-pty.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/cli/src/core/exec-client.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/cli/src/core/files-api.ts": {
+      "shotgun-clone": [
+        1
+      ],
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/cli/src/core/files-path.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "packages/cli/src/core/http-status.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/cli/src/core/http.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/cli/src/core/nodes-roster.ts": {
+      "shotgun-clone": [
+        1
+      ],
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "packages/cli/src/core/nodes-upgrade.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/cli/src/core/pane-session.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/cli/src/core/resolve.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/cli/src/core/session-pop.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/cli/src/core/settings-body.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/cli/src/core/settings-tls-body.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/cli/src/core/share-replay.ts": {
+      "shotgun-clone": [
+        1,
+        1
+      ]
+    },
+    "packages/cli/src/core/term-escape.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "packages/cli/src/core/transfer-peer.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/cli/src/core/watch-body.ts": {
+      "shotgun-valueset": [
+        1,
+        1,
+        1
+      ]
+    },
+    "packages/cli/src/version.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/ghostty-terminal/src/canvas-cell-style.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/ghostty-terminal/src/explicit-links.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/ghostty-terminal/src/file-path.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/ghostty-terminal/src/render-state-cell.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/ghostty-terminal/src/selection-clipboard.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/ghostty-terminal/src/terminal-prediction.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/panels/src/device-console/deferred-terminal-settings-sheet.tsx": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/panels/src/device-management/events.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/panels/src/explorer/browser-dom.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/panels/src/explorer/chrome/crumb-model.ts": {
+      "shotgun-clone": [
+        1
+      ],
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/panels/src/explorer/model/shortcuts.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/panels/src/files/ops/use-file-ops.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/panels/src/files/root-reorder.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/panels/src/files/transfer-jobs-store.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/panels/src/settings/directory-picker-modal.tsx": {
+      "shotgun-clone": [
+        1,
+        1
+      ],
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/panels/src/settings/llm-provider-form-modal.tsx": {
+      "shotgun-clone": [
+        1
+      ],
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/panels/src/settings/llm-provider-models-modal.tsx": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/panels/src/share/deferred-share-dialog.tsx": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/panels/src/watch/deferred-watch-dialog.tsx": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/panels/src/watch/regex-trigger-fields.tsx": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/panels/src/watch/schedule-fields.tsx": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/panels/src/watch/watch-rule-draft.ts": {
+      "shotgun-valueset": [
+        1,
+        1
+      ]
+    },
+    "packages/shared/src/auth/key-log-compat.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/shared/src/browser-clipboard.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/shared/src/contracts/site-settings.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/shared/src/contracts/transfer.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/shared/src/exec-channel/output-log.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/shared/src/exec-channel/stdin-outbox.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/shared/src/link/secure-channel-link.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/shared/src/net/port-candidates.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/shared/src/net/port-plan.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/shared/src/net/stun-defaults.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/shared/src/posix-path.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/shared/src/relay/blobs.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/shared/src/relay/join-token.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/shared/src/relay/link-error.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/shared/src/release/ranged-download.ts": {
+      "shotgun-clone": [
+        1
+      ],
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/shared/src/release/speed-probe.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/shared/src/roles.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/shared/src/uplink/codec-decode.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/stores/src/agent-session-map.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/stores/src/explorer-workspace-core.ts": {
+      "shotgun-clone": [
+        1
+      ],
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/stores/src/node-session-guard.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/stores/src/node-session-probe.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/stores/src/tmux-device-events.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/stores/src/tmux-event-router.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/stores/src/ui.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/terminal-ui/src/components/terminal-snapshot.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/terminal-ui/src/utils/terminalKeySequence.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/transfer/src/bytes.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/ui/src/lazy-overlay.tsx": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/ws-client/src/canonical-state-client.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/ws-client/src/canonical-state-helpers.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/ws-client/src/direct/bulk-client.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/ws-client/src/direct/data-channel-carrier.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/ws-client/src/direct/direct-carrier-controller.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/ws-client/src/direct/direct-diagnostics.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/ws-client/src/pane-output-coalescer.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    },
+    "packages/ws-client/src/socket-pop.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/ws-client/src/transport-command-encoder.ts": {
+      "shotgun-valueset": [
+        1
+      ]
+    },
+    "packages/ws-client/src/transport-message-decoder.ts": {
+      "shotgun-clone": [
+        1
+      ]
+    }
+  }
+}

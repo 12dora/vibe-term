@@ -234,6 +234,10 @@ bun scripts/complexity/gate.ts
 
 存量超标写在 `scripts/complexity/allowlist.json`（键为相对路径或 `相对路径:函数名`），只许缩小不许升高；降回默认阈值内的字段 / 条目直接删除。`--tighten` 按当前实测值收紧，并把新阈值下已有超标冻结成新条目。故意同构的文件对写在 `scripts/complexity/duplication-allowlist.json`（无序对，例如 `en.ts` ↔ `zh-cn.ts`）。`--report` 打印各指标计数与 top-10，不判定失败。新代码必须落在默认阈值内，不要往 allowlist 加条目。单测：`bun test scripts/complexity/gate.test.ts`（已编进 `test:unit`）。
 
+### 霰弹门禁
+
+`bun run lint` 的最后一步是 `bun scripts/ci/shotgun.ts`，查三类“改一处要同步改多处”的写法：函数克隆、重复的取值集合、登记过属主的规则被另写一份。扫描 `apps/` 与 `packages/` 的生产代码（范围与上面的复杂度门禁同口径，另跳过测试辅助文件）。存量冻结在仓库根的 `.shotgun-baseline.json`，只降不升，新增违规会失败；清理后用 `bun scripts/ci/shotgun.ts --update` 收紧。确属不同口径时，在被报的那一行或上一行写 `// 霰弹豁免：理由`（理由必填）。`scripts/vendor/shotgun-check.mjs` 是 EasyUI 的原样拷贝，不要手改。
+
 ## 注意事项
 
 - 单测不打真实 endpoint。登录流程用 `core/test-fakes.ts` 的假网关（用 `@vibeterm/shared/auth` 真造一个用户，服务端侧真验签名与 TOTP），HTTP 层用假 `fetch`。要打真实网关的用例按 `live-integration-tests.md` 的约定单独放。
