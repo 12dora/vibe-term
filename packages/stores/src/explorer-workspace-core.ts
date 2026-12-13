@@ -1,5 +1,7 @@
 // 文件管理器工作区的基础层：类型、常量、路径 / 分栏比例工具与只读选择器（纯函数，不依赖 zustand）。
 
+import { normalizePosixPath } from '@vibeterm/shared';
+
 /** 不带 node 前缀的应用路由（文件管理器恒挂在入口 node 的外壳下） */
 export { EXPLORER_ROUTE } from './explorer-route';
 export const EXPLORER_MAX_PANES = 3;
@@ -74,13 +76,7 @@ export function createExplorerId(): string {
 
 /** 解析 `.` / `..`、合并重复斜杠、去掉尾斜杠；结果恒以 '/' 开头 */
 export function normalizeExplorerPath(path: string): string {
-  const segments: string[] = [];
-  for (const segment of path.split('/')) {
-    if (segment === '' || segment === '.') continue;
-    if (segment === '..') segments.pop();
-    else segments.push(segment);
-  }
-  return `/${segments.join('/')}`;
+  return normalizePosixPath(path, { relative: false });
 }
 
 /** `path` 是否等于 `ancestor` 或位于其下（两者须已归一化） */

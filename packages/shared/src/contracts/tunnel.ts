@@ -8,7 +8,12 @@ export type TunnelMode = 'off' | 'quick' | 'named';
  * `none` 不设保护、`login` 账号密码登录（mesh 登录或本机登录）、`cloudflare` Cloudflare Access。
  * `null` 表示尚未选择（旧数据），前端按实际状态推导。
  */
-export type TunnelAccessMode = 'none' | 'login' | 'cloudflare';
+export const TUNNEL_ACCESS_MODES = ['none', 'login', 'cloudflare'] as const;
+export type TunnelAccessMode = (typeof TUNNEL_ACCESS_MODES)[number];
+
+export function isTunnelAccessMode(value: unknown): value is TunnelAccessMode {
+  return (TUNNEL_ACCESS_MODES as readonly unknown[]).includes(value);
+}
 
 /**
  * `degraded`：cloudflared 进程活着，但连接器没有任何已注册的边缘连接（由本地 metrics

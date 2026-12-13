@@ -1,3 +1,4 @@
+import { isTunnelAccessMode } from '@vibeterm/shared';
 import type { TunnelAccessMode, TunnelMode } from '@vibeterm/shared';
 import { eq } from 'drizzle-orm';
 import type { AuthDb } from '../auth/types';
@@ -40,8 +41,7 @@ function asMode(value: string | null | undefined): TunnelMode {
 }
 
 function asAccessMode(value: string | null | undefined): TunnelAccessMode | null {
-  if (value === 'none' || value === 'login' || value === 'cloudflare') return value;
-  return null;
+  return isTunnelAccessMode(value) ? value : null;
 }
 
 export class MemoryTunnelConfigStore implements TunnelConfigStoreLike {

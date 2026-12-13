@@ -1,3 +1,4 @@
+import { DEVICE_TYPES } from '@vibeterm/shared';
 import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
 
@@ -24,7 +25,13 @@ export const devices = sqliteTable(
     updatedAt: text('updated_at').notNull(),
   },
   (table) => [
-    check('devices_type_check', sql`${table.type} in ('local', 'ssh')`),
+    check(
+      'devices_type_check',
+      sql`${table.type} in (${sql.join(
+        DEVICE_TYPES.map((type) => sql.raw(`'${type}'`)),
+        sql.raw(', ')
+      )})`
+    ),
     check(
       'devices_auth_mode_check',
       sql`${table.authMode} in ('password', 'key', 'agent', 'configRef', 'auto')`

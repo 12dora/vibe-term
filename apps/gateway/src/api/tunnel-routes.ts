@@ -1,3 +1,4 @@
+import { isTunnelAccessMode } from '@vibeterm/shared';
 import type { TunnelAccessMode, TunnelActionRequest } from '@vibeterm/shared';
 import { MESH_VIA_SELF, getMeshRequestContext, requestDispatchContext } from '../mesh/mesh-deps';
 import { isPeerInboundRequest } from '../mesh/peer-request-marker';
@@ -47,7 +48,7 @@ function optionalAck(body: Record<string, unknown>): boolean | undefined {
 }
 
 function parseAccessMode(value: unknown): TunnelAccessMode {
-  if (value === 'none' || value === 'login' || value === 'cloudflare') return value;
+  if (isTunnelAccessMode(value)) return value;
   throw new TunnelError('invalid_request', 'accessMode must be none, login, or cloudflare');
 }
 

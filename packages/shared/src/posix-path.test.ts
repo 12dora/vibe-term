@@ -39,6 +39,16 @@ describe('normalizePosixPath', () => {
     expect(normalizePosixPath('a/../../img.png')).toBe('../img.png');
   });
 
+  it('边界输入：空串、根、点、越根、重复与尾斜杠', () => {
+    expect(normalizePosixPath('')).toBe('');
+    expect(normalizePosixPath('.')).toBe('');
+    expect(normalizePosixPath('/../..')).toBe('/');
+    expect(normalizePosixPath('//a//b/')).toBe('/a/b');
+    expect(normalizePosixPath('', { relative: false })).toBe('/');
+    expect(normalizePosixPath('..', { relative: false })).toBe('/');
+    expect(normalizePosixPath('a/../../b', { relative: false })).toBe('/b');
+  });
+
   it('relative 选项强制相对语义', () => {
     expect(normalizePosixPath('/a/b', { relative: true })).toBe('a/b');
     expect(normalizePosixPath('a/b', { relative: false })).toBe('/a/b');

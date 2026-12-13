@@ -1,6 +1,6 @@
 // settings 各组的请求体拼装。
 
-import { SITE_SETTING_CLI_KEYS } from '@vibeterm/shared';
+import { SITE_SETTING_CLI_KEYS, isTunnelAccessMode } from '@vibeterm/shared';
 import type { FlagValues } from './args';
 import { flagBool, flagString, flagStrings } from './args';
 import {
@@ -211,8 +211,6 @@ export const TUNNEL_ACTIONS = [
   'set_access_mode',
 ] as const;
 
-const ACCESS_MODES = new Set(['none', 'login', 'cloudflare']);
-
 function parseAccessRuleFlag(raw: string): { kind: 'email' | 'email_domain'; value: string } {
   const idx = raw.indexOf(':');
   if (idx <= 0) {
@@ -238,7 +236,7 @@ async function tunnelAccessFields(
   if (action === 'set_access_mode') {
     const accessMode = flagString(flags, 'access-mode');
     if (accessMode) {
-      if (!ACCESS_MODES.has(accessMode)) {
+      if (!isTunnelAccessMode(accessMode)) {
         throw new UsageError(`unknown --access-mode: ${accessMode}`, 'use none|login|cloudflare');
       }
       fields.accessMode = accessMode;

@@ -37,6 +37,10 @@ describe('path helpers', () => {
     expect(normalizeExplorerPath('')).toBe('/');
     expect(normalizeExplorerPath('/../..')).toBe('/');
     expect(normalizeExplorerPath('srv/app')).toBe('/srv/app');
+    expect(normalizeExplorerPath('.')).toBe('/');
+    expect(normalizeExplorerPath('..')).toBe('/');
+    expect(normalizeExplorerPath('//a//b/')).toBe('/a/b');
+    expect(normalizeExplorerPath('a/../../b')).toBe('/b');
   });
 
   test('isPathWithin is inclusive and segment-aware', () => {

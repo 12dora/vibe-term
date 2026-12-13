@@ -5,8 +5,8 @@
 // 用户没签过本机的 `notification-sink` 声明、或本机开关没打开，一律 404
 // （对方据此丢弃，不再重试）。
 
-import type { DeviceType, EventType, WebhookEvent } from '@vibeterm/shared';
-import { MESH_INTERNAL_NOTIFICATION_ROUTE, isEventType } from '@vibeterm/shared';
+import type { EventType, WebhookEvent } from '@vibeterm/shared';
+import { MESH_INTERNAL_NOTIFICATION_ROUTE, isDeviceType, isEventType } from '@vibeterm/shared';
 import { json, readJsonObjectBody } from '../api/http';
 import { type ApiRoute, route } from '../api/route';
 import { getSiteSettings } from '../db';
@@ -98,7 +98,7 @@ function parseDevice(raw: unknown): WebhookEvent['device'] | null {
   const row = raw as Record<string, unknown>;
   const id = cappedStr(row.id);
   const name = cappedStr(row.name);
-  const type = row.type === 'ssh' || row.type === 'local' ? (row.type as DeviceType) : null;
+  const type = isDeviceType(row.type) ? row.type : null;
   if (!id || !name || !type) return null;
   const host = cappedStr(row.host);
   return { id, name, type, ...(host ? { host } : {}) };

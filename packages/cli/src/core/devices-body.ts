@@ -1,12 +1,13 @@
 // 设备创建 / 编辑请求体：旗标镜像 GUI 表单字段。
 
+import { DEVICE_TYPES } from '@vibeterm/shared';
 import type { FlagValues } from './args';
 import { flagNumber, flagString } from './args';
 import { mergeBody, readSecretField, resolveJsonBody } from './cmd';
 import type { CliContext } from './context';
 import { UsageError } from './errors';
 
-const DEVICE_TYPES = new Set(['local', 'ssh']);
+const DEVICE_TYPE_SET = new Set<string>(DEVICE_TYPES);
 const AUTH_MODES = new Set(['password', 'key', 'agent', 'configRef', 'auto']);
 
 function setString(
@@ -34,7 +35,7 @@ function enumFlag(
 function applyDeviceFlags(flags: FlagValues): Record<string, unknown> {
   const body: Record<string, unknown> = {};
   setString(body, flags, 'name', 'name');
-  const type = enumFlag(flags, 'type', DEVICE_TYPES, '--type must be local|ssh');
+  const type = enumFlag(flags, 'type', DEVICE_TYPE_SET, '--type must be local|ssh');
   if (type) body.type = type;
   setString(body, flags, 'host', 'host');
   const port = flagNumber(flags, 'port');

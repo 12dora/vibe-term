@@ -5,6 +5,7 @@
 // Cloudflare Access 分支：凭证 → 允许访问的用户 → 应用状态；
 // API token 与 account id 只往服务端送一次，状态里永远只回「是否已保存」。
 
+import { TUNNEL_ACCESS_MODES } from '@vibeterm/shared';
 import type { LocalAuthStatus, TunnelAccessMode, TunnelStatusResponse } from '@vibeterm/shared';
 import {
   AlertDialog,
@@ -120,8 +121,6 @@ export function AccessStep({
   );
 }
 
-const ACCESS_MODES: TunnelAccessMode[] = ['none', 'login', 'cloudflare'];
-
 const ACCESS_MODE_ICON: Record<TunnelAccessMode, ReactNode> = {
   none: <ShieldOff className="size-4" />,
   login: <KeyRound className="size-4" />,
@@ -157,7 +156,7 @@ function AccessModeChooser({
         aria-label={t('settings.remoteAccess.steps.access.title')}
         data-testid="remote-access-access-mode-chooser"
       >
-        {ACCESS_MODES.map((value) => (
+        {TUNNEL_ACCESS_MODES.map((value) => (
           <ChoiceCard
             key={value}
             group="access-mode"

@@ -2,7 +2,7 @@
 // 纯函数 + 类型，不碰连接状态（连接在 mesh-events.ts）。
 
 import type { MeshNodeReach, MeshNodeTransport } from '@vibeterm/api-client/auth/index';
-import { wsBorsh } from '@vibeterm/shared';
+import { normalizeMeshNodeReach, wsBorsh } from '@vibeterm/shared';
 import { encodeBase64url } from '@vibeterm/shared/auth';
 import { relayPresenceOf, viaRelayOf } from './relay-extras';
 
@@ -82,10 +82,6 @@ function fromFromWire(from: number): 'browser' | 'node' | null {
   if (from === wsBorsh.RTC_SIGNAL_FROM_BROWSER) return 'browser';
   if (from === wsBorsh.RTC_SIGNAL_FROM_NODE) return 'node';
   return null;
-}
-
-function reachFromWire(reach: string | null): NodeReach {
-  return reach === 'lan' || reach === 'wan' || reach === 'relay' ? reach : null;
 }
 
 // 老 node 的帧里没有这两段，解出 `undefined`——与「新帧明确报告没有」（null）区分开，
@@ -199,7 +195,7 @@ export function decodeMeshFrame(data: Uint8Array): MeshFrame | null {
         payload: {
           nodeId: payload.nodeId,
           status,
-          reach: reachFromWire(payload.reach),
+          reach: normalizeMeshNodeReach(payload.reach),
           transport: transportFromWire(payload.transport),
           rttMs: rttFromWire(payload.rttMs),
           ...relayFromWire(payload),

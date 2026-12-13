@@ -1,4 +1,5 @@
 import { lstatSync, realpathSync } from 'node:fs';
+import { normalizePosixPath } from '@vibeterm/shared';
 import type { Device, FileErrorCode, FileStatResponse } from '@vibeterm/shared';
 import { getDeviceById } from '../db';
 import { statFile, tokenMutationDenied } from '../files/device-storage';
@@ -16,23 +17,6 @@ export type MkdirResult = FileOpResult<{ path: string; created: boolean }>;
 const MAX_MKDIR_SEGMENTS = 64;
 const MAX_MKDIR_PATH_BYTES = 4096;
 
-/** 与 `checkAndNormalize` 相同的词法规范化，但不做 local realpath（目标尚未存在）。 */
-function posixNormalize(p: string): string {
-  const isAbs = p.startsWith('/');
-  const out: string[] = [];
-  for (const seg of p.split('/')) {
-    if (seg === '' || seg === '.') continue;
-    if (seg === '..') {
-      if (out.length && out[out.length - 1] !== '..') out.pop();
-      else if (!isAbs) out.push('..');
-      continue;
-    }
-    out.push(seg);
-  }
-  const joined = out.join('/');
-  return isAbs ? `/${joined}` : joined;
-}
-
 function lexicalNormalize(
   rootPath: string,
   inputPath: string
@@ -40,8 +24,8 @@ function lexicalNormalize(
   if (!inputPath || inputPath.includes('\0') || !inputPath.startsWith('/')) {
     return { ok: false, code: 'invalid' };
   }
-  const normRoot = posixNormalize(rootPath);
-  const normPath = posixNormalize(inputPath);
+  const normRoot = normalizePosixPath(rootPath);
+  const normPath = normalizePosixPath(inputPath);
   const prefix = normRoot === '/' ? '/' : `${normRoot}/`;
   if (!(normPath === normRoot || normPath.startsWith(prefix))) {
     return { ok: false, code: 'outside_roots' };
@@ -69,7 +53,7 @@ function mkdirLocal(rootPath: string, absPath: string, recursive: boolean): Mkdi
   } catch {
     return fail('root_not_found');
   }
-  const segs = segmentsUnder(posixNormalize(rootPath), absPath);
+  const segs = segmentsUnder(normalizePosixPath(rootPath), absPath);
   if (segs.length === 0) return ok({ path: absPath, created: false });
 
   const existing = resolveAuthorizedDir(realRoot, segs, false);
@@ -114,7 +98,10 @@ async function createRemoteDir(
 ): Promise<MkdirResult> {
   const parentSegs = recursive ? [] : segs.slice(0, -1);
   const rel = recursive ? segs.join('/') : segs[segs.length - 1];
-  const parentAbs = parentSegs.reduce((dir, seg) => joinPosix(dir, seg), posixNormalize(rootPath));
+  const parentAbs = parentSegs.reduce(
+    (dir, seg) => joinPosix(dir, seg),
+    normalizePosixPath(rootPath)
+  );
   if (parentSegs.length > 0) {
     const parentSt = await statFile(rootId, parentAbs);
     if (!parentSt.ok) return fail(parentSt.code, parentSt.detail);
@@ -137,7 +124,7 @@ async function mkdirRemote(
 ): Promise<MkdirResult> {
   const existed = alreadyThere(await statFile(rootId, absPath), absPath);
   if (existed) return existed;
-  const segs = segmentsUnder(posixNormalize(rootPath), absPath);
+  const segs = segmentsUnder(normalizePosixPath(rootPath), absPath);
   if (segs.length === 0) return ok({ path: absPath, created: false });
   return createRemoteDir(rootId, rootPath, absPath, segs, recursive);
 }
@@ -145,7 +132,7 @@ async function mkdirRemote(
 /** 递归新建时，中间每一级将要新建（当前不存在）的目录也过同一道令牌闸门。 */
 function mkdirTouchesDenied(device: Device, rootPath: string, segs: readonly string[]): boolean {
   if (device.type !== 'local') return false;
-  let dir = posixNormalize(rootPath);
+  let dir = normalizePosixPath(rootPath);
   for (const seg of segs) {
     dir = joinPosix(dir, seg);
     if (pathExists(dir)) continue;
@@ -175,7 +162,7 @@ export async function mkdirUnderRoot(
 
   const lexical = lexicalNormalize(resolved.root.path, inputPath);
   if (!lexical.ok) return fail(lexical.code);
-  const segs = segmentsUnder(posixNormalize(resolved.root.path), lexical.path);
+  const segs = segmentsUnder(normalizePosixPath(resolved.root.path), lexical.path);
   if (exceedsMkdirCap(lexical.path, recursive, segs)) return fail('invalid');
   if (tokenMutationDenied(device, null, lexical.path)) return fail('permission_denied');
   if (mkdirTouchesDenied(device, resolved.root.path, segs)) return fail('permission_denied');

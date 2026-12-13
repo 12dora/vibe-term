@@ -1,3 +1,4 @@
+import { normalizeMeshNodeReach } from '@vibeterm/shared';
 import { debugLine } from './mesh-log';
 import type { PeerReach, PeerTransportKind } from './types';
 
@@ -14,7 +15,7 @@ const IPV4_MAPPED_HEX_RE = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i;
 
 /** 有实测 peer 路径即为可达；`wan` 与 `lan` 同等视为在线。 */
 export function isPeerReachable(reach: PeerReach | undefined): boolean {
-  return reach === 'lan' || reach === 'wan' || reach === 'relay';
+  return normalizeMeshNodeReach(reach) !== null;
 }
 
 export function rttChangedMaterially(

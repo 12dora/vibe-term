@@ -4,7 +4,16 @@
 import type { MeshPortReachCode, PortPurpose, PortRange } from '../net/port-plan';
 import type { MeshNodeOperation } from './system';
 
-export type MeshNodeReach = 'lan' | 'wan' | 'relay' | null;
+/** entry 到节点的到达路径分类；`null` 表示尚无实测路径。 */
+export const MESH_NODE_REACH_KINDS = ['lan', 'wan', 'relay'] as const;
+export type MeshNodeReach = (typeof MESH_NODE_REACH_KINDS)[number] | null;
+
+/** 线上/旧数据里的任意值收敛成 `MeshNodeReach`，未知值一律 `null`。 */
+export function normalizeMeshNodeReach(value: unknown): MeshNodeReach {
+  return (MESH_NODE_REACH_KINDS as readonly unknown[]).includes(value)
+    ? (value as MeshNodeReach)
+    : null;
+}
 export type MeshNodeTransport = 'ws-secure' | 'relay' | 'dc' | null;
 
 export const DIRECT_FAILURE_CODES = [

@@ -1,4 +1,4 @@
-import type { AccessTokenScope } from '@vibeterm/shared';
+import type { AccessTokenScope, MeshNodeReach } from '@vibeterm/shared';
 import type { LinkSession, LinkStream } from '@vibeterm/shared/link';
 import type { MeshUplinkCtlMessage } from '@vibeterm/shared/uplink';
 
@@ -62,7 +62,7 @@ export type UplinkState = 'offline' | 'connecting' | 'online';
  */
 export type PeerTransportKind = 'ws-secure' | 'relay' | 'dc';
 
-export type PeerReach = 'lan' | 'wan' | 'relay' | null;
+export type PeerReach = MeshNodeReach;
 
 export type DispatchContext = {
   uid: string | null;

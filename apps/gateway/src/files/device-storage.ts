@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { normalizePosixPath } from '@vibeterm/shared';
 import type {
   Device,
   FileContentResponse,
@@ -25,7 +26,7 @@ import {
   remoteFileHandle,
   statLocalPath,
 } from './local-fs';
-import { posixBasename, posixJoin, posixNormalize } from './posix-path';
+import { posixBasename, posixJoin } from './posix-path';
 import { enqueueDeviceJob } from './queue';
 import {
   type RsyncEntry,
@@ -93,8 +94,8 @@ export function checkAndNormalize(
   opts?: CheckNormalizeOpts
 ): { ok: true; path: string } | { ok: false; code: FileErrorCode } {
   if (!inputPath || !inputPath.startsWith('/')) return { ok: false, code: 'invalid' };
-  const normRoot = posixNormalize(rootPath);
-  const normPath = posixNormalize(inputPath);
+  const normRoot = normalizePosixPath(rootPath);
+  const normPath = normalizePosixPath(inputPath);
   const prefix = normRoot === '/' ? '/' : `${normRoot}/`;
   if (!(normPath === normRoot || normPath.startsWith(prefix))) {
     return { ok: false, code: 'outside_roots' };

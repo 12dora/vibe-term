@@ -49,7 +49,6 @@
     },
     "apps/fe/src/node/direct-diagnostics.ts": {
       "shotgun-valueset": [
-        1,
         1
       ]
     },
@@ -69,13 +68,11 @@
     },
     "apps/fe/src/node/merge-nodes.ts": {
       "shotgun-valueset": [
-        1,
         1
       ]
     },
     "apps/fe/src/node/mesh-events-codec.ts": {
       "shotgun-valueset": [
-        1,
         1
       ]
     },
@@ -85,11 +82,6 @@
       ]
     },
     "apps/fe/src/node/relay-extras.ts": {
-      "shotgun-valueset": [
-        1
-      ]
-    },
-    "apps/fe/src/pages/devices/device-snapshot-store.ts": {
       "shotgun-valueset": [
         1
       ]
@@ -210,7 +202,6 @@
     },
     "apps/fe/src/pages/settings/remote-access/access-step.tsx": {
       "shotgun-valueset": [
-        1,
         1
       ]
     },
@@ -253,14 +244,6 @@
         1
       ]
     },
-    "apps/gateway/src/api/file-mkdir.ts": {
-      "shotgun-clone": [
-        1
-      ],
-      "shotgun-valueset": [
-        1
-      ]
-    },
     "apps/gateway/src/api/llm.ts": {
       "shotgun-valueset": [
         1,
@@ -270,11 +253,6 @@
     "apps/gateway/src/api/system.ts": {
       "shotgun-valueset": [
         1,
-        1
-      ]
-    },
-    "apps/gateway/src/api/tunnel-routes.ts": {
-      "shotgun-valueset": [
         1
       ]
     },
@@ -350,14 +328,6 @@
         1
       ]
     },
-    "apps/gateway/src/files/delete-local.ts": {
-      "shotgun-clone": [
-        1
-      ],
-      "shotgun-valueset": [
-        1
-      ]
-    },
     "apps/gateway/src/files/device-storage.ts": {
       "shotgun-valueset": [
         1
@@ -376,15 +346,6 @@
     },
     "apps/gateway/src/files/move-types.ts": {
       "shotgun-valueset": [
-        1,
-        1
-      ]
-    },
-    "apps/gateway/src/files/posix-path.ts": {
-      "shotgun-clone": [
-        1
-      ],
-      "shotgun-valueset": [
         1
       ]
     },
@@ -399,7 +360,6 @@
         1
       ],
       "shotgun-valueset": [
-        1,
         1,
         1
       ]
@@ -469,11 +429,6 @@
     "apps/gateway/src/mesh/mesh-egress-proxy.ts": {
       "shotgun-valueset": [
         1,
-        1
-      ]
-    },
-    "apps/gateway/src/mesh/mesh-internal-notifications-routes.ts": {
-      "shotgun-valueset": [
         1
       ]
     },
@@ -718,11 +673,6 @@
         1
       ]
     },
-    "apps/gateway/src/tunnel/config-store.ts": {
-      "shotgun-valueset": [
-        1
-      ]
-    },
     "apps/gateway/src/tunnel/connector-health.ts": {
       "shotgun-clone": [
         1
@@ -963,7 +913,6 @@
     },
     "packages/cli/src/core/devices-body.ts": {
       "shotgun-valueset": [
-        1,
         1
       ]
     },
@@ -1027,11 +976,6 @@
     },
     "packages/cli/src/core/session-pop.ts": {
       "shotgun-clone": [
-        1
-      ]
-    },
-    "packages/cli/src/core/settings-body.ts": {
-      "shotgun-valueset": [
         1
       ]
     },
@@ -1104,20 +1048,12 @@
         1
       ]
     },
-    "packages/panels/src/device-management/events.ts": {
-      "shotgun-valueset": [
-        1
-      ]
-    },
     "packages/panels/src/explorer/browser-dom.ts": {
       "shotgun-valueset": [
         1
       ]
     },
     "packages/panels/src/explorer/chrome/crumb-model.ts": {
-      "shotgun-clone": [
-        1
-      ],
       "shotgun-valueset": [
         1
       ]
@@ -1285,14 +1221,6 @@
     },
     "packages/stores/src/agent-session-map.ts": {
       "shotgun-clone": [
-        1
-      ]
-    },
-    "packages/stores/src/explorer-workspace-core.ts": {
-      "shotgun-clone": [
-        1
-      ],
-      "shotgun-valueset": [
         1
       ]
     },

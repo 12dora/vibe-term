@@ -1,0 +1,8 @@
+{
+  "rules": [
+    {"name": "POSIX 路径词法规范化", "owner": "packages/shared/src/posix-path.ts::normalizePosixPath", "forbid": {"ignore": [["", "."]]}, "desc": "文件操作的路径折叠 . / .. / 重复斜杠只在这里写"},
+    {"name": "隧道访问控制方式", "owner": "packages/shared/src/contracts/tunnel.ts::TUNNEL_ACCESS_MODES", "desc": "none / login / cloudflare 的取值集合，校验与枚举一律引用"},
+    {"name": "节点到达路径分类", "owner": "packages/shared/src/contracts/mesh-node.ts::MESH_NODE_REACH_KINDS", "desc": "lan / wan / relay 的取值集合，线上值收敛走 normalizeMeshNodeReach"},
+    {"name": "设备类型", "owner": "packages/shared/src/contracts/devices.ts::DEVICE_TYPES", "desc": "local / ssh 的取值集合，校验与枚举一律引用"}
+  ]
+}

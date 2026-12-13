@@ -1,11 +1,15 @@
-import { type DeleteFilesResponse, FILE_OP_MAX_PATHS, type FileErrorCode } from '@vibeterm/shared';
+import {
+  type DeleteFilesResponse,
+  FILE_OP_MAX_PATHS,
+  type FileErrorCode,
+  normalizePosixPath,
+} from '@vibeterm/shared';
 import { getDeviceById } from '../db';
 import {
   type DeleteOutcome,
   type DeleteStatus,
   type DeleteTarget,
   deleteLocalTargets,
-  posixNormalize,
 } from '../files/delete-local';
 import { deleteRemoteTargets } from '../files/delete-remote';
 import { tokenMutationDenied } from '../files/device-storage';
@@ -24,7 +28,7 @@ interface DeletePlan {
 
 function planPath(normRoot: string, input: string): DeletePlan {
   if (!input.startsWith('/') || input.includes('\0')) return { path: input, rejected: 'invalid' };
-  const path = posixNormalize(input);
+  const path = normalizePosixPath(input);
   if (path === normRoot) return { path, rejected: 'invalid' };
   const prefix = normRoot === '/' ? '/' : `${normRoot}/`;
   if (!path.startsWith(prefix)) return { path, rejected: 'outside_roots' };
@@ -59,7 +63,7 @@ export async function deleteUnderRoot(
   const device = getDeviceById(resolved.root.deviceId);
   if (!device) return fail('device_not_found');
 
-  const rootPath = posixNormalize(resolved.root.path);
+  const rootPath = normalizePosixPath(resolved.root.path);
   const plans = paths.map((p) => {
     const plan = planPath(rootPath, p);
     if (!plan.rejected && tokenMutationDenied(device, plan.path, null)) {

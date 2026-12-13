@@ -7,6 +7,7 @@ import {
   type MoveFilesResponse,
   type RenameFileRequest,
   type RenameFileResponse,
+  normalizePosixPath,
 } from '@vibeterm/shared';
 import { getDeviceById } from '../db';
 import type { FileRootRecord } from '../db/file-roots';
@@ -23,7 +24,6 @@ import {
   posixBasename,
   posixDirname,
   posixJoin,
-  posixNormalize,
 } from '../files/move-types';
 import { type FileOpResult, fail, ok } from '../files/rsync-operation';
 import { t } from '../i18n';
@@ -52,10 +52,10 @@ function runBatch(device: Device, batch: MoveBatch): Promise<FileOpResult<MoveOu
 }
 
 function planItem(rootPath: string, input: string): PlannedItem {
-  const echoed = input.startsWith('/') ? posixNormalize(input) : input;
+  const echoed = input.startsWith('/') ? normalizePosixPath(input) : input;
   const lexical = lexicalInside(rootPath, input);
   if (!lexical.ok) return { path: echoed, code: lexical.code };
-  if (lexical.path === posixNormalize(rootPath)) return { path: lexical.path, code: 'invalid' };
+  if (lexical.path === normalizePosixPath(rootPath)) return { path: lexical.path, code: 'invalid' };
   const name = posixBasename(lexical.path);
   const item: MoveItem = {
     path: lexical.path,

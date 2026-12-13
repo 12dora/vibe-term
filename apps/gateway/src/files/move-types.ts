@@ -1,6 +1,6 @@
 // 移动 / 重命名的共享类型与纯函数，local / remote 两条实现共用。
 
-import type { FileErrorCode } from '@vibeterm/shared';
+import { type FileErrorCode, normalizePosixPath } from '@vibeterm/shared';
 import type { FileOpResult } from './rsync-operation';
 
 export interface MoveItem {
@@ -25,19 +25,6 @@ export interface MoveBatch {
 
 /** 与 `MoveBatch.items` 同序的逐项结果 */
 export type MoveOutcome = FileOpResult<undefined>;
-
-export function posixNormalize(p: string): string {
-  const out: string[] = [];
-  for (const seg of p.split('/')) {
-    if (seg === '' || seg === '.') continue;
-    if (seg === '..') {
-      out.pop();
-      continue;
-    }
-    out.push(seg);
-  }
-  return `/${out.join('/')}`;
-}
 
 export function posixJoin(dir: string, name: string): string {
   return dir === '/' ? `/${name}` : `${dir}/${name}`;
@@ -66,8 +53,8 @@ export function lexicalInside(
   if (!inputPath || inputPath.includes('\0') || !inputPath.startsWith('/')) {
     return { ok: false, code: 'invalid' };
   }
-  const normPath = posixNormalize(inputPath);
-  if (!isInsidePath(normPath, posixNormalize(rootPath))) {
+  const normPath = normalizePosixPath(inputPath);
+  if (!isInsidePath(normPath, normalizePosixPath(rootPath))) {
     return { ok: false, code: 'outside_roots' };
   }
   return { ok: true, path: normPath };

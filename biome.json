@@ -8,6 +8,7 @@
   "files": {
     "ignoreUnknown": false,
     "ignore": [
+      "shotgun-owners.json",
       "**/dist/**",
       "**/node_modules/**",
       "**/resources/fe-dist/**",

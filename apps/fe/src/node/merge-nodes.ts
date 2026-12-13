@@ -5,6 +5,7 @@
 
 import { SELF_NODE_ID } from '@vibeterm/api-client';
 import type { MeshNode, MeshNodeReach, MeshNodeTransport } from '@vibeterm/api-client/auth/index';
+import { normalizeMeshNodeReach } from '@vibeterm/shared';
 import type { MeshNodeOperation } from '@vibeterm/shared';
 import { bytesToHex, decodeBase64url, sha256 } from '@vibeterm/shared/auth';
 import { deriveNodeAddress } from './node-address';
@@ -101,10 +102,6 @@ export function isMeshNodePaused(node: unknown): boolean {
   return (node as { paused?: unknown }).paused === true;
 }
 
-function reachOf(reach: string | null | undefined): MeshNodeReach {
-  return reach === 'lan' || reach === 'wan' || reach === 'relay' ? reach : null;
-}
-
 function transportOf(transport: string | null | undefined): MeshNodeTransport {
   return transport === 'ws-secure' || transport === 'relay' || transport === 'dc'
     ? transport
@@ -147,7 +144,7 @@ function toAdmittedRow(node: MeshNode, context: MergeContext): NodeRow {
     publicKey: node.publicKey,
     fingerprint: publicKeyFingerprint(node.publicKey),
     online: node.online,
-    reach: reachOf(node.reach),
+    reach: normalizeMeshNodeReach(node.reach),
     ...path,
     address: admittedAddress(context, isSelf, path),
     version: node.version ?? null,

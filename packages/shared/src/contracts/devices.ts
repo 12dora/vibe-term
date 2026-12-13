@@ -1,6 +1,11 @@
 // 设备（本地 / SSH）契约
 
-export type DeviceType = 'local' | 'ssh';
+export const DEVICE_TYPES = ['local', 'ssh'] as const;
+export type DeviceType = (typeof DEVICE_TYPES)[number];
+
+export function isDeviceType(value: unknown): value is DeviceType {
+  return (DEVICE_TYPES as readonly unknown[]).includes(value);
+}
 export type AuthMode = 'password' | 'key' | 'agent' | 'configRef' | 'auto';
 
 const DEVICE_CONNECTION_ERROR_TYPES = [

@@ -6,6 +6,7 @@
 // 写入撞上配额时先淘汰最旧的再重试一次；节点从 mesh 列表消失后由页面调用 prune 清掉。
 
 import type { DeviceWithRuntime, DevicesResponse } from '@vibeterm/api-client';
+import { isDeviceType } from '@vibeterm/shared';
 import type { Device } from '@vibeterm/shared';
 
 const KEY_PREFIX = 'vibeterm:device-snapshot:';
@@ -175,7 +176,7 @@ function isDevice(value: unknown): value is Device {
   return (
     typeof row.id === 'string' &&
     typeof row.name === 'string' &&
-    (row.type === 'local' || row.type === 'ssh') &&
+    isDeviceType(row.type) &&
     typeof row.sortOrder === 'number'
   );
 }

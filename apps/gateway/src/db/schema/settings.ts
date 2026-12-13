@@ -1,4 +1,4 @@
-import { DEFAULT_TERMINAL_SHORTCUTS } from '@vibeterm/shared';
+import { DEFAULT_TERMINAL_SHORTCUTS, TUNNEL_ACCESS_MODES } from '@vibeterm/shared';
 import type { TerminalShortcutItem, TunnelAccessMode } from '@vibeterm/shared';
 import { sql } from 'drizzle-orm';
 import { check, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
@@ -130,7 +130,10 @@ export const tunnelConfig = sqliteTable(
     check('tunnel_config_mode_check', sql`${table.mode} in ('off', 'quick', 'named')`),
     check(
       'tunnel_config_access_mode_check',
-      sql`${table.accessMode} in ('none', 'login', 'cloudflare')`
+      sql`${table.accessMode} in (${sql.join(
+        TUNNEL_ACCESS_MODES.map((mode) => sql.raw(`'${mode}'`)),
+        sql.raw(', ')
+      )})`
     ),
   ]
 );

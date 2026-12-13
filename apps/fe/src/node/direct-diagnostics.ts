@@ -16,6 +16,7 @@ import type {
   MeshNodeReach,
   MeshNodeTransport,
 } from '@vibeterm/api-client/auth/index';
+import { normalizeMeshNodeReach } from '@vibeterm/shared';
 import type { DeviceLatencySample, TmuxState } from '@vibeterm/stores/tmux-state';
 import type { DirectDiagnostics } from '@vibeterm/ws-client/direct/types';
 import { resolveDirectDiagnostics } from '@vibeterm/ws-client/direct/types';
@@ -70,7 +71,7 @@ export function useNodeLink(nodeId: string): NodeLink {
   );
   if (!node) return UNREACHABLE_LINK;
   return {
-    reach: normalizeReach(node.reach),
+    reach: normalizeMeshNodeReach(node.reach),
     transport: normalizeTransport(node.transport),
     rttMs: typeof node.rttMs === 'number' && Number.isFinite(node.rttMs) ? node.rttMs : null,
     peerAddress: normalizeText(node.peerAddress),
@@ -128,10 +129,6 @@ function normalizeDirectFailure(
     dcCode: dc ? normalizeFailureCode(failure.dcCode) : null,
     dcParams: dc ? normalizeDcParams(failure.dcParams) : null,
   };
-}
-
-function normalizeReach(reach: string | null | undefined): MeshNodeReach {
-  return reach === 'lan' || reach === 'wan' || reach === 'relay' ? reach : null;
 }
 
 function normalizeTransport(transport: string | null | undefined): MeshNodeTransport {
