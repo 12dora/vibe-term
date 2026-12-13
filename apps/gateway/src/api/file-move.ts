@@ -55,7 +55,9 @@ function planItem(rootPath: string, input: string): PlannedItem {
   const echoed = input.startsWith('/') ? normalizePosixPath(input) : input;
   const lexical = lexicalInside(rootPath, input);
   if (!lexical.ok) return { path: echoed, code: lexical.code };
-  if (lexical.path === normalizePosixPath(rootPath)) return { path: lexical.path, code: 'invalid' };
+  if (lexical.path === normalizePosixPath(rootPath, { relative: false })) {
+    return { path: lexical.path, code: 'invalid' };
+  }
   const name = posixBasename(lexical.path);
   const item: MoveItem = {
     path: lexical.path,

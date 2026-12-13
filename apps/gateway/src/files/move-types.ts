@@ -53,8 +53,8 @@ export function lexicalInside(
   if (!inputPath || inputPath.includes('\0') || !inputPath.startsWith('/')) {
     return { ok: false, code: 'invalid' };
   }
-  const normPath = normalizePosixPath(inputPath);
-  if (!isInsidePath(normPath, normalizePosixPath(rootPath))) {
+  const normPath = normalizePosixPath(inputPath, { relative: false });
+  if (!isInsidePath(normPath, normalizePosixPath(rootPath, { relative: false }))) {
     return { ok: false, code: 'outside_roots' };
   }
   return { ok: true, path: normPath };
