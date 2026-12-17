@@ -467,6 +467,7 @@
       "moveToWindow": "Move into this window",
       "breakToWindow": "Break into new window",
       "memory": "Memory",
+      "memoryCache": "Reclaimable cache",
       "memoryOom": "OOM killed {{count}}×",
       "memoryLimitHigh": "Soft limit",
       "memoryLimitMax": "Hard limit",

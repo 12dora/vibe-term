@@ -33,6 +33,8 @@ export type WindowMemorySource = 'cgroup' | 'rss';
 export interface WindowMemorySample {
   windowId: string;
   current: number;
+  /** 可回收缓存字节数，旧节点缺省。 */
+  cache?: number;
   high: number;
   max: number;
   swapMax: number;
@@ -41,6 +43,10 @@ export interface WindowMemorySample {
   panes: number;
   sampledAt: number;
   source: WindowMemorySource;
+}
+
+export function windowMemoryInUse(sample: { current: number; cache?: number }): number {
+  return Math.max(0, sample.current - (sample.cache ?? 0));
 }
 
 export interface SessionsMemoryWindow extends WindowMemorySample {

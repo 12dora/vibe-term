@@ -187,6 +187,8 @@ export {
   WindowMemorySchema,
   WindowMemoryV2Schema,
   type WindowMemoryV2Wire,
+  WindowMemoryV3Schema,
+  type WindowMemoryV3Wire,
   type WindowMemoryWire,
 } from './window-memory';
 

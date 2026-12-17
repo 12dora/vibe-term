@@ -5,7 +5,7 @@ import { b } from '@zorsh/zorsh';
 
 // 拥有设备的网关按周期读取每个 pane 的 tmux-spawn-*.scope cgroup 内存文件，按窗口求和后下发；
 // 0 表示未设限（cgroup 值为 max）。宿主不支持（非 Linux / 无 cgroup v2 / 无 systemd --user）时不发。
-export const WindowMemorySchema = b.struct({
+const v1Fields = {
   deviceId: b.string(),
   windowId: b.string(),
   /** memory.current 求和（字节）。 */
@@ -24,8 +24,9 @@ export const WindowMemorySchema = b.struct({
   panes: b.u8(),
   /** 网关采样时刻（Unix ms）。 */
   sampledAt: b.u64(),
-});
+};
 
+export const WindowMemorySchema = b.struct(v1Fields);
 export type WindowMemoryWire = b.infer<typeof WindowMemorySchema>;
 
 /** 读数来源的 wire 值：cgroup 有限额，RSS 没有。 */
@@ -37,19 +38,14 @@ export const WINDOW_MEMORY_SOURCE_RSS = 1;
  * 以及 macOS）时网关回退到「pane 进程树 RSS 合计」，此时限额字段恒为 0 且不可用——`source` 是客户端
  * 区分「未设限」与「限不了」的唯一依据。borsh 解码容忍尾部多余字节，老客户端按 v1 schema 解此载荷仍然正确。
  */
-export const WindowMemoryV2Schema = b.struct({
-  deviceId: b.string(),
-  windowId: b.string(),
-  current: b.u64(),
-  high: b.u64(),
-  max: b.u64(),
-  swapMax: b.u64(),
-  oomKills: b.u32(),
-  oomFlag: b.bool(),
-  panes: b.u8(),
-  sampledAt: b.u64(),
+const v2Fields = {
+  ...v1Fields,
   /** 0 = cgroup（pane systemd scope），1 = 进程树 RSS 合计。 */
   source: b.u8(),
-});
+};
 
+export const WindowMemoryV2Schema = b.struct(v2Fields);
 export type WindowMemoryV2Wire = b.infer<typeof WindowMemoryV2Schema>;
+
+export const WindowMemoryV3Schema = b.struct({ ...v2Fields, cache: b.u64() });
+export type WindowMemoryV3Wire = b.infer<typeof WindowMemoryV3Schema>;

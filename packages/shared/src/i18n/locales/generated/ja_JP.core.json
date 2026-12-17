@@ -467,6 +467,7 @@
       "moveToWindow": "このウィンドウへ移動",
       "breakToWindow": "新しいウィンドウに分離",
       "memory": "メモリ",
+      "memoryCache": "解放可能なキャッシュ",
       "memoryOom": "OOM で {{count}} 回強制終了",
       "memoryLimitHigh": "ソフト上限",
       "memoryLimitMax": "ハード上限",

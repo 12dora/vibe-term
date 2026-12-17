@@ -1657,6 +1657,7 @@ export type TranslationKey =
   | 'window.moveToWindow'
   | 'window.breakToWindow'
   | 'window.memory'
+  | 'window.memoryCache'
   | 'window.memoryOom'
   | 'window.memoryLimitHigh'
   | 'window.memoryLimitMax'
