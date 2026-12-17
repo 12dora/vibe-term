@@ -199,7 +199,7 @@ mesh_secrets        PK(kind, epoch), kind CHECK in ('log','meta'), key_enc, crea
 | GET / HEAD | PoP 头有效（nonce 不记，入口的幂等重试能通过）或导航票据有效 |
 | WebSocket 升级 | `?pop=`（浏览器）或 PoP 头（CLI），目标为 `GET` + 升级路径 + 去掉 `pop` 的查询串；只在升级时证明，之后的周期复验只查 sid |
 
-失败统一 401 JSON：缺证明 `{ code: 'POP_REQUIRED' }`，证明无效 / 过期 / 重放 `{ code: 'POP_INVALID' }`；WS 以 4401 关闭，reason 为同名码。两者都不是登出：会话仍有效，客户端应重新签名（私钥丢失时才走重新登录）。登录 / challenge 等公开面、分享公开面、`/api/mesh-internal/*`、令牌请求与 standalone 开放模式不要求证明；公开面上证明失败按匿名处理。
+失败统一 401 JSON：缺证明 `{ code: 'POP_REQUIRED' }`，证明无效 / 过期 / 重放 `{ code: 'POP_INVALID' }`；WS 以 4401 关闭，reason 为同名码。两者都不是登出：会话仍有效，客户端应重新签名。本页面没有该会话绑定的私钥时（如 iOS 主屏应用继承了 Safari 的 cookie，或 IndexedDB 被系统清理而 cookie 仍在），浏览器端 `ApiClient` 把转发到 `/n/<id>/` 的 POP 拒绝归一为 `NODE_LOGIN_REQUIRED`，由节点会话自愈静默重登一次；入口自身则按全局 401 回登录页。登录 / challenge 等公开面、分享公开面、`/api/mesh-internal/*`、令牌请求与 standalone 开放模式不要求证明；公开面上证明失败按匿名处理。
 
 **导航票据**：`<img>`、`<video>`、下载链接、`window.open` 带不了请求头，改用票据。`POST /api/auth/nav`（需会话 + PoP 头）签发绑定 sid、10 分钟有效的票据：`b64url(exp_ms 8 字节大端 || HMAC-SHA256(navKey, sid || exp_ms))`；`navKey` 是每节点 32 字节随机数，首次使用时生成，存 `gateway_kv.session_nav_key`。本机响应 `Set-Cookie: vibeterm_n_self=…; HttpOnly; Path=/; SameSite=Lax; Max-Age=600`（https 加 `Secure`）；登出连同会话 cookie 一起清除。
 
