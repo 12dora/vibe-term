@@ -2,7 +2,8 @@
 //
 // 背景：入口站点换过 node id（离开 mesh → `relay join`）之后，浏览器手上仍留着按旧入口
 // 签发的 `vibeterm_s_<target>` cookie（兼容期仍接受旧名 `tmex_s_<target>`）。
-// 目标 node 的 via 校验不认它，一路回 401，而
+// 目标 node 的 via 校验不认它。类似地，PWA 可能只有 cookie，没有对应的 PoP 会话钥，
+// ApiClient 会把无法签名的转发请求收到的 PoP 拒绝也归为 NODE_LOGIN_REQUIRED。
 // `/api/mesh/nodes` 的 `loggedIn` 只表示「有没有这只 cookie」，门闸（`useNodeLoginGate`）
 // 因此永远判定「已登录」，不会再登一次——设备列表就一直加载失败。
 //
@@ -92,6 +93,14 @@ function settleLogin(
   return 'failed';
 }
 
+function joinRecovered(
+  outcome: NodeSessionRecoveryOutcome,
+  deps: NodeSessionRecoveryDeps
+): NodeSessionRecoveryOutcome {
+  if (outcome === 'recovered') deps.onRecovered?.();
+  return outcome;
+}
+
 /**
  * 处理一次每 node 请求的失败。只对 `NODE_LOGIN_REQUIRED` 动作，其余原样放过。
  *
@@ -120,7 +129,8 @@ export function recoverNodeSession(
 ): Promise<NodeSessionRecoveryOutcome> {
   if (nodeId === SELF_NODE_ID) return Promise.resolve('ignored');
   const running = inFlight.get(nodeId);
-  if (running) return running;
+  // 合并进别人发起的重登（如 WS 4401 先到）时，自己的回源也要跟着执行。
+  if (running) return running.then((outcome) => joinRecovered(outcome, deps));
   if (attempted.has(nodeId)) return Promise.resolve('skipped');
   attempted.add(nodeId);
 

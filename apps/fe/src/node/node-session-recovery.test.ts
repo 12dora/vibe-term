@@ -8,7 +8,9 @@ import { installWindowStorage } from '@vibeterm/stores/test-utils';
 
 installWindowStorage();
 
-const { ApiError, NODE_UNREACHABLE } = await import('@vibeterm/api-client');
+const { ApiClient, ApiError, NODE_UNREACHABLE, setRequestPopProvider, toApiError } = await import(
+  '@vibeterm/api-client'
+);
 const { getMeshNodesState, resetMeshNodesStateForTest, setMeshNodesStateForTest } = await import(
   './mesh-nodes'
 );
@@ -71,11 +73,29 @@ function loggedInOf(nodeId: string): boolean | undefined {
 }
 
 afterEach(() => {
+  setRequestPopProvider(null);
   resetMeshNodesStateForTest();
   resetNodeSessionRecoveryForTest();
 });
 
 describe('handleNodeApiError', () => {
+  test('只有节点 cookie、无法签名时，设备请求触发一次静默重登', async () => {
+    seedLoggedInNode();
+    setRequestPopProvider({ sign: () => null, canSign: () => false });
+    const client = new ApiClient(`/n/${NODE_A}`, async () =>
+      Response.json({ code: 'POP_REQUIRED' }, { status: 401 })
+    );
+    const error = await toApiError(await client.fetch('/api/devices'), 'failed');
+    const calls: string[] = [];
+    const login = async (id: string) => {
+      calls.push(id);
+      return { ok: true };
+    };
+    expect(await handleNodeApiError(NODE_A, error, { login })).toBe('recovered');
+    expect(await handleNodeApiError(NODE_A, error, { login })).toBe('skipped');
+    expect(calls).toEqual([NODE_A]);
+  });
+
   test('陈旧会话：重登一次并回源，登录态保持不变（不闪断）', async () => {
     seedLoggedInNode();
     const calls: string[] = [];
@@ -130,6 +150,33 @@ describe('handleNodeApiError', () => {
     expect(await first).toBe('recovered');
     expect(await second).toBe('recovered');
     expect(logins).toBe(1);
+  });
+
+  test('WS 先发起的重登在途时，设备请求合并进去，成功后同样回源', async () => {
+    seedLoggedInNode();
+    let logins = 0;
+    let release: () => void = () => undefined;
+    const login = () => {
+      logins += 1;
+      return new Promise<{ ok: boolean }>((resolve) => {
+        release = () => resolve({ ok: true });
+      });
+    };
+    let refetched = 0;
+
+    const fromWs = recoverNodeSession(NODE_A, { login });
+    const fromQuery = handleNodeApiError(NODE_A, loginRequired(), {
+      login,
+      onRecovered: () => {
+        refetched += 1;
+      },
+    });
+    release();
+
+    expect(await fromWs).toBe('recovered');
+    expect(await fromQuery).toBe('recovered');
+    expect(logins).toBe(1);
+    expect(refetched).toBe(1);
   });
 
   test('请求重新成功后解除记账，下一轮失效可以再自愈', async () => {

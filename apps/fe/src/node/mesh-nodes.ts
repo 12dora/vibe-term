@@ -134,7 +134,7 @@ export interface MeshPollingOptions extends PollingTimingOptions {
  *  - 重新可见时若距上次成功刷新已超过 `staleMs`，立刻补一次，不必等下一拍；
  *  - `/mesh/ws` 连上（含重连）后补一次：断流期间的事件已经错过了；
  *  - 收到列表里没有的 node 的事件时补一次：事件只改已知行，新成员得靠 REST 才进得来；
- *  - 某台 node 的会话失效（401 `NODE_LOGIN_REQUIRED`）时就地标未登录并补一次。
+ *  - 某台 node 的会话失效（401 `NODE_LOGIN_REQUIRED`）时补一次（不就地改 `loggedIn`，重登由 `node-session-recovery` 负责）。
  *
  * 后四条都走同一个节流窗口，一串事件最多换来一次 REST。所有刷新都经 `ensureFreshMeshNodes`：
  * 在途的那次请求可能早于变化发出，直接复用它会拿回一份仍然过时的响应。
