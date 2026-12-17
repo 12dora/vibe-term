@@ -173,6 +173,7 @@ const EXPECTED_RUNTIME_EXPORTS = [
   'toBCP47',
   'validateDeviceFolderName',
   'verifyReleaseSums',
+  'windowMemoryInUse',
   'withTimeout',
   'writeTextToClipboard',
   'wsBorsh',
