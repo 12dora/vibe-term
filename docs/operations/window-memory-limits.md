@@ -32,7 +32,11 @@ tmux ≥ 3.6（发行版带 systemd 支持）会给**每个 pane** 建独立的�
 
 ## 设计
 
-限额的粒度是 **pane 的 systemd scope**；窗口数字是各 pane 的合计。`current` / `oomKills` 按窗口求和；`high` / `max` / `swapMax` 取各 pane 里最小的非零值（同一窗口的 pane 共用一份配置；若不一致就显示更严的那档）。`0` 表示未设限（cgroup 文件为 `max`）。
+限额的粒度是 **pane 的 systemd scope**；窗口数字是各 pane 的合计。`current` / `cache` / `oomKills` 按窗口求和；`high` / `max` / `swapMax` 取各 pane 里最小的非零值（同一窗口的 pane 共用一份配置；若不一致就显示更严的那档）。`0` 表示未设限（cgroup 文件为 `max`）。
+
+进程退出后，文件页缓存和可回收的 slab 仍可能记在原 scope 上，导致空闲窗口长期显示高占用。采样器保留 `current` 原值，另从每个 scope 的 `memory.stat` 估算可回收缓存 `cache`（字节）。先取 `max(0, file − shmem) + slab_reclaimable`，再限制在 `[0, current]` 内，避免扣除共享内存或因采样时差扣得过多。读不到该文件、走 RSS 或没有读数的 pane 均记为 0。同一窗口混有 cgroup 与 RSS pane 时窗口标为 `rss`，但 `cache` 仍包含其中 cgroup pane 的缓存，消费方一律经 `windowMemoryInUse` 扣除，不要按来源跳过。
+
+徽标、提示首行和 CLI 的 `MEM` 统一用 `windowMemoryInUse` 计算窗口占用，即窗口总量扣除可回收缓存，最低为 0。旧节点缺少 `cache` 时按 0 处理。内核限额和 OOM 日志仍使用包含缓存的原始读数。
 
 ### scope 解析
 
@@ -51,7 +55,7 @@ tmux ≥ 3.6（发行版带 systemd 支持）会给**每个 pane** 建独立的�
 取不到进程表、或 pane 进程已经退出（合计为 0）→ `source=none`，该 pane 没有读数；一个窗口里所有 pane 都是 `none` 时**整窗不发帧**，
 客户端因此不渲染徽标，而不是显示 `0 B`。
 
-RSS 与 cgroup 读数口径不同：RSS 把父子共享页重复计了一点，也不含 page cache，通常比同一窗口的 cgroup 读数略小。界面会标明来源。
+RSS 与 cgroup 读数口径不同：RSS 把父子共享页重复计了一点，不计未映射的文件缓存。界面会标明来源。
 
 本地设备用 `Bun.spawn(['sh','-c', script])`（环境与 tmux 命令相同）。到时限（默认 10 s）后对 `sh` 及其子进程发 `SIGTERM`，500 ms 后再 `SIGKILL`，立刻以 `exitCode: 124`、`stderr: timeout` 返回，不等管道 EOF。SSH 设备把同一段 POSIX sh 送到远端执行（超时走 SSH exec 自己的时限）。同一设备同一时刻只跑一份采样脚本，上一轮没结束就跳过本 tick。
 
@@ -93,19 +97,19 @@ systemctl --user set-property --runtime <scope> MemoryHigh=<n>M MemoryMax=<n>M M
 
 网关把当前快照里的 `paneId<TAB>pid` 列表经 heredoc 喂给脚本（不在脚本里自己找 tmux socket）。脚本是 dash 兼容的 POSIX sh。
 
-第一行：`VTMEM 2 <uid> <limitsSupported:0|1> <reason>`，`reason` 为 `ok` | `no-cgroup2` | `no-user-systemd`。
+第一行：`VTMEM 3 <uid> <limitsSupported:0|1> <reason>`，`reason` 为 `ok` | `no-cgroup2` | `no-user-systemd`。
 `/sys/fs/cgroup/cgroup.controllers` 不存在 → `0 no-cgroup2`；`systemctl --user show-environment` 失败 → `0 no-user-systemd`；都过 → `1 ok`。
 **`limitsSupported=0` 不再提前退出，pane 行照常输出**（这时只有 RSS 兜底）。调用 `systemctl --user` 之前脚本会
 `export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$uid}"`，若 `DBUS_SESSION_BUS_ADDRESS` 未设则写成
 `unix:path=$XDG_RUNTIME_DIR/bus`（SSH 会话经常缺这两项）。
 
-随后每 pane 一行，TAB 分隔：
+随后每 pane 一行，严格为 11 列，TAB 分隔：
 
 ```
-paneId  pid  scope  current  high  max  swapMax  oomKill  managed  source
+paneId  pid  scope  current  high  max  swapMax  oomKill  managed  source  cache
 ```
 
-`scope` 不是 tmux-spawn 时为 `-`；数字是字节，cgroup `max` 写成 `0`；`swapMax` 在 `memory.swap.max` 不可读时写成 `?`（见上，比对时通配，不是 0）；`oomKill` 来自 `memory.events` 的 `oom_kill`；
+未匹配 pane scope 时，`scope` 为 `-`；数字是字节，cgroup `max` 写成 `0`；`swapMax` 在 `memory.swap.max` 不可读时写成 `?`（见上，比对时通配，不是 0）；`oomKill` 来自 `memory.events` 的 `oom_kill`；
 `managed=1` 表示 `memory.high` 已经不是 `max`；`source` 为 `cgroup` | `rss` | `none`（见上一节）。
 
 默认周期 5 s（可配 2–60 s）。连续 6 个 tick「有 pane 但一个都量不到」时，采样退避到 60 s 并停止发帧；
@@ -113,13 +117,13 @@ paneId  pid  scope  current  high  max  swapMax  oomKill  managed  source
 
 ### 实时数据：`WINDOW_MEMORY`（0x0107）
 
-拥有该设备的网关在 HELLO 里播报能力 `window-memory-v1` 与 `window-memory-v2`。每个已订阅该设备的会话会收到 Borsh 帧 `KIND_WINDOW_MEMORY = 0x0107`：
+拥有该设备的网关在 HELLO 里播报能力 `window-memory-v1`、`window-memory-v2` 与 `window-memory-v3`。每个已订阅该设备的会话会收到 Borsh 帧 `KIND_WINDOW_MEMORY = 0x0107`：
 
-`deviceId`、`windowId`、`current` / `high` / `max` / `swapMax`（`u64` 字节）、`oomKills`（`u32`）、`oomFlag`（bool）、`panes`（`u8`）、`sampledAt`（`u64` Unix ms）、`source`（`u8`：0 cgroup、1 rss）。
+`deviceId`、`windowId`、`current` / `high` / `max` / `swapMax`（`u64` 字节）、`oomKills`（`u32`）、`oomFlag`（bool）、`panes`（`u8`）、`sampledAt`（`u64` Unix ms）、`source`（`u8`：0 cgroup、1 rss）、`cache`（`u64` 字节）。
 
-`source` 是 2.8.0 追加在 v1 载荷尾部的第十一个字段，kind 没变：老客户端按 v1 schema 解新帧仍然正确，新客户端解不出 v2 就退回 v1 并把来源当作 `cgroup`。
+v2 在 v1 末尾追加 `source`，v3 再追加 `cache`，kind 不变。旧客户端仍可读取原有字段。新客户端按 v3、v2、v1 的顺序解码，缺少的 `cache` 按 0 处理，缺少的 `source` 按 `cgroup` 处理。
 
-`current` 变化不到 1 MiB 且其它字段没变时抑制；来源变了一定发；每个窗口至少每 30 s 心跳一帧。窗口从 snapshot 消失后，客户端自己丢掉对应条目。老客户端忽略未知 kind。协议细节见 [ws-borsh v1](../architecture/ws-borsh-v1-spec.md)。
+`current` 和 `cache` 的变化量都小于 1 MiB 且其它读数没变时抑制；来源变了一定发；每个窗口至少每 30 s 心跳一帧。窗口从 snapshot 消失后，客户端自己丢掉对应条目。老客户端忽略未知 kind。协议细节见 [ws-borsh v1](../architecture/ws-borsh-v1-spec.md)。
 
 ### OOM 粘性标记
 
@@ -160,28 +164,28 @@ HTTP（与其它设置路由同一套管理会话鉴权；可走 `/n/<nodeId>/` 
 
 CLI 快照（HTTP 不打宿主，读运行时缓存）：
 
-- `GET /api/sessions/memory` → `{ devices: [{ deviceId, deviceName, connected, supported, limitsSupported, windows: [{ windowId, windowName, panes, scopes, current, high, max, swapMax, oomKills, oomFlag, sampledAt, source, stale?, sampledAgeMs? }] }] }`。`connected` 是这台网关的 tmux 会话是否还连着，不是「有没有浏览器开着」。设备未挂上或 tmux 连接未打开 → `connected: false, supported: false, windows: []`，**不会**把 tracker 里上一份限额交出去；tracker 也已 `stop`，断开期间不再采样、不再 `set-property`。已连接时窗口列表来自最近一份 snapshot。`sampledAt > 0` 时每个窗口带 `sampledAgeMs`（网关自己的 `now - sampledAt`，和客户端时钟无关）。年龄超过 `max(6 × 采样周期, 60s)` 时再加 `stale: true`，**限额数字保持原值**，不写成 0。未采样（`sampledAt === 0`）不带年龄、也不标 stale。`supported` 仍是采样器判定。
+- `GET /api/sessions/memory` → `{ devices: [{ deviceId, deviceName, connected, supported, limitsSupported, windows: [{ windowId, windowName, panes, scopes, current, cache?, high, max, swapMax, oomKills, oomFlag, sampledAt, source, stale?, sampledAgeMs? }] }] }`。`connected` 是这台网关的 tmux 会话是否还连着，不是「有没有浏览器开着」。设备未挂上或 tmux 连接未打开 → `connected: false, supported: false, windows: []`，**不会**把 tracker 里上一份限额交出去；tracker 也已 `stop`，断开期间不再采样、不再 `set-property`。已连接时窗口列表来自最近一份 snapshot。`sampledAt > 0` 时每个窗口带 `sampledAgeMs`（网关自己的 `now - sampledAt`，和客户端时钟无关）。年龄超过 `max(6 × 采样周期, 60s)` 时再加 `stale: true`，**限额数字保持原值**，不写成 0。未采样（`sampledAt === 0`）不带年龄、也不标 stale。`supported` 仍是采样器判定。
 
 ## GUI
 
 ### 终端页右上角徽标
 
-`data-testid="window-memory-badge"`，紧挨延迟徽标（`DevicePage` 的 `PageActions`，`DeviceNodeBadges` 后面）。文案是当前窗口的 `current`（`formatBytes`，如 `1.2 GB`）。没有该窗口的样本（量不到、功能关闭、超过 90 s 没收到帧）整块不渲染。
+`data-testid="window-memory-badge"`，紧挨延迟徽标（`DevicePage` 的 `PageActions`，`DeviceNodeBadges` 后面）。主读数为扣除可回收缓存后的窗口占用 `inUse`（`formatBytes`，如 `1.2 GB`）。没有该窗口的样本（量不到、功能关闭、超过 90 s 没收到帧）整块不渲染。
 
 颜色（`data-tone`）：
 
 | 条件 | tone |
 | --- | --- |
 | `source = rss`（没有限额可比），且没有 OOM 标记 | `ok` |
-| `high == 0`，或 `current < 75% high`，且没有 OOM 标记 | `ok` |
-| `current ≥ 75% high` | `warn`（琥珀） |
-| `current ≥ high`，或 `oomFlag` | `blocked`（红，`border-destructive/40 text-destructive`） |
+| `high == 0`，或 `inUse < 75% high`，且没有 OOM 标记 | `ok` |
+| `75% high ≤ inUse < high` | `warn`（琥珀） |
+| `high > 0 且 inUse ≥ high`，或 `oomFlag` | `blocked`（红，`border-destructive/40 text-destructive`） |
 
 `oomFlag` 时再加红点 `window-memory-oom-dot`，即使当前用量已经掉下来也保持红色。
 
 浮层内容按来源分两种：
 
-- `source = cgroup`：当前用量 / 软限额 / 硬限额 / 交换限额（`0` 显示 `∞`），以及「OOM 已杀 N 次」。
+- `source = cgroup`：当前占用 / 软限额 / 硬限额 / 交换限额（`0` 显示 `∞`），以及「OOM 已杀 N 次」。可回收缓存达到 64 MiB 时，在当前占用下方另列一行缓存大小。
 - `source = rss`：当前用量，加两行——「窗口限额：此宿主不支持（需 tmux ≥ 3.6）」与「读数来源：进程树 RSS 合计」。
   不要把这里的 `0` 显示成 `∞`：那会把「限不了」说成「没限」。
 
@@ -229,7 +233,7 @@ vibeterm settings memory get
 vibeterm settings memory set [--enabled on|off] [--high <MB>] [--max <MB>] [--swap-max <MB>] [--interval <sec>]
 ```
 
-- `sessions`：先 `GET /api/sessions/memory`。`connected: true` 的设备直接用 HTTP 行；`connected: false` 的设备会再开一条设备 WS（与 `tmux ls` 同类）补窗口列表。带 `--memory` 时这条会话会等到每个窗口都有 `window-memory` 样本，或 `2 × sampleIntervalSec + 3 s` 耗尽（间隔取 `GET /api/settings/window-memory`）；HELLO 没有 `window-memory-v1` 或等不到样本则 `supported: false`、内存列为 `-`。同时最多 4 台设备开 WS。人读表列为 `DEVICE`、`WINDOW`（`@id name`）、`PANES`；`--memory` 再加 `SCOPE`（第一个 scope，多个时 `+N`，没有为 `-`）、`SOURCE`（`cgroup` / `RSS`）、`MEM`（当前用量）、`HIGH` / `MAX`（`0` 为 `∞`）、`OOM`（次数；`oomFlag` 时后缀 `!`）。下列窗口的 `SOURCE` / `MEM` / `HIGH` / `MAX` / `OOM` 一律为 `-`：未采样（`sampledAt === 0`）；`stale: true`；带了 `sampledAgeMs` 且大于 `max(6 × 采样周期, 60s)`；没有 `sampledAgeMs` 的旧目标（2.7.x / 2.8.0）以及只从 WS 补出来的行上，`sampledAt` 相对本机时钟早于同一阈值**再加 60 s 时钟偏差**才隐藏。这 60 s 只加在这条跨机比较上（和设置页徽标的退路同一余量）；带了 `sampledAgeMs` 时仍按网关给的年龄，不加余量。过期行不把几天前的 high/max 印成 `∞` 或具体 GiB。有 `sampledAgeMs` 时以它为准，不用本机时钟和节点的 `sampledAt` 对表。`limitsSupported: false` 的设备在 `--memory` 模式下于其行后打印 `(limits unavailable)`；能限额但采不到读数（`supported: false`）则打印 `(cannot sample memory)`，两条不会叠印。非 TTY 默认 JSON（与 `exec` 相同）。`--json` 打填过 WS 之后的 payload（不是裸 HTTP 响应；未采样窗口不带 `source`）。
+- `sessions`：先 `GET /api/sessions/memory`。`connected: true` 的设备直接用 HTTP 行；`connected: false` 的设备会再开一条设备 WS（与 `tmux ls` 同类）补窗口列表。带 `--memory` 时这条会话会等到每个窗口都有 `window-memory` 样本，或 `2 × sampleIntervalSec + 3 s` 耗尽（间隔取 `GET /api/settings/window-memory`）；HELLO 没有 `window-memory-v1` 或等不到样本则 `supported: false`、内存列为 `-`。同时最多 4 台设备开 WS。人读表列为 `DEVICE`、`WINDOW`（`@id name`）、`PANES`；`--memory` 再加 `SCOPE`（第一个 scope，多个时 `+N`，没有为 `-`）、`SOURCE`（`cgroup` / `RSS`）、`MEM`（扣除可回收缓存后的占用）、`HIGH` / `MAX`（`0` 为 `∞`）、`OOM`（次数；`oomFlag` 时后缀 `!`）。下列窗口的 `SOURCE` / `MEM` / `HIGH` / `MAX` / `OOM` 一律为 `-`：未采样（`sampledAt === 0`）；`stale: true`；带了 `sampledAgeMs` 且大于 `max(6 × 采样周期, 60s)`；没有 `sampledAgeMs` 的旧目标（2.7.x / 2.8.0）以及只从 WS 补出来的行上，`sampledAt` 相对本机时钟早于同一阈值**再加 60 s 时钟偏差**才隐藏。这 60 s 只加在这条跨机比较上（和设置页徽标的退路同一余量）；带了 `sampledAgeMs` 时仍按网关给的年龄，不加余量。过期行不把几天前的 high/max 印成 `∞` 或具体 GiB。有 `sampledAgeMs` 时以它为准，不用本机时钟和节点的 `sampledAt` 对表。`limitsSupported: false` 的设备在 `--memory` 模式下于其行后打印 `(limits unavailable)`；能限额但采不到读数（`supported: false`）则打印 `(cannot sample memory)`，两条不会叠印。非 TTY 默认 JSON（与 `exec` 相同）。`--json` 保留 `current` 和 `cache` 字节原值，输出经 WS 补齐的 payload（不是裸 HTTP 响应；未采样窗口不带 `source`）。
 - `settings memory`：`GET/PUT /api/settings/window-memory`。`set` 先 GET 再按旗标合并后整包 PUT；非法整数 / 越界 / `high > max` 为用法错误（退出码 2）。尊重全局 `--node`。人读为 `key  value` 行。
 
 用法细节见 [命令行使用手册](./cli-usage.md)。
@@ -264,12 +268,12 @@ SSH 设备上若用户级 systemd 其实可用，但会话缺 `XDG_RUNTIME_DIR` 
 
 - `set-property --runtime` 不持久，scope 随 pane 消亡；不要指望重启后属性还在 unit 文件里。把某一档改成 `0`、三个都改成 `0`、或关掉功能，只会给**当前读数等于 VibeTerm 记过的某一档**的 scope（含本 server 的孤儿 `tmux-spawn-*.scope`）写 `infinity`。用户自己用 drop-in 或 `set-property` 设的其它数字留着。退出码 0 不算数，下一次采样读到的 cgroup 文件才算；读数仍有限就退避再试，不会每 5 秒重写。
 - 采样脚本硬超时默认 10 s，超时 `exit 124`；不要把挂死的 `ps` / `systemctl show` 当成采样成功。写入限额的 `set-property` 不走这一个 10 s：按最多 8 个 scope 分段，每段 `min(10s + N×1s, 60s)`，124 只把没打出 `VTSET` 行的 scope 算超时。
-- **`MemoryHigh`（软限额）**：内核开始回收 / 限速该 cgroup 的内存页，**不杀进程**。徽标在 ≥ 75% 时变黄，就是在逼近这一档。
+- **`MemoryHigh`（软限额）**：内核开始回收 / 限速该 cgroup 的内存页，**不杀进程**。徽标按扣除缓存后的占用比色，无法据此判断内核是否已经开始回收。
 - **`MemoryMax`（硬限额）**：用量越过上限后由内核 OOM 杀掉 pane 内进程。配合 [tmux 进程存活](./tmux-process-survival.md) 里的 `DefaultOOMPolicy=continue`：被杀的是超限进程，systemd **不会**因此拆掉整个 scope、把还活着的 shell 一起停掉。没有 `continue` 时，一次 OOM 仍可能让整窗消失。
 - SSH 设备上的脚本在**远端**跑，限额套的是远端 pane 的 scope，不是跑网关的那台机器。
 - 需要用户级 systemd 会话：该 Unix 用户得能 `systemctl --user`。未登录且未 `loginctl enable-linger` 时，采样脚本会把该设备判为限不了额（读数仍走 RSS）。
 - **RSS 兜底只是读数，不是限额**：它不会阻止任何进程吃内存。要真正限住，宿主得升到 tmux ≥ 3.6（带 systemd 支持）。
-- RSS 合计会把父子进程共享的页重复计一点，也不含 page cache，与同一窗口的 cgroup 读数不完全可比；跨机器对比数字前先看徽标提示里的来源。
+- RSS 合计会把父子进程共享的页重复计一点，不计未映射的文件缓存，与同一窗口的 cgroup 读数不完全可比；跨机器对比数字前先看徽标提示里的来源。
 - 关窗前 `stop` 的是 VibeTerm 已知的 scope；从未被采样到的失控进程（例如在 VibeTerm 连上之前就建好、又读不到 pid 的 pane）不在此列。
 
 ## 只读排查
@@ -316,7 +320,7 @@ ps -Ao pid=,ppid=,rss= | awk -v t=<pane_pid> '{kb[$1]=$3;ch[$2]=ch[$2]" "$1} END
 - [ ] 限额改为 `0` 后，`systemctl --user show <scope> -p MemoryHigh,MemoryMax,MemorySwapMax` 应回到 `infinity`。
 - [ ] `enabled` 关掉或三项都是 0：采样仍按原周期走；只有当前限额等于 VibeTerm 套过的某一档的 scope（含本 server 的孤儿）被写成 `infinity`。其它上限不动。对得上的 scope 在 cgroup 读回无限之前会按退避重试，读数对不上或已经无限就停。样本超过 `max(6 × 周期, 60s)` 时 HTTP 带 `stale: true` 和 `sampledAgeMs`，限额数字保留原值；`sessions --memory` 把这一行的 SOURCE/MEM/HIGH/MAX/OOM 打成 `-`。
 - [ ] 关窗后对应 `tmux-spawn-*.scope` 消失，失控子进程不再留在后台。
-- [ ] 终端页当前窗口有样本时出现 `window-memory-badge`；用量过软限额 75% 变黄，过软限额或有 OOM 标记变红。
+- [ ] 终端页当前窗口有样本时出现 `window-memory-badge`；扣除缓存后占用达到软限额的 75% 变黄，达到软限额或有 OOM 标记变红。
 - [ ] 设置页 `terminal-memory-limits` 保存后 `GET /api/settings/window-memory` 与表单一致；非法输入（`high > max`、非整数）拒绝且不写库。
 - [ ] `vibeterm sessions --memory` 与 GUI 徽标同一窗口的 `MEM` / `HIGH` / `MAX` / `OOM` 对得上；未连接的设备能列出窗口（`--memory` 会等样本）；`--json` 为填过 WS 之后的 payload。
 - [ ] macOS 或无 cgroup v2 的设备：徽标**有**读数（进程树 RSS），提示里写明限额不可用；`sessions --memory` 的 `SOURCE` 为 `RSS`、设备行下有 `(limits unavailable)`。
