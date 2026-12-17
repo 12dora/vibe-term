@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { POP_HEADER } from '@vibeterm/shared/http/mesh-headers';
-import { ApiClient, type RequestPopProvider, setRequestPopProvider } from './client';
+import {
+  ApiClient,
+  type RequestPopProvider,
+  isNodeLoginRequiredError,
+  setRequestPopProvider,
+  toApiError,
+} from './client';
 import { FakeXhr, resetFakeXhr } from './fake-xhr.testing';
 
 const NODE = 'a'.repeat(32);
@@ -94,7 +100,7 @@ describe('POP 类 401：重签重试一次', () => {
     const p = provider();
     setRequestPopProvider(p);
     const { calls, transport } = recordingTransport([popBody('POP_INVALID'), new Response('ok')]);
-    const res = await new ApiClient('', transport).fetch('/api/x', {
+    const res = await new ApiClient(`/n/${NODE}`, transport).fetch('/api/x', {
       method: 'POST',
       body: '{"a":1}',
     });
@@ -169,5 +175,69 @@ describe('POP 类 401：重签重试一次', () => {
       'proof-1',
       'proof-2',
     ]);
+  });
+});
+
+describe('转发节点缺少 PoP 会话钥', () => {
+  beforeEach(() => {
+    setRequestPopProvider(provider({ sign: () => null, canSign: () => false }));
+  });
+
+  for (const code of ['POP_REQUIRED', 'POP_INVALID']) {
+    test(`${code} 归为路径所属节点需登录，保留原错误码`, async () => {
+      const rejection = popBody(code);
+      rejection.headers.set('content-length', String(JSON.stringify({ code }).length));
+      const { calls, transport } = recordingTransport([rejection]);
+      const res = await new ApiClient(`/n/${NODE}`, transport).fetch('/api/devices');
+      expect(calls).toHaveLength(1);
+      expect(res.status).toBe(401);
+      expect(res.headers.get('content-type')).toBe('application/json');
+      expect(res.headers.has('content-length')).toBe(false);
+      const error = await toApiError(res, 'failed');
+      expect(isNodeLoginRequiredError(error)).toBe(true);
+      expect(error.nodeId).toBe(NODE);
+      expect(error.error).toBe(code);
+    });
+
+    test(`入口自身保留 ${code}`, async () => {
+      const rejection = popBody(code);
+      const { transport } = recordingTransport([rejection]);
+      expect(await new ApiClient('', transport).fetch('/api/devices')).toBe(rejection);
+    });
+  }
+
+  test('绝对 URL 从 pathname 提取节点', async () => {
+    const { transport } = recordingTransport([popBody('POP_REQUIRED')]);
+    const client = new ApiClient(`https://entry.invalid/n/${NODE}`, transport);
+    const res = await client.fetch('/api/devices?limit=1');
+    expect(await res.json()).toEqual({
+      code: 'NODE_LOGIN_REQUIRED',
+      nodeId: NODE,
+      error: 'POP_REQUIRED',
+    });
+  });
+
+  test('流式请求不重放，仍能识别节点需登录', async () => {
+    const { calls, transport } = recordingTransport([popBody('POP_INVALID')]);
+    const res = await new ApiClient(`/n/${NODE}`, transport).fetch('/api/x', {
+      method: 'POST',
+      body: new ReadableStream(),
+    } as RequestInit);
+    expect(calls).toHaveLength(1);
+    expect(isNodeLoginRequiredError(await toApiError(res, 'failed'))).toBe(true);
+  });
+
+  test('XHR 上传同样识别节点需登录', async () => {
+    resetFakeXhr(() => ({ status: 401, body: '{"code":"POP_REQUIRED"}' }));
+    const res = await new ApiClient(`/n/${NODE}`).upload('/api/u', { body: new Blob(['a']) });
+    expect(FakeXhr.instances).toHaveLength(1);
+    expect(isNodeLoginRequiredError(await toApiError(res, 'failed'))).toBe(true);
+  });
+
+  test('未注册提供方时保留转发响应', async () => {
+    setRequestPopProvider(null);
+    const rejection = popBody('POP_REQUIRED');
+    const { transport } = recordingTransport([rejection]);
+    expect(await new ApiClient(`/n/${NODE}`, transport).fetch('/api/devices')).toBe(rejection);
   });
 });

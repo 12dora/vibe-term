@@ -60,7 +60,12 @@ describe('POP 类 401 的会话拦截', () => {
 
   test('钥没了：转发 node 只派发该 node 的登录事件，不踢整页', async () => {
     const { events, navigated, off } = setup(false);
-    await popClient('POP_INVALID', `/n/${NODE}`).fetch('/api/devices');
+    const res = await popClient('POP_INVALID', `/n/${NODE}`).fetch('/api/devices');
+    expect(await res.json()).toEqual({
+      code: 'NODE_LOGIN_REQUIRED',
+      nodeId: NODE,
+      error: 'POP_INVALID',
+    });
     await flush();
     off();
     expect(events).toEqual([{ nodeId: NODE, scope: 'node', path: `/n/${NODE}/api/devices` }]);

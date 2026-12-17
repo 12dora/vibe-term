@@ -3,17 +3,11 @@
 //   * `/n/:id/*` 转发回来的 401 `{code:'NODE_LOGIN_REQUIRED', nodeId}` → 只派发事件，
 //     由该 node 所在的行/侧边栏显示「登录此节点」，绝不把整页踢去登录页。
 //   * 登录仪式自身的 401 → 什么都不做，见 `isLoginCeremonyPath`。
-//   * `POP_REQUIRED` / `POP_INVALID`：能替该 node 签名时不是「登出」（`ApiClient` 已重签重试过一次，
-//     剩下的错误交给调用方展示）；会话钥已丢失或该 node 的会话不是这把钥登的，与会话过期同义，走下面同样的登录流程。
+//   * `POP_REQUIRED` / `POP_INVALID`：能签名时不派发事件；无法签名时，ApiClient 已将
+//     转发请求的拒绝归为 NODE_LOGIN_REQUIRED，入口自身仍按全局 401 处理。
 
-import {
-  type ResponseHook,
-  addResponseHook,
-  getRequestPopProvider,
-  isPopErrorCode,
-  urlPathname,
-} from '../client';
-import { SELF_NODE_ID, isValidNodeId } from '../node-url';
+import { type ResponseHook, addResponseHook, classifyPopRejection, urlPathname } from '../client';
+import { SELF_NODE_ID, parseNodeIdFromPath } from '../node-url';
 import { NODE_LOGIN_REQUIRED } from './types';
 
 export const AUTH_REQUIRED_EVENT = 'auth:required';
@@ -96,16 +90,7 @@ function goToLogin(): void {
  * 否则每 node runtime 的相对路径会被误判成 self。
  */
 export function nodeIdFromPath(path: string): string {
-  const match = /^\/n\/([^/?#]+)(?:[/?#]|$)/.exec(urlPathname(path));
-  if (!match) return SELF_NODE_ID;
-  let raw: string;
-  try {
-    raw = decodeURIComponent(match[1]);
-  } catch {
-    return SELF_NODE_ID;
-  }
-  // 不是规范 node id 的前缀不可信，按 self 处理（真正的路径拼接侧已由 assertNodeId 拦截）。
-  return isValidNodeId(raw) ? raw : SELF_NODE_ID;
+  return parseNodeIdFromPath(urlPathname(path));
 }
 
 /**
@@ -177,7 +162,7 @@ export async function handleUnauthorized(res: Response, path: string): Promise<v
     emit({ nodeId: resolveNodeLoginTarget(body.nodeId, path), scope: 'node', path });
     return;
   }
-  if (isPopErrorCode(body.code) && getRequestPopProvider()?.canSign(path)) return;
+  if (classifyPopRejection(body.code, path) === 'answerable') return;
   const nodeId = nodeIdFromPath(path);
   if (nodeId !== SELF_NODE_ID) {
     // 没有 code 的转发 401 同样只影响该 node。

@@ -4,6 +4,7 @@
 import { POP_HEADER } from '@vibeterm/shared/http/mesh-headers';
 import { adaptiveDeadlineMs } from '@vibeterm/shared/net';
 import { NODE_LOGIN_REQUIRED } from './auth/types';
+import { SELF_NODE_ID, parseNodeIdFromPath } from './node-url';
 import { type UploadInit, type XhrCtor, xhrUpload } from './xhr-upload';
 
 export type { UploadInit } from './xhr-upload';
@@ -151,29 +152,41 @@ export function getRequestPopProvider(): RequestPopProvider | null {
   return popProvider;
 }
 
-async function isPopRejection(res: Response): Promise<boolean> {
-  if (res.status !== 401) return false;
-  try {
-    const body = (await res.clone().json()) as { code?: unknown } | null;
-    return isPopErrorCode(body?.code);
-  } catch {
-    return false;
-  }
+export function classifyPopRejection(
+  code: unknown,
+  url: string,
+  provider = popProvider
+): 'answerable' | 'unanswerable' | null {
+  if (!provider || !isPopErrorCode(code)) return null;
+  return provider.canSign(url) ? 'answerable' : 'unanswerable';
 }
 
 function isReplayableBody(body: unknown): boolean {
   return typeof ReadableStream === 'undefined' || !(body instanceof ReadableStream);
 }
 
-async function retryOnPopRejection(
+async function settleUnauthorized(
   provider: RequestPopProvider,
   target: { method: string; url: string },
   res: Response,
-  send: (pop: string | null) => Promise<Response>
+  retry?: (pop: string) => Promise<Response>
 ): Promise<Response> {
-  if (!(await isPopRejection(res))) return res;
+  const code = (await readErrorEnvelope(res.clone()))?.code;
+  const rejection = classifyPopRejection(code, target.url, provider);
+  if (rejection === 'unanswerable') {
+    // 转发 cookie 仍在，但本页没有对应的钥，交给节点会话自愈。
+    const nodeId = parseNodeIdFromPath(urlPathname(target.url));
+    if (nodeId === SELF_NODE_ID) return res;
+    return new Response(JSON.stringify({ code: NODE_LOGIN_REQUIRED, nodeId, error: code }), {
+      status: 401,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+  if (!rejection || !retry) return res;
   const proof = await provider.sign(target.method, target.url);
-  return proof === null ? res : send(proof);
+  if (proof === null) return res;
+  const next = await retry(proof);
+  return next.status === 401 ? settleUnauthorized(provider, target, next) : next;
 }
 
 /**
@@ -190,9 +203,10 @@ function sendSigned(
   if (!provider) return send(null);
   const first = provider.sign(method, url);
   const attempt = first === null ? send(null) : first.then(send);
-  if (!replayable) return attempt;
   return attempt.then((res) =>
-    res.status === 401 ? retryOnPopRejection(provider, { method, url }, res, send) : res
+    res.status === 401
+      ? settleUnauthorized(provider, { method, url }, res, replayable ? send : undefined)
+      : res
   );
 }
 
