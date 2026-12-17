@@ -60,6 +60,7 @@ function applyState(index: number): PaneMemoryState {
       paneId: `%${index}`,
       pid: 10 + index,
       scope,
+      cache: 0,
       current: 1,
       high: 0,
       max: 0,

@@ -18,6 +18,7 @@ function aggregate(windowId = '@1'): WindowMemoryAggregate {
     windowName: 'main',
     panes: 1,
     scopes: ['tmux-spawn-aaa.scope'],
+    cache: 0,
     current: 1024,
     high: 8192,
     max: 12288,

@@ -1,6 +1,6 @@
 import type { PaneMemorySource, PaneScopeSample } from './types';
 
-const HEADER_RE = /^VTMEM 2 (\d+) ([01]) (ok|no-cgroup2|no-user-systemd)$/;
+const HEADER_RE = /^VTMEM 3 (\d+) ([01]) (ok|no-cgroup2|no-user-systemd)$/;
 const SCOPE_RE = /^(?:-)$|^(?:tmux-spawn|vibeterm-pane)-[^/\t]+\.scope$/;
 const SOURCE_RE = /^(cgroup|rss|none)$/;
 
@@ -38,7 +38,7 @@ function parseSwapMax(raw: string): { swapMax: number; swapUnknown?: boolean } {
 
 function parsePaneLine(line: string): PaneScopeSample {
   const fields = line.split('\t');
-  if (fields.length !== 10) {
+  if (fields.length !== 11) {
     throw new SamplerParseError(`invalid pane line: ${line}`);
   }
   const [
@@ -52,6 +52,7 @@ function parsePaneLine(line: string): PaneScopeSample {
     oomRaw,
     managedRaw,
     sourceRaw,
+    cacheRaw,
   ] = fields;
   if (!paneId) {
     throw new SamplerParseError(`invalid pane id: ${line}`);
@@ -70,6 +71,7 @@ function parsePaneLine(line: string): PaneScopeSample {
     pid: parseUint(pidRaw, 'pid'),
     scope: scopeRaw === '-' ? null : scopeRaw,
     current: parseUint(currentRaw, 'current'),
+    cache: parseUint(cacheRaw, 'cache'),
     high: parseUint(highRaw, 'high'),
     max: parseUint(maxRaw, 'max'),
     ...parseSwapMax(swapMaxRaw),
@@ -81,8 +83,8 @@ function parsePaneLine(line: string): PaneScopeSample {
 
 export function parseSamplerOutput(stdout: string): SamplerParseResult {
   const nonempty = stdout
-    .split(/\r?\n/)
-    .map((line) => line.trimEnd())
+    .split('\n')
+    .map((line) => line.replace(/[ \r]+$/, ''))
     .filter((line) => line.length > 0);
   if (nonempty.length === 0) {
     throw new SamplerParseError('empty sampler output');

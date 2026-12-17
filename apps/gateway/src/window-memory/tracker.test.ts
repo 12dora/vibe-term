@@ -53,6 +53,7 @@ function sampleLine(opts: {
   pid?: number;
   scope?: string;
   current?: number;
+  cache?: number;
   high?: number;
   max?: number;
   swapMax?: number;
@@ -71,11 +72,12 @@ function sampleLine(opts: {
     String(opts.oomKill ?? 0),
     String(opts.managed ?? 0),
     opts.source ?? 'cgroup',
+    String(opts.cache ?? 0),
   ].join('\t');
 }
 
 function supportedOutput(lines: string[], uid = 1000): string {
-  return [`VTMEM 2 ${uid} 1 ok`, ...lines].join('\n');
+  return [`VTMEM 3 ${uid} 1 ok`, ...lines].join('\n');
 }
 
 function headerOutput(
@@ -84,7 +86,7 @@ function headerOutput(
   lines: string[] = [],
   uid = 1000
 ): string {
-  return [`VTMEM 2 ${uid} ${limitsSupported} ${reason}`, ...lines].join('\n');
+  return [`VTMEM 3 ${uid} ${limitsSupported} ${reason}`, ...lines].join('\n');
 }
 
 function setup(opts?: {
@@ -459,6 +461,37 @@ describe('WindowMemoryTracker', () => {
     swapMax = 0;
     await tracker.tick();
     expect(scripts.filter((s) => s.includes('set-property'))).toHaveLength(1);
+  });
+
+  test('sums cache across panes and emits on a 1 MiB cache change alone', async () => {
+    let cache = 0;
+    const { tracker, samples } = setup({
+      panes: [
+        { paneId: '%1', windowId: '@1', windowName: 'main', pid: 11 },
+        { paneId: '%2', windowId: '@1', windowName: 'main', pid: 22 },
+      ],
+      stdout: () =>
+        supportedOutput([
+          sampleLine({ paneId: '%1', pid: 11, current: MIB_BYTES, cache: 128 }),
+          sampleLine({
+            paneId: '%2',
+            pid: 22,
+            current: MIB_BYTES,
+            cache,
+            scope: 'tmux-spawn-def.scope',
+          }),
+        ]),
+    });
+    await tracker.tick();
+    cache = MIB_BYTES - 1;
+    await tracker.tick();
+    expect(samples).toHaveLength(1);
+    cache = MIB_BYTES;
+    await tracker.tick();
+    expect(samples[1]?.[0]).toMatchObject({ current: 2 * MIB_BYTES, cache: MIB_BYTES + 128 });
+    cache = 0;
+    await tracker.tick();
+    expect(samples).toHaveLength(3);
   });
 
   test('change detection suppresses small current deltas and heartbeats every 30s', async () => {

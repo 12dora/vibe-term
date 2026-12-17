@@ -347,6 +347,7 @@ function sampleOf(unit: ListedScope): PaneScopeSample {
     paneId: `orphan:${unit.scope}`,
     pid: 0,
     scope: unit.scope,
+    cache: 0,
     current: 0,
     high: unit.high,
     max: unit.max,

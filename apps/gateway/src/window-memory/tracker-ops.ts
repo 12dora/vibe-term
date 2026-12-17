@@ -271,6 +271,7 @@ export function aggregateWindows(
       windowName: windowPanes[0]?.windowName ?? '',
       panes: windowPanes.length,
       scopes: scopesOf(paneStates),
+      cache: paneStates.reduce((sum, state) => sum + (state.sample?.cache ?? 0), 0),
       current: paneStates.reduce((sum, state) => sum + (state.sample?.current ?? 0), 0),
       high: minNonZero(paneStates.map((state) => state.sample?.high ?? 0)),
       max: minNonZero(paneStates.map((state) => state.sample?.max ?? 0)),
@@ -285,6 +286,7 @@ export function aggregateWindows(
 }
 
 function windowReadingChanged(prev: WindowMemoryAggregate, next: WindowMemoryAggregate): boolean {
+  if (Math.abs(next.cache - prev.cache) >= MIB_BYTES) return true;
   if (Math.abs(next.current - prev.current) >= MIB_BYTES) return true;
   if (prev.high !== next.high || prev.max !== next.max || prev.swapMax !== next.swapMax) {
     return true;

@@ -25,6 +25,7 @@ function aggregate(
     panes: 1,
     scopes: ['tmux-spawn-aaa.scope'],
     current: 1024,
+    cache: 0,
     high: 8192,
     max: 12288,
     swapMax: 4096,
@@ -117,7 +118,7 @@ function decode(frame: Uint8Array) {
   const envelope = wsBorsh.decodeEnvelope(frame);
   return {
     kind: envelope.kind,
-    payload: wsBorsh.decodePayload(wsBorsh.WindowMemoryV2Schema, envelope.payload as Uint8Array),
+    payload: wsBorsh.decodePayload(wsBorsh.WindowMemoryV3Schema, envelope.payload as Uint8Array),
   };
 }
 
@@ -133,7 +134,9 @@ describe('WindowMemoryBroadcast fan-out', () => {
     const stranger = createGatewaySession();
     stranger.borshState.negotiated = true;
 
-    fake.emit([aggregate('@1', { current: 2048, sampledAt: 1_700_000_000_123, oomFlag: true })]);
+    fake.emit([
+      aggregate('@1', { current: 2048, cache: 512, sampledAt: 1_700_000_000_123, oomFlag: true }),
+    ]);
 
     expect(stranger.sent).toHaveLength(0);
     for (const session of [attached, canonicalOnly]) {
@@ -144,6 +147,7 @@ describe('WindowMemoryBroadcast fan-out', () => {
         deviceId: DEVICE_ID,
         windowId: '@1',
         current: 2048n,
+        cache: 512n,
         high: 8192n,
         max: 12288n,
         swapMax: 4096n,

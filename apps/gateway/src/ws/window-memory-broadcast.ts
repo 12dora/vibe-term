@@ -137,10 +137,11 @@ export function bindWindowMemoryBroadcast(instance: WindowMemoryBroadcast | null
 }
 
 function encodeWindowMemoryPayload(deviceId: string, window: WindowMemoryAggregate): Uint8Array {
-  return wsBorsh.encodePayload(wsBorsh.WindowMemoryV2Schema, {
+  return wsBorsh.encodePayload(wsBorsh.WindowMemoryV3Schema, {
     deviceId,
     windowId: window.windowId,
     current: BigInt(window.current),
+    cache: BigInt(window.cache),
     high: BigInt(window.high),
     max: BigInt(window.max),
     swapMax: BigInt(window.swapMax),

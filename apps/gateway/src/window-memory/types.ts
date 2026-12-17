@@ -30,6 +30,7 @@ export interface PaneScopeSample {
   /** `tmux-spawn-*.scope` / `vibeterm-pane-*.scope`，pane 不在 scope 里时为 null。 */
   scope: string | null;
   current: number;
+  cache: number;
   high: number;
   max: number;
   swapMax: number;
@@ -50,6 +51,7 @@ export interface WindowMemoryAggregate {
   panes: number;
   scopes: string[];
   current: number;
+  cache: number;
   high: number;
   max: number;
   swapMax: number;
