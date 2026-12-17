@@ -117,6 +117,7 @@ export type GatewayTransportEvent =
       deviceId: string;
       windowId: string;
       current: number;
+      cache?: number;
       /** 0 = 未设限。 */
       high: number;
       max: number;

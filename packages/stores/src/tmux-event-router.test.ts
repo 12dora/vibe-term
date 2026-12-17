@@ -368,6 +368,7 @@ describe('tmux transport event router', () => {
     harness.route(frame(1_024, 1_700_000_000_000));
     expect(harness.getState().windowMemory['device-a']?.['@1']).toEqual({
       current: 1_024,
+      cache: 0,
       high: 8_589_934_592,
       max: 12_884_901_888,
       swapMax: 0,

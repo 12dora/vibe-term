@@ -46,6 +46,7 @@ function normalizeWindow(wire: Record<string, unknown>): SessionsMemoryWindow {
     windowName: stringOr(wire.windowName),
     scopes: scopes.filter((scope): scope is string => typeof scope === 'string'),
     current: numberOr(wire.current),
+    cache: numberOr(wire.cache),
     high: numberOr(wire.high),
     max: numberOr(wire.max),
     swapMax: numberOr(wire.swapMax),

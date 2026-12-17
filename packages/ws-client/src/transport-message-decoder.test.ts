@@ -132,6 +132,7 @@ describe('decodeGatewayTransportMessage', () => {
     deviceId: 'dev-1',
     windowId: '@3',
     current: 9_663_676_416,
+    cache: 0,
     high: 8_589_934_592,
     max: 0,
     swapMax: 4_294_967_296,
@@ -148,6 +149,60 @@ describe('decodeGatewayTransportMessage', () => {
     );
     expect(handled).toBe(true);
     expect(events).toEqual([{ ...WINDOW_MEMORY_EVENT_BASE, source: 'cgroup' }]);
+  });
+
+  test('window-memory v3 保留缓存，旧版解码器仍读取原前缀', () => {
+    const v2 = { ...WINDOW_MEMORY_V1_FIELDS, source: wsBorsh.WINDOW_MEMORY_SOURCE_CGROUP };
+    const payload = wsBorsh.encodePayload(wsBorsh.WindowMemoryV3Schema, {
+      ...v2,
+      cache: 5_000_000_000n,
+    });
+    expect(collect(wsBorsh.KIND_WINDOW_MEMORY, payload).events).toEqual([
+      { ...WINDOW_MEMORY_EVENT_BASE, source: 'cgroup', cache: 5_000_000_000 },
+    ]);
+    expect(wsBorsh.decodePayload(wsBorsh.WindowMemoryV2Schema, payload)).toEqual(v2);
+    expect(wsBorsh.decodePayload(wsBorsh.WindowMemorySchema, payload)).toEqual(
+      WINDOW_MEMORY_V1_FIELDS
+    );
+  });
+
+  test('window-memory v3 的前缀与已发布 v2 载荷逐字节一致', () => {
+    const fields = {
+      deviceId: 'd1',
+      windowId: '@7',
+      current: 0x0102030405n,
+      high: 0x0a0b0c0dn,
+      max: 0x1112131415n,
+      swapMax: 0x2122n,
+      oomKills: 0x31323334,
+      oomFlag: true,
+      panes: 5,
+      sampledAt: 0x4142434445n,
+      source: wsBorsh.WINDOW_MEMORY_SOURCE_RSS,
+    };
+    const publishedV2Hex =
+      '02000000643102000000403705040302010000000d0c0b0a0000000015141312110000002221000000000000343332310105454443424100000001';
+    const v3 = wsBorsh.encodePayload(wsBorsh.WindowMemoryV3Schema, { ...fields, cache: 0x51n });
+    expect(Buffer.from(v3.subarray(0, publishedV2Hex.length / 2)).toString('hex')).toBe(
+      publishedV2Hex
+    );
+    expect(collect(wsBorsh.KIND_WINDOW_MEMORY, Buffer.from(publishedV2Hex, 'hex')).events).toEqual([
+      {
+        type: 'window-memory',
+        deviceId: 'd1',
+        windowId: '@7',
+        current: 0x0102030405,
+        cache: 0,
+        high: 0x0a0b0c0d,
+        max: 0x1112131415,
+        swapMax: 0x2122,
+        oomKills: 0x31323334,
+        oomFlag: true,
+        panes: 5,
+        sampledAt: 0x4142434445,
+        source: 'rss',
+      },
+    ]);
   });
 
   test('window-memory v2 载荷解出 source，v1 旧网关载荷补 cgroup，两者都不抛', () => {

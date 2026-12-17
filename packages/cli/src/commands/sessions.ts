@@ -1,6 +1,6 @@
 // `vibeterm sessions [--memory]`：列出节点上的 tmux 窗口，可选内存列。
 
-import { type SessionsMemoryResponse, formatBytes } from '@vibeterm/shared';
+import { type SessionsMemoryResponse, formatBytes, windowMemoryInUse } from '@vibeterm/shared';
 import { flagBool, parseArgv } from '../core/args';
 import { rejectExtra } from '../core/cmd';
 import type { CliContext } from '../core/context';
@@ -27,7 +27,7 @@ const USAGE = [
   '',
   'Human table: DEVICE, WINDOW (`@id name`), PANES.',
   'With --memory: SCOPE (first scope, `+N` when more, `-` when none), SOURCE (`cgroup`',
-  'or `RSS`), MEM (current), HIGH, MAX (`∞` when 0), OOM (kills, `!` when oomFlag).',
+  'or `RSS`), MEM (excluding reclaimable cache), HIGH, MAX (`∞` when 0), OOM (kills, `!` when oomFlag).',
   'SOURCE, MEM, HIGH, MAX, and OOM print `-` when the window is unsampled',
   'or the sample is stale (`stale: true`, or `sampledAgeMs` above max(6×interval, 60s),',
   'or — when the target omits `sampledAgeMs` — `sampledAt` is that old on the local clock',
@@ -137,7 +137,7 @@ function windowRow(
     panes: String(window.panes),
     scope: formatScope(window.scopes),
     source: formatSource(window, intervalSec, now),
-    mem: hidden ? '-' : formatBytes(window.current),
+    mem: hidden ? '-' : formatBytes(windowMemoryInUse(window)),
     high: hidden ? '-' : formatLimit(window.high),
     max: hidden ? '-' : formatLimit(window.max),
     oom: hidden ? '-' : formatOom(window.oomKills, window.oomFlag),

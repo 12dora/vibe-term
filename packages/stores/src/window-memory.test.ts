@@ -38,6 +38,7 @@ describe('applyWindowMemory', () => {
     const map = applyWindowMemory({}, frame(), 5_000);
     expect(map['device-a']?.['@1']).toEqual({
       current: 1_073_741_824,
+      cache: 0,
       high: 8_589_934_592,
       max: 12_884_901_888,
       swapMax: 0,
@@ -85,6 +86,7 @@ describe('acceptsWindowMemory', () => {
     expect(acceptsWindowMemory(sample, frame({ oomFlag: true }))).toBe(true);
     expect(acceptsWindowMemory(sample, frame({ panes: 3 }))).toBe(true);
     expect(acceptsWindowMemory(sample, frame({ source: 'rss' }))).toBe(true);
+    expect(acceptsWindowMemory(sample, frame({ cache: 32 }))).toBe(true);
     expect(acceptsWindowMemory(sample, frame())).toBe(false);
   });
 });
@@ -115,6 +117,8 @@ describe('selectWindowMemoryField', () => {
 
   test('逐字段读；0 / false 不被当成缺席', () => {
     expect(selectWindowMemoryField(map, 'device-a', '@1', 'current')).toBe(1_073_741_824);
+    const updated = applyWindowMemory(map, frame({ cache: 32 }), NOW);
+    expect(selectWindowMemoryField(updated, 'device-a', '@1', 'cache')).toBe(32);
     expect(selectWindowMemoryField(map, 'device-a', '@1', 'swapMax')).toBe(0);
     expect(selectWindowMemoryField(map, 'device-a', '@1', 'oomFlag')).toBe(false);
   });
@@ -130,6 +134,7 @@ describe('selectWindowMemoryField', () => {
 describe('composeWindowMemorySample', () => {
   const fields = {
     current: 1,
+    cache: 1,
     high: 0,
     max: 0,
     swapMax: 0,

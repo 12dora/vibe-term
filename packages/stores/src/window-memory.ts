@@ -10,6 +10,7 @@ import type { GatewayTransportEvent } from '@vibeterm/ws-client';
 /** 一个窗口的内存读数；`high` / `max` / `swapMax` 为 0 表示未设限。 */
 export interface WindowMemorySample {
   current: number;
+  cache?: number;
   high: number;
   max: number;
   swapMax: number;
@@ -36,6 +37,7 @@ export const WINDOW_MEMORY_STALE_MS = 90_000;
 function sameReading(prev: WindowMemorySample, event: WindowMemoryEvent): boolean {
   return (
     prev.current === event.current &&
+    (prev.cache ?? 0) === (event.cache ?? 0) &&
     prev.high === event.high &&
     prev.max === event.max &&
     prev.swapMax === event.swapMax &&
@@ -65,6 +67,7 @@ export function applyWindowMemory(
   if (prev && !acceptsWindowMemory(prev, event)) return map;
   const sample: WindowMemorySample = {
     current: event.current,
+    cache: event.cache ?? 0,
     high: event.high,
     max: event.max,
     swapMax: event.swapMax,
@@ -135,9 +138,10 @@ export function windowMemoryExpiryDelayMs(receivedAt: number | null, now: number
   return Math.max(0, receivedAt + WINDOW_MEMORY_STALE_MS - now);
 }
 
-/** 逐字段装配回样本；任一字段缺席即视作「这个窗口还没有读数」。 */
+/** 逐字段装配回样本；任一必填字段缺席即视作「这个窗口还没有读数」。 */
 export function composeWindowMemorySample(fields: {
   current: number | null;
+  cache?: number | null;
   high: number | null;
   max: number | null;
   swapMax: number | null;
@@ -153,5 +157,17 @@ export function composeWindowMemorySample(fields: {
   if (current === null || high === null || max === null || swapMax === null) return null;
   if (oomKills === null || oomFlag === null || panes === null || source === null) return null;
   if (sampledAt === null || receivedAt === null) return null;
-  return { current, high, max, swapMax, oomKills, oomFlag, panes, sampledAt, receivedAt, source };
+  return {
+    current,
+    cache: fields.cache ?? 0,
+    high,
+    max,
+    swapMax,
+    oomKills,
+    oomFlag,
+    panes,
+    sampledAt,
+    receivedAt,
+    source,
+  };
 }

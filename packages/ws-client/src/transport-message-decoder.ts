@@ -46,21 +46,31 @@ function decodeCanonicalEvent(payload: Uint8Array, emit: GatewayTransportEventHa
   emitSourceGap(event.SourceGap, emit);
 }
 
-function decodeWindowMemory(payload: Uint8Array, emit: GatewayTransportEventHandler): void {
-  let decoded: wsBorsh.WindowMemoryWire;
-  let source: 'cgroup' | 'rss' = 'cgroup';
+function decodeWindowMemoryPayload(payload: Uint8Array): wsBorsh.WindowMemoryV3Wire {
   try {
-    const v2 = wsBorsh.decodePayload(wsBorsh.WindowMemoryV2Schema, payload);
-    source = v2.source === wsBorsh.WINDOW_MEMORY_SOURCE_RSS ? 'rss' : 'cgroup';
-    decoded = v2;
+    return wsBorsh.decodePayload(wsBorsh.WindowMemoryV3Schema, payload);
   } catch {
-    decoded = wsBorsh.decodePayload(wsBorsh.WindowMemorySchema, payload);
+    try {
+      return { ...wsBorsh.decodePayload(wsBorsh.WindowMemoryV2Schema, payload), cache: 0n };
+    } catch {
+      return {
+        ...wsBorsh.decodePayload(wsBorsh.WindowMemorySchema, payload),
+        source: wsBorsh.WINDOW_MEMORY_SOURCE_CGROUP,
+        cache: 0n,
+      };
+    }
   }
+}
+
+function decodeWindowMemory(payload: Uint8Array, emit: GatewayTransportEventHandler): void {
+  const decoded = decodeWindowMemoryPayload(payload);
+  const source = decoded.source === wsBorsh.WINDOW_MEMORY_SOURCE_RSS ? 'rss' : 'cgroup';
   emit({
     type: 'window-memory',
     deviceId: decoded.deviceId,
     windowId: decoded.windowId,
     current: Number(decoded.current),
+    cache: Number(decoded.cache),
     high: Number(decoded.high),
     max: Number(decoded.max),
     swapMax: Number(decoded.swapMax),

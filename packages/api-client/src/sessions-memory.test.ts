@@ -15,6 +15,7 @@ const WINDOW = {
   windowName: 'main',
   scopes: ['tmux-spawn-1.scope'],
   current: 1024,
+  cache: 0,
   high: 2048,
   max: 4096,
   swapMax: 0,
@@ -51,6 +52,12 @@ describe('getSessionsMemory', () => {
         windows: [{ ...WINDOW, source: 'rss' }],
       },
     ]);
+  });
+
+  test('保留 cgroup 缓存和内核原值', async () => {
+    const windows = [{ ...WINDOW, source: 'cgroup', cache: 256 }];
+    const response = await getSessionsMemory(client({ devices: [{ deviceId: 'dev', windows }] }));
+    expect(response.devices[0]?.windows[0]).toMatchObject({ current: 1024, cache: 256 });
   });
 
   test('stale 只在网关明确标记时透传', async () => {
@@ -128,6 +135,7 @@ describe('getSessionsMemory', () => {
     const device = response.devices[0];
     expect(device?.limitsSupported).toBeNull();
     expect(device?.windows[0]?.source).toBe('cgroup');
+    expect(device?.windows[0]?.cache).toBe(0);
     expect(device?.windows[0]?.high).toBe(0);
     expect(device?.windows[0]?.scopes).toEqual([]);
   });

@@ -42,6 +42,7 @@ function emptyWindow(window: TmuxWindow): SessionsWindowRow {
     panes: window.panes.length,
     scopes: [],
     current: 0,
+    cache: 0,
     high: 0,
     max: 0,
     swapMax: 0,
@@ -62,6 +63,7 @@ export function applyMemorySample(
   return {
     ...window,
     current: sample.current,
+    cache: sample.cache ?? 0,
     high: sample.high,
     max: sample.max,
     swapMax: sample.swapMax,

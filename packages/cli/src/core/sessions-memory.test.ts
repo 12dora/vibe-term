@@ -69,6 +69,7 @@ describe('windowsFromTree / applyMemorySample', () => {
         panes: 2,
         scopes: [],
         current: 0,
+        cache: 0,
         high: 0,
         max: 0,
         swapMax: 0,
@@ -84,6 +85,7 @@ describe('windowsFromTree / applyMemorySample', () => {
       deviceId: 'dev',
       windowId: '@1',
       current: 99,
+      cache: 42,
       high: 1,
       max: 2,
       swapMax: 3,
@@ -94,6 +96,7 @@ describe('windowsFromTree / applyMemorySample', () => {
       source: 'rss',
     });
     expect(merged.current).toBe(99);
+    expect(merged.cache).toBe(42);
     expect(merged.oomFlag).toBe(true);
     expect(merged.sampledAt).toBe(8);
     expect(merged.source).toBe('rss');

@@ -34,6 +34,7 @@ const PAYLOAD = {
           panes: 2,
           scopes: ['tmux-spawn-aaa.scope', 'tmux-spawn-bbb.scope'],
           current: 1024 ** 3,
+          cache: 256 * 1024 ** 2,
           high: 8 * 1024 ** 3,
           max: 12 * 1024 ** 3,
           swapMax: 4 * 1024 ** 3,
@@ -48,6 +49,7 @@ const PAYLOAD = {
           panes: 1,
           scopes: ['tmux-spawn-ccc.scope'],
           current: 512,
+          cache: 0,
           high: 0,
           max: 0,
           swapMax: 0,
@@ -229,7 +231,7 @@ describe('vibeterm sessions', () => {
     expect(text).toContain('cgroup');
     expect(text).toContain('tmux-spawn-aaa.scope+1');
     expect(text).toContain('tmux-spawn-ccc.scope');
-    expect(text).toContain(formatBytes(1024 ** 3));
+    expect(text).toContain(formatBytes(768 * 1024 ** 2));
     expect(text).toContain(formatBytes(8 * 1024 ** 3));
     expect(text).toContain('∞');
     expect(text).toContain('3!');
