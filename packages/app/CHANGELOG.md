@@ -1,4 +1,4 @@
-# 2.23.1
+# 2.23.2
 
 _2026-12-18_
 
@@ -6,7 +6,7 @@ _2026-12-18_
 
 ### Bug Fixes
 
-- Fixed remote nodes showing "Failed to load devices" in the installed web app (PWA) while the same site worked in the browser. This happened when the app had a node's sign-in but not the matching security key, for example after adding the site to the iPhone Home Screen or after the system cleared site data. The app now signs in to that node again automatically, and the device list loads.
+- Fixed the window memory badge staying high after the program in the window had exited. On Linux, the reading included file cache left behind by earlier builds, searches and git operations, which the system can reclaim at any time, so an idle window could show many gigabytes. The badge and the `MEM` column of `vibeterm sessions --memory` now show memory actually in use, and the warning colours follow the same figure. When the reclaimable cache is large, the badge tooltip lists it on a separate line.
 
 ---
 
@@ -14,4 +14,4 @@ _2026-12-18_
 
 ### 问题修复
 
-- 修复安装为应用（PWA）后，远程节点提示「加载设备列表失败」、而浏览器中正常的问题。应用持有节点的登录状态、却缺少对应的安全密钥时会出现该问题，例如在 iPhone 上添加到主屏幕后，或系统清理了网站数据后。现在应用会自动重新登录该节点，设备列表可正常加载。
+- 修复窗口内程序已退出、窗口内存徽标仍显示高占用的问题。在 Linux 上，读数包含了此前构建、搜索、git 等操作留下的文件缓存，这部分内存系统随时可以回收，因此空闲窗口也可能显示数 GB。现在徽标和 `vibeterm sessions --memory` 的 `MEM` 列只显示实际占用的内存，警示颜色也按同一读数判断；可回收缓存较多时，徽标提示中另起一行列出。
