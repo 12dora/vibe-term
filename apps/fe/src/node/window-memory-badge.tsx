@@ -15,6 +15,7 @@
 import { formatRelative } from '@/lib/format-relative';
 import { TONE_CLASS } from '@/lib/tone';
 import { formatBytes } from '@vibeterm/api-client';
+import { windowMemoryInUse } from '@vibeterm/shared';
 import {
   type WindowMemorySample,
   composeWindowMemorySample,
@@ -36,7 +37,8 @@ import {
 
 export type WindowMemoryTone = 'ok' | 'warn' | 'blocked' | 'stale';
 
-/** 到软限额的这个比例就转黄：再往上内核就要开始限速回收了。 */
+const CACHE_TOOLTIP_MIN_BYTES = 64 * 1024 ** 2;
+/** 不含可回收缓存的占用到软限额的这个比例就转黄：缓存会先被回收，余下的才是真实压力。 */
 const WARN_RATIO = 0.75;
 
 const TONE_CHIP_CLASS: Record<WindowMemoryTone, string> = {
@@ -60,8 +62,9 @@ export function windowMemoryTone(sample: WindowMemorySample, stale = false): Win
   // RSS 兜底的宿主根本没有 scope，也就没有阈值可比——再大的用量也不该变色。
   if (sample.source === 'rss') return 'ok';
   if (sample.high <= 0) return 'ok';
-  if (sample.current >= sample.high) return 'blocked';
-  return sample.current >= sample.high * WARN_RATIO ? 'warn' : 'ok';
+  const inUse = windowMemoryInUse(sample);
+  if (inUse >= sample.high) return 'blocked';
+  return inUse >= sample.high * WARN_RATIO ? 'warn' : 'ok';
 }
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -97,8 +100,12 @@ export function windowMemoryTooltipLines(
   sample: WindowMemorySample,
   stale: { now: number } | null = null
 ): string[] {
+  const cache = sample.cache ?? 0;
   const lines = [
-    `${t('window.memory')}: ${formatBytes(sample.current)}`,
+    `${t('window.memory')}: ${formatBytes(windowMemoryInUse(sample))}`,
+    ...(sample.source === 'cgroup' && cache >= CACHE_TOOLTIP_MIN_BYTES
+      ? [`${t('window.memoryCache')}: ${formatBytes(cache)}`]
+      : []),
     ...(stale ? [staleLine(t, sample, stale.now)] : limitLines(t, sample)),
   ];
   // 粘性标记还在、计数器却随 scope 重建清零时，至少发生过一次——写 0 次会把结论说反。
@@ -149,6 +156,7 @@ function useWindowMemorySample(
     (state: TmuxState) =>
       selectWindowMemoryField(state.windowMemory, deviceId, windowId, key);
   const current = useTmuxSlice(store, read('current'));
+  const cache = useTmuxSlice(store, read('cache'));
   const high = useTmuxSlice(store, read('high'));
   const max = useTmuxSlice(store, read('max'));
   const swapMax = useTmuxSlice(store, read('swapMax'));
@@ -162,6 +170,7 @@ function useWindowMemorySample(
     () =>
       composeWindowMemorySample({
         current,
+        cache,
         high,
         max,
         swapMax,
@@ -172,7 +181,7 @@ function useWindowMemorySample(
         receivedAt,
         source,
       }),
-    [current, high, max, swapMax, oomKills, oomFlag, panes, sampledAt, receivedAt, source]
+    [current, cache, high, max, swapMax, oomKills, oomFlag, panes, sampledAt, receivedAt, source]
   );
 }
 
@@ -206,7 +215,7 @@ export function WindowMemoryBadge({ nodeId, deviceId, windowId }: WindowMemoryBa
       aria-label={lines.join(' · ')}
     >
       <MemoryStick className="h-3 w-3 shrink-0" />
-      <span className="truncate">{formatBytes(fresh.current)}</span>
+      <span className="truncate">{formatBytes(windowMemoryInUse(fresh))}</span>
       {fresh.oomFlag && !stale && (
         <span
           className={cn('h-1.5 w-1.5 shrink-0 rounded-full', TONE_CLASS.dot.blocked)}

@@ -52,6 +52,25 @@ describe('windowMemoryTone', () => {
     expect(windowMemoryTone(sample({ high: 0, current: 900 * GB }))).toBe('ok');
   });
 
+  test('芯片、提示和比色都按扣除缓存后的占用', () => {
+    const entry = sample({ current: 9 * GB, cache: 4 * GB });
+    expect(render(entry)).toContain('>5.00 GB</span>');
+    expect(windowMemoryTooltipLines((key) => key, entry)[0]).toBe('window.memory: 5.00 GB');
+    expect(windowMemoryTone(entry)).toBe('ok');
+    expect(windowMemoryTone({ ...entry, cache: 3 * GB })).toBe('warn');
+    expect(windowMemoryTone({ ...entry, cache: GB })).toBe('blocked');
+  });
+
+  test('仅 cgroup 缓存达到 64 MiB 时在第二行显示', () => {
+    const threshold = 64 * 1024 ** 2;
+    const lines = (cache: number, source: WindowMemorySample['source'] = 'cgroup') =>
+      windowMemoryTooltipLines((key) => key, sample({ cache, source }));
+    expect(lines(threshold - 1)[1]).toContain('window.memoryLimitHigh');
+    expect(lines(threshold)[1]).toBe('window.memoryCache: 64.0 MB');
+    expect(lines(GB)[1]).toBe('window.memoryCache: 1.00 GB');
+    expect(lines(GB, 'rss')[1]).toBe('window.memoryLimitUnavailable');
+  });
+
   test('75 % 转黄，到达软限额转红', () => {
     expect(windowMemoryTone(sample({ current: 5.9 * GB }))).toBe('ok');
     expect(windowMemoryTone(sample({ current: 6 * GB }))).toBe('warn');
