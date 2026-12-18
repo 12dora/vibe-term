@@ -35,17 +35,15 @@ export interface GatewayConnectionOptions {
    */
   transport?: GatewayTransport;
   /**
-   * 每次底层 socket 关闭时的关闭码回调（`CloseEvent.code`，取不到则 1006）。
-   * 宿主用它识别 **4401**（会话失效）：停掉重连并按 self / 目标 node 派发一次鉴权事件，
-   * 否则客户端会一直重连并被立刻关掉。`reason` 是 `CloseEvent.reason`（取不到为空串）。
+   * 原样接收 (code, reason)（缺省为 1006、空串），宿主必须透传两参。
+   * 4401 + POP_* 仅在本页能签名且重试次数未耗尽时由客户端吸收，否则交给宿主。
    */
   onClose?: (code: number, reason: string) => void;
 }
 
 /**
- * 把关闭码透出给宿主：在 socket 与 client 之间插一层薄壳，
- * 自己占住真 socket 的 `onclose`，先调 `onClose(code)` 再转给 client 的处理函数（POP 类拒绝除外，见下）。
- * client 侧代码完全不变（它拿到的仍是一个 `WebSocketLike`）。
+ * 4401 + POP_* 仅在本页能签名且重试次数未耗尽时由客户端吸收。
+ * 其余关闭先原样回调 onClose(code, reason)，宿主必须透传两参。客户端始终收到原事件。
  */
 function withCloseCode(
   factory: SocketFactory,
@@ -59,7 +57,7 @@ function withCloseCode(
       const raw = (event ?? {}) as { code?: unknown; reason?: unknown };
       const code = typeof raw.code === 'number' ? raw.code : 1006;
       const reason = typeof raw.reason === 'string' ? raw.reason : '';
-      // 持有证明被拒（4401 + POP_*）不是登出：不通知宿主，让客户端按正常重连路径重新签名再连。
+      // 4401 + POP_* 仅在本页能签名且仍可重试时由客户端吸收，否则交给宿主。
       if (!absorbPopClose(code, reason, url)) {
         try {
           onClose(code, reason);

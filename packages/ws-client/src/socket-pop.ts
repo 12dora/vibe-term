@@ -1,10 +1,10 @@
 // 浏览器 WebSocket 无法设置握手头，会话持有证明（PoP）只能放进升级 URL 的 `pop` 查询参数。
 // 签名是异步的（WebCrypto），而 `SocketFactory` 是同步的：需要签名时先交出一个延迟打开的壳，
-// 签完才真正 `new WebSocket`。不需要证明（没有注册签名器 / 目标节点没有 PoP 会话）时同步直开，行为不变。
+// 签完才真正 `new WebSocket`。无需证明或本页无法签名时可同步直开原 URL。
 
 import type { WebSocketLike } from './client-socket';
 
-/** 返回 null = 该 URL 不需要证明；否则 resolve 出带 `pop` 参数的新 URL。每次建 socket（含重连）重新调用。 */
+/** 返回 null 表示无需证明或本页无法签名，直接使用原 URL。每次建 socket（含重连）重新调用。 */
 export type WsUrlSigner = (url: string) => Promise<string> | null;
 
 const WS_CLOSED = 3;
