@@ -1,4 +1,4 @@
-# 2.23.2
+# 2.23.3
 
 _2026-12-18_
 
@@ -6,7 +6,8 @@ _2026-12-18_
 
 ### Bug Fixes
 
-- Fixed the window memory badge staying high after the program in the window had exited. On Linux, the reading included file cache left behind by earlier builds, searches and git operations, which the system can reclaim at any time, so an idle window could show many gigabytes. The badge and the `MEM` column of `vibeterm sessions --memory` now show memory actually in use, and the warning colours follow the same figure. When the reclaimable cache is large, the badge tooltip lists it on a separate line.
+- Fixed terminals in the home-screen app (PWA) never connecting to other nodes and ending with a connection timeout. When the app had not signed in to a node itself but a browser tab on the same device had, it kept reconnecting without signing in. It now signs in to that node automatically, and the terminal connects.
+- Fixed the "Sign in to this node" button disappearing right after it appeared. When the automatic sign-in needs your input (for example a passkey), the button now stays until you sign in on that page.
 
 ---
 
@@ -14,4 +15,5 @@ _2026-12-18_
 
 ### 问题修复
 
-- 修复窗口内程序已退出、窗口内存徽标仍显示高占用的问题。在 Linux 上，读数包含了此前构建、搜索、git 等操作留下的文件缓存，这部分内存系统随时可以回收，因此空闲窗口也可能显示数 GB。现在徽标和 `vibeterm sessions --memory` 的 `MEM` 列只显示实际占用的内存，警示颜色也按同一读数判断；可回收缓存较多时，徽标提示中另起一行列出。
+- 修复主屏幕应用（PWA）中其他节点的终端始终连不上、最后提示连接超时的问题。应用本身尚未登录某个节点、而同一设备上的浏览器标签页已登录时，应用会反复重连却不重新登录。现在会自动登录该节点，终端随即连上。
+- 修复「登录此节点」按钮出现后又立即消失的问题。自动登录需要你操作（例如通行密钥）时，按钮会一直保留，直到你在该页面完成登录。
