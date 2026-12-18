@@ -300,18 +300,18 @@ export function primaryReconnectFloorMs(nodeId: string): number {
 
 /**
  * 非 self 的 primary WS 关闭码记账：入口说「到不了这台 node」的 1011 记一笔「打不通」；
- * 慢客户端撑爆转发队列之类的 1011 是浏览器这侧的问题，不记。关闭码一律原样转给宿主。
+ * 慢客户端撑爆转发队列之类的 1011 是浏览器这侧的问题，不记。关闭码和原因一律原样转给宿主。
  */
 export function withReachabilityAccounting(
   nodeId: string,
-  onClose: (code: number) => void
+  onClose: (code: number, reason?: string) => void
 ): (code: number, reason?: string) => void {
   if (isSelfNode(nodeId)) return onClose;
   return (code, reason) => {
     if (isNodeLinkFailureClose(code, reason ?? null)) {
       noteNodeUnreachable(nodeId, { reason: reason || null });
     }
-    onClose(code);
+    onClose(code, reason);
   };
 }
 

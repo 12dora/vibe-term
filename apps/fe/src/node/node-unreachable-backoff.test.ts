@@ -19,10 +19,18 @@ import {
   setNodeBackoffTimersForTest,
   subscribeNodeBackoff,
   unreachableBackoffKind,
+  withReachabilityAccounting,
 } from './node-unreachable-backoff';
 
 const NODE_A = '0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a';
 const NODE_B = '0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b';
+
+test('可达性记账原样转发远端 4401 及其原因', () => {
+  const closes: [number, string | undefined][] = [];
+  const close = withReachabilityAccounting(NODE_A, (code, reason) => closes.push([code, reason]));
+  close(4401, 'POP_REQUIRED');
+  expect(closes).toEqual([[4401, 'POP_REQUIRED']]);
+});
 
 interface FakeClock {
   advance: (ms: number) => void;

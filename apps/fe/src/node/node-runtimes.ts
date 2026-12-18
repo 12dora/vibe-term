@@ -119,7 +119,7 @@ export interface NodeDirectWiring {
     cid: () => string | null
   ) => DirectCarrierController | null;
   /** WS 关闭码回调（宿主用它识别 4401）。 */
-  onClose?: (code: number) => void;
+  onClose?: (code: number, reason?: string) => void;
   /** 覆盖底层 socket 工厂（测试注入）：其余接线保持生产路径不变。 */
   socketFactory?: SocketFactory;
   /** 取该 node 的运行时（测试注入）；缺省从 `appNodeRuntimes` 取已建好的那份。 */
@@ -412,7 +412,7 @@ export function createAppNodeRuntimes(
     createApiClient: (nodeId) => createGatedNodeApiClient(nodeId),
     // 4401 之后的会话探测：退避窗口里不发、自带 8 秒超时、成败回喂退避记账。
     probeNodeSession,
-    // 探测确认「这台 node 真的要重新登录」之后，用会话钥静默重登一次；
+    // 确认「这台 node 真的要重新登录」之后，用会话钥静默重登一次；
     // 与设备列表 401 的自愈共用同一份记账，一轮失效不会重登两次。
     // 三种结局如实传出去：`skipped`（这一轮已经登过）不等于失败，判成失败会让一次 4401
     // 就走到「需要登录」的终局。
