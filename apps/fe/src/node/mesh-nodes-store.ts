@@ -132,12 +132,33 @@ const EMPTY_STATE: MeshNodesState = {
   cachedMesh: false,
 };
 
+// 本页认定「必须在本页重新登录」的 node。列表里的 `loggedIn` 只反映 Cookie 在不在，
+// 别的标签页登录、Cookie 来回出现都不代表本页能签名；只有本页登录成功（`markLoggedIn`）
+// 或身份重置才解除。
+const needsPageLogin = new Set<string>();
+// 最近一份列表里服务端给的原始登录态：落盘只写它，本页的覆盖不进缓存。
+const sourceLoggedIn = new Map<string, boolean>();
+
+export function clearMeshLoginOverrides(): void {
+  needsPageLogin.clear();
+}
+
+function applyPageLogin(nodes: MeshNode[]): MeshNode[] {
+  sourceLoggedIn.clear();
+  return nodes.map((node) => {
+    sourceLoggedIn.set(node.id, node.loggedIn);
+    return node.loggedIn && needsPageLogin.has(node.id) ? { ...node, loggedIn: false } : node;
+  });
+}
+
 const store = createStateStore<MeshNodesState>(EMPTY_STATE, () => {
   modePromise = null;
   inFlight = null;
   trailingRequested = false;
   modeRetry.reset();
   nodesRetry.reset();
+  clearMeshLoginOverrides();
+  sourceLoggedIn.clear();
   clearMeshNodesCache();
 });
 const setState = store.set;
@@ -167,7 +188,7 @@ export function hydrateMeshNodesFromCache(): boolean {
   const cached = readMeshNodesCache();
   if (!cached) return false;
   setState({
-    nodes: cached.nodes,
+    nodes: applyPageLogin(cached.nodes),
     entryNodeId: cached.entryNodeId,
     cachedMesh: cached.mesh,
     stale: true,
@@ -183,7 +204,10 @@ function persistMeshNodes(): void {
   writeMeshNodesCache({
     mesh: true,
     entryNodeId: snapshot.entryNodeId,
-    nodes: snapshot.nodes,
+    nodes: snapshot.nodes.map((node) => {
+      const loggedIn = sourceLoggedIn.get(node.id);
+      return loggedIn === undefined || loggedIn === node.loggedIn ? node : { ...node, loggedIn };
+    }),
     savedAt: Date.now(),
   });
 }
@@ -196,8 +220,12 @@ function applyAuthMode(mode: AuthModeResponse): void {
   const previous = store.get();
   const entryNodeId = mode.nodeId || null;
   // entry 换人（或退回 standalone）：缓存里那份属于上一个身份，整份丢掉。
-  const stale = previous.stale && (mode.mode !== 'mesh' || previous.entryNodeId !== entryNodeId);
-  if (stale) clearMeshNodesCache();
+  const entryChanged = previous.entryNodeId !== entryNodeId;
+  const stale = previous.stale && (mode.mode !== 'mesh' || entryChanged);
+  if (stale || mode.mode !== 'mesh' || (previous.entryNodeId && entryChanged)) {
+    clearMeshLoginOverrides();
+  }
+  if (stale || mode.mode !== 'mesh') clearMeshNodesCache();
   setState({
     mode,
     modeLoaded: true,
@@ -205,7 +233,6 @@ function applyAuthMode(mode: AuthModeResponse): void {
     cachedMesh: mode.mode === 'mesh',
     ...(stale ? { nodes: [], stale: false } : {}),
   });
-  if (mode.mode !== 'mesh') clearMeshNodesCache();
 }
 
 /**
@@ -349,7 +376,7 @@ export async function refreshMeshNodes(api: AuthApi = defaultAuthApi): Promise<v
       // 某台 node 从离线转成在线：链路刚回来，它的请求退避到此为止。
       noteMeshNodesOnline(previousNodes, list.nodes);
       setState({
-        nodes: list.nodes,
+        nodes: applyPageLogin(list.nodes),
         pendingMembers: list.pendingMembers ?? null,
         pendingMemberIds: list.pendingMemberIds ?? null,
         listVersion: list.listVersion ?? null,
@@ -396,6 +423,8 @@ function setLoggedIn(nodeId: string, loggedIn: boolean): boolean {
   const snapshot = store.get();
   const target = nodeId === SELF_NODE_ID ? snapshot.entryNodeId : nodeId;
   if (!target) return false;
+  if (loggedIn) needsPageLogin.delete(target);
+  else needsPageLogin.add(target);
   let changed = false;
   const next = snapshot.nodes.map((node) => {
     if (node.id !== target || node.loggedIn === loggedIn) return node;
@@ -408,7 +437,7 @@ function setLoggedIn(nodeId: string, loggedIn: boolean): boolean {
 
 /**
  * 某台 node 登录成功后就地把它标成已登录，不必等下一次 `/api/mesh/nodes` 轮询。
- * `self` 按 entry 自身的 nodeId 解析；列表里没有这一行时什么都不做。
+ * `self` 按 entry 自身的 nodeId 解析；列表里暂时没有这一行也解除本页的重登要求。
  */
 export function markLoggedIn(nodeId: string): boolean {
   // 会话换新了：直连协商上一次的 401 有可能只是「会话过期」被中转盖了自己的 nodeId，
@@ -418,24 +447,17 @@ export function markLoggedIn(nodeId: string): boolean {
 }
 
 /**
- * 该 node 的会话确认作废（401 `NODE_LOGIN_REQUIRED` 之后连静默重登都没成功）时标未登录，
- * 让「用到才登录」的门闸退回登录入口。
- *
- * **只允许「重登失败」这一个结论调用**，目前三个调用方：
- *   * `node-session-recovery`：每 node REST 撞 401 之后重登失败；
- *   * `NodeSessionGuard`（经宿主的 `markNodeLoggedOut` 接线）：WS 4401 之后探测确认
- *     「该 node 要重新登录」、静默重登又失败。两者共用同一份重登记账，结论同源；
- *   * `startUpgradeWithLogin`：升级 POST 吃到 401 后当场补登录（允许弹通行密钥仪式）
- *     仍失败，且失败原因属于凭证类。结论同样来自一次真的登录尝试，不是一发 401。
- *
- * 光有一次 401（或一次 4401）不足以判会话没了：转发路径本身会产生会话仍有效的 401，
- * 就地登出会抽掉整棵 node 子树再静默登回来，表现为设备卡片闪断。
+ * 本页的一次真实登录尝试失败后调用（会话自愈、WS 4401 重登、节点升级补登录），单次 401 / 4401
+ * 不足以判定。此后无论列表里的 Cookie 状态如何，本页都保留登录入口，直到本页登录成功或身份重置；
+ * 误标时门闸的静默登录会自行解除。
  */
 export function markLoggedOut(nodeId: string): boolean {
   return setLoggedIn(nodeId, false);
 }
 
 export function setEntryNodeId(nodeId: string | null): void {
-  if (store.get().entryNodeId === nodeId) return;
+  const previous = store.get().entryNodeId;
+  if (previous === nodeId) return;
+  if (previous) clearMeshLoginOverrides();
   setState({ entryNodeId: nodeId });
 }

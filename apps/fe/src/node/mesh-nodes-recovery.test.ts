@@ -1,7 +1,7 @@
 // 冷启动的三条兜底：localStorage 首帧缓存 + REST 落地后的重整、`/api/auth/mode` 与
 // `/api/mesh/nodes` 的有界重试、恢复信号（可见 / online）触发的立即重来。
 
-import { describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { AuthApi, AuthModeResponse, MeshNode } from '@vibeterm/api-client/auth/index';
 import { installWindowStorage } from '@vibeterm/stores/test-utils';
 
@@ -10,11 +10,14 @@ installWindowStorage();
 const { clearMeshNodesCache, readMeshNodesCache, writeMeshNodesCache } = await import(
   './mesh-nodes-cache'
 );
+const { setNodePaused } = await import('./mesh-nodes-store');
 const { RECOVERY_RETRY_MS } = await import('./mesh-recovery');
 const {
   ensureAuthMode,
   getMeshNodesState,
   hydrateMeshNodesFromCache,
+  markLoggedIn,
+  markLoggedOut,
   meshEnabledOf,
   refreshMeshNodes,
   resetMeshNodesStateForTest,
@@ -99,6 +102,89 @@ function reset(): void {
   clearMeshNodesCache();
   setRetrySchedulersForTest();
 }
+
+describe('本页需要重新登录的节点', () => {
+  beforeEach(reset);
+  afterEach(reset);
+
+  const remote = node({ id: 'remote', loggedIn: true });
+  const entry = node({ id: 'entry', loggedIn: true });
+  const { api } = apiHarness({ list: async () => [remote, entry] });
+
+  test('旧 Cookie 和首帧缓存都不能撤掉登录入口，本页登录成功后才恢复', async () => {
+    await refreshMeshNodes(api);
+    expect(markLoggedOut('remote')).toBe(true);
+    await refreshMeshNodes(api);
+    expect(getMeshNodesState().nodes.map((row) => row.loggedIn)).toEqual([false, true]);
+    expect(readMeshNodesCache()?.nodes[0]?.loggedIn).toBe(true);
+    expect(setNodePaused('remote', true)).toBe(true);
+    expect(readMeshNodesCache()?.nodes[0]?.loggedIn).toBe(true);
+    expect(hydrateMeshNodesFromCache()).toBe(true);
+    expect(getMeshNodesState().nodes[0]?.loggedIn).toBe(false);
+    expect(markLoggedIn('remote')).toBe(true);
+    await refreshMeshNodes(api);
+    expect(getMeshNodesState().nodes[0]?.loggedIn).toBe(true);
+  });
+
+  test('服务端先报未登录、随后别的标签页补回 Cookie，本页仍保留登录入口', async () => {
+    const signedOut = node({ id: 'remote', loggedIn: false });
+    await refreshMeshNodes(api);
+    markLoggedOut('remote');
+    await refreshMeshNodes(apiHarness({ list: async () => [signedOut] }).api);
+    expect(getMeshNodesState().nodes[0]?.loggedIn).toBe(false);
+    await refreshMeshNodes(api);
+    expect(getMeshNodesState().nodes[0]?.loggedIn).toBe(false);
+    markLoggedIn('remote');
+    await refreshMeshNodes(api);
+    expect(getMeshNodesState().nodes[0]?.loggedIn).toBe(true);
+  });
+
+  test('解除覆盖后、下一次刷新前的缓存回写仍是服务端原值', async () => {
+    const { clearLocalDeviceCaches } = await import('@/auth/logout-local-caches');
+    await refreshMeshNodes(api);
+    markLoggedOut('remote');
+    clearLocalDeviceCaches(null);
+    expect(setNodePaused('remote', true)).toBe(true);
+    expect(readMeshNodesCache()?.nodes[0]?.loggedIn).toBe(true);
+  });
+
+  test('self 按入口真实 id 记账，列表尚未加载也生效', async () => {
+    await ensureAuthMode(api);
+    markLoggedOut('self');
+    await refreshMeshNodes(api);
+    expect(getMeshNodesState().nodes.map((row) => row.loggedIn)).toEqual([true, false]);
+    markLoggedIn('self');
+    await refreshMeshNodes(api);
+    expect(getMeshNodesState().nodes[1]?.loggedIn).toBe(true);
+  });
+
+  test('缓存所属入口变化时清除上一身份的重登要求', async () => {
+    writeMeshNodesCache({
+      mesh: true,
+      entryNodeId: 'old-entry',
+      nodes: [remote],
+      savedAt: Date.now(),
+    });
+    hydrateMeshNodesFromCache();
+    markLoggedOut('remote');
+    await ensureAuthMode(api);
+    await refreshMeshNodes(api);
+    expect(getMeshNodesState().nodes[0]?.loggedIn).toBe(true);
+  });
+
+  test('登出清理和 store 重置都解除本页的重登要求', async () => {
+    const { clearLocalDeviceCaches } = await import('@/auth/logout-local-caches');
+    await refreshMeshNodes(api);
+    markLoggedOut('remote');
+    clearLocalDeviceCaches(null);
+    await refreshMeshNodes(api);
+    expect(getMeshNodesState().nodes[0]?.loggedIn).toBe(true);
+    markLoggedOut('remote');
+    resetMeshNodesStateForTest();
+    await refreshMeshNodes(api);
+    expect(getMeshNodesState().nodes[0]?.loggedIn).toBe(true);
+  });
+});
 
 describe('首帧缓存', () => {
   test('hydrate 出来的列表带 stale 标记，REST 落地后整份换掉并回写', async () => {

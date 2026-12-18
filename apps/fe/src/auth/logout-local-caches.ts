@@ -8,6 +8,7 @@
 // **只由显式作废路径调用**：会话到期后紧跟着静默重登，那不是换账号，把首帧占位一起抹掉
 // 只会让每次过期都退化成一次冷启动。
 
+import { clearMeshLoginOverrides } from '@/node/mesh-nodes-store';
 import { resetGatedNodeApiClients } from '@/node/node-session-probe';
 import { isDeviceSnapshotKey } from '@/pages/devices/device-snapshot-store';
 import { tmuxTopologyCacheKey } from '@vibeterm/stores';
@@ -17,6 +18,7 @@ const TOPOLOGY_KEY_SUFFIX = tmuxTopologyCacheKey('');
 export function clearLocalDeviceCaches(storage: Storage | null = defaultStorage()): void {
   // 内存里那份按 node 缓存的带门 ApiClient 同样是上一个账号的（含它的延迟 EWMA）。
   resetGatedNodeApiClients();
+  clearMeshLoginOverrides();
   if (!storage) return;
   try {
     const stale: string[] = [];

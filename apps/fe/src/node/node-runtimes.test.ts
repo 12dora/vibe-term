@@ -3,11 +3,11 @@
 
 import { describe, expect, test } from 'bun:test';
 import { writeDeviceSnapshot } from '@/pages/devices/device-snapshot-store';
-import { devicesQueryKey } from '@vibeterm/api-client';
-import type { MeshNode } from '@vibeterm/api-client/auth/index';
+import { devicesQueryKey, setRequestPopProvider } from '@vibeterm/api-client';
+import type { AuthApi, MeshNode } from '@vibeterm/api-client/auth/index';
 import type { Device } from '@vibeterm/shared';
 import { wsBorsh } from '@vibeterm/shared';
-import type { AppRuntime, AppRuntimeOptions } from '@vibeterm/stores';
+import type { AppRuntime, AppRuntimeOptions, NodeConnectionManagerOptions } from '@vibeterm/stores';
 import { retryNodeQuery } from '@vibeterm/stores';
 import { installWindowStorage } from '@vibeterm/stores/test-utils';
 import type { GatewayConnection, WebSocketLike } from '@vibeterm/ws-client';
@@ -18,8 +18,15 @@ import {
   PRIMARY_ONLY_DIAGNOSTICS,
   resolveDirectDiagnostics,
 } from '@vibeterm/ws-client/direct/types';
+import { setWsPopRecovery } from '@vibeterm/ws-client/socket-pop';
 import { clearDirectLinkAvailability, markDirectLinkUnavailable } from './direct-link-availability';
-import { resetMeshNodesStateForTest, setMeshNodesStateForTest } from './mesh-nodes';
+import {
+  getMeshNodesState,
+  markLoggedIn,
+  refreshMeshNodes,
+  resetMeshNodesStateForTest,
+  setMeshNodesStateForTest,
+} from './mesh-nodes';
 import {
   DEVICES_STALE_MS,
   type DirectLinkModule,
@@ -30,6 +37,7 @@ import {
   hasLoginRecovery,
   nodeQueryClient,
 } from './node-runtimes';
+import { recoverNodeSession, resetNodeSessionRecoveryForTest } from './node-session-recovery';
 import {
   BACKOFF_FIRST_MS,
   isNodeRequestBlocked,
@@ -735,12 +743,16 @@ class FakeSocket implements WebSocketLike {
 }
 
 function hostManager(options: {
+  probeNodeSession?: NodeConnectionManagerOptions['probeNodeSession'];
+  reloginNode?: NodeConnectionManagerOptions['reloginNode'];
   onUnauthorized?: (nodeId: string) => void;
   onDispose?: (nodeId: string) => void;
   sockets: FakeSocket[];
 }) {
   return createAppNodeRuntimes(
     {
+      ...(options.probeNodeSession ? { probeNodeSession: options.probeNodeSession } : {}),
+      ...(options.reloginNode ? { reloginNode: options.reloginNode } : {}),
       ...(options.onUnauthorized ? { onUnauthorized: options.onUnauthorized } : {}),
       ...(options.onDispose ? { onDispose: options.onDispose } : {}),
       // 连接是被测对象，保持真实；runtime / apiClient 与本用例无关，换成替身。
@@ -767,6 +779,37 @@ const NODE_HEX_B = 'b'.repeat(32);
 const NODE_HEX_C = 'c'.repeat(32);
 
 describe('4401 通过真实宿主接线传到 manager', () => {
+  test('远端 4401 POP_REQUIRED 且本页无法签名，直接静默重登', async () => {
+    const sockets: FakeSocket[] = [];
+    const probes: string[] = [];
+    const relogins: string[] = [];
+    const canSign = () => false;
+    setRequestPopProvider({ sign: () => null, canSign });
+    setWsPopRecovery(canSign);
+    const manager = hostManager({
+      sockets,
+      probeNodeSession: (id) => {
+        probes.push(id);
+        return Promise.resolve('ok');
+      },
+      reloginNode: (id) => {
+        relogins.push(id);
+        return Promise.resolve('recovered');
+      },
+    });
+    try {
+      manager.get(NODE_HEX_A).connection.client.connect();
+      sockets[0].serverClose(4401, 'POP_REQUIRED');
+      await Promise.resolve();
+      expect(relogins).toEqual([NODE_HEX_A]);
+      expect(probes).toEqual([]);
+    } finally {
+      setWsPopRecovery(null);
+      setRequestPopProvider(null);
+      manager.disposeAll();
+    }
+  });
+
   test('真 ws-client 连接被 4401 关闭 → 派发该 node 的鉴权事件并停连接', () => {
     const sockets: FakeSocket[] = [];
     const unauthorized: string[] = [];
@@ -1126,6 +1169,29 @@ describe('createAppNodeRuntimes：把 mesh 节点目录的查名函数接进 run
 // 4401 判定终局之后，用户点「登录此节点」（或门闸静默登录成功）就该立刻把连接拉起来。
 describe('hasLoginRecovery', () => {
   const NODE = 'a'.repeat(32);
+
+  test('静默重登失败后，旧 Cookie 触发的刷新不算恢复，本页登录成功才算', async () => {
+    resetMeshNodesStateForTest();
+    resetNodeSessionRecoveryForTest();
+    try {
+      const row = { id: NODE, online: true, loggedIn: true } as MeshNode;
+      const api = { listNodes: async () => [row] } as unknown as AuthApi;
+      await refreshMeshNodes(api);
+      const outcome = await recoverNodeSession(NODE, {
+        login: async () => ({ ok: false, code: 'NO_SESSION_KEY' }),
+      });
+      expect(outcome).toBe('failed');
+      const seen = new Map(getMeshNodesState().nodes.map((node) => [node.id, node.loggedIn]));
+      expect(seen.get(NODE)).toBe(false);
+      await refreshMeshNodes(api);
+      expect(hasLoginRecovery(seen, getMeshNodesState().nodes)).toBe(false);
+      markLoggedIn(NODE);
+      expect(hasLoginRecovery(seen, getMeshNodesState().nodes)).toBe(true);
+    } finally {
+      resetNodeSessionRecoveryForTest();
+      resetMeshNodesStateForTest();
+    }
+  });
 
   test('未登录 → 已登录才算恢复', () => {
     const seen = new Map([[NODE, false]]);
