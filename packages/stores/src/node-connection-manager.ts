@@ -11,6 +11,7 @@
 import {
   type ApiClient,
   SELF_NODE_ID,
+  classifyPopRejection,
   createNodeApiClient,
   createNodeWsUrlSource,
   nodeAppPath,
@@ -60,7 +61,7 @@ export function nodeStoragePrefix(nodeId: string): string {
  */
 export function createDefaultNodeConnection(
   nodeId: string,
-  onClose: (code: number) => void,
+  onClose: (code: number, reason?: string) => void,
   socketFactory?: SocketFactory
 ): GatewayConnection {
   const wsUrls = createNodeWsUrlSource(nodeId);
@@ -89,14 +90,14 @@ export interface NodeConnectionManagerOptions {
   /** runtime 真正被回收时的回调（宿主据此释放该 node 的 QueryClient 等外挂资源）。 */
   onDispose?: (nodeId: string) => void;
   /** WS 4401 的处理（测试注入）；缺省派发全局 / 单 node 的鉴权事件。 */
-  onUnauthorized?: (nodeId: string) => void;
+  onUnauthorized?: (nodeId: string, reason?: string) => void;
   /**
    * 非 self 的 4401 之后的会话探测（测试注入）；缺省拉一次该 node 的设备列表。
    * 探测成功即认定这次 4401 是瞬时故障，连接按退避重连而不是把该 node 判成未登录。
    */
   probeNodeSession?: (nodeId: string) => Promise<NodeSessionProbe>;
   /**
-   * 探测确认「该 node 要重新登录」后的静默重登（宿主注入，fe 用会话钥重登一次）。
+   * 确认「该 node 要重新登录」后的静默重登（宿主注入，fe 用会话钥重登一次）。
    * 不接实现时退回原有行为：直接派发「登录此节点」。
    */
   reloginNode?: (nodeId: string) => Promise<NodeReloginResult>;
@@ -114,7 +115,10 @@ export interface NodeConnectionManagerOptions {
    * 真正的 socket 上，4401 就没有人处理，ws-client 会一直重连到被反复关掉
    * （见 F4-fix 评审 Major）。因此这里由 manager 主动把回调递给工厂，工厂没有借口忘记它。
    */
-  createConnection?: (nodeId: string, onClose: (code: number) => void) => GatewayConnection;
+  createConnection?: (
+    nodeId: string,
+    onClose: (code: number, reason?: string) => void
+  ) => GatewayConnection;
   createApiClient?: (nodeId: string) => ApiClient;
   createRuntime?: (options: AppRuntimeOptions) => AppRuntime;
   setTimeoutFn?: (fn: () => void, ms: number) => unknown;
@@ -155,27 +159,28 @@ export class NodeConnectionManager {
   }
 
   /**
-   * WS 以 4401 关闭：先停连接（继续重连只会被反复关掉），再分两条路处置。
-   *
-   * - self：entry 自身的会话没了，照旧跳登录页。
-   * - 其余 node：**4401 只是假设**。目标网关对任何一次流拆除都回这个码，就地判未登录会把
-   *   整棵子树退回「登录此节点」，而连接已经停掉，设备就永远停在「连接中…」。交给
-   *   `NodeSessionGuard` 先探一次会话，再决定重连还是退回「需要登录」。
+   * 4401 先停连接，self 照旧走全局登录。远端 POP_REQUIRED / POP_INVALID 复用 REST 的
+   * classifyPopRejection：本页无法签名即可确定需要静默重登，其余 4401 只是假设，先探测。
    */
-  /** 宿主自建连接（如 fe 的直连包装）时把关闭码转回来，走同一条 4401 处理路径。 */
-  notifyClose(nodeId: string, code: number): void {
-    if (code === WS_UNAUTHORIZED_CLOSE_CODE) this.handleUnauthorized(normalizeNodeId(nodeId));
+  notifyClose(nodeId: string, code: number, reason?: string): void {
+    if (code === WS_UNAUTHORIZED_CLOSE_CODE) {
+      this.handleUnauthorized(normalizeNodeId(nodeId), reason);
+    }
   }
 
-  private handleUnauthorized(nodeId: string): void {
+  private handleUnauthorized(nodeId: string, reason?: string): void {
     const record = this.records.get(nodeId);
     record?.entry.connection.client.disconnect();
     if (this.options.onUnauthorized) {
-      this.options.onUnauthorized(nodeId);
+      this.options.onUnauthorized(nodeId, reason);
       return;
     }
     if (nodeId === SELF_NODE_ID) {
       handleGlobalUnauthorized('/ws');
+      return;
+    }
+    if (classifyPopRejection(reason, nodeWsUrl(nodeId)) === 'unanswerable') {
+      void this.sessionGuard().handle(nodeId, { loginRequired: true });
       return;
     }
     void this.sessionGuard().handle(nodeId);
@@ -210,7 +215,7 @@ export class NodeConnectionManager {
   }
 
   private create(nodeId: string): EntryRecord {
-    const onClose = (code: number) => this.notifyClose(nodeId, code);
+    const onClose = (code: number, reason?: string) => this.notifyClose(nodeId, code, reason);
     const connection =
       this.options.createConnection?.(nodeId, onClose) ??
       createDefaultNodeConnection(nodeId, onClose);

@@ -107,6 +107,39 @@ describe('NodeSessionGuard', () => {
     h = harness();
   });
 
+  test('已确认需要重登：运行中忽略并发调用，成功后退避重连', async () => {
+    h = harness({ relogin: () => Promise.resolve('recovered') });
+    const first = h.guard.handle(NODE_A, { loginRequired: true });
+    const second = h.guard.handle(NODE_A, { loginRequired: true });
+    await Promise.all([first, second]);
+    expect(h.probes).toEqual([]);
+    expect(h.relogins).toEqual([NODE_A]);
+    expect(h.reconnected).toEqual([]);
+    h.advance(1_000);
+    expect(h.reconnected).toEqual([NODE_A]);
+  });
+
+  test('已确认需要重登：失败后标未登录并派事件', async () => {
+    h = harness({ relogin: () => Promise.resolve('failed') });
+    await h.guard.handle(NODE_A, { loginRequired: true });
+    expect(h.probes).toEqual([]);
+    expect(h.loggedOut).toEqual([NODE_A]);
+    expect(h.loginRequired).toEqual([NODE_A]);
+    expect(h.delays).toEqual([GIVE_UP_RECONNECT_MS]);
+  });
+
+  test('已确认需要重登：跳过重登仍计入瞬时故障上限', async () => {
+    h = harness({ relogin: () => Promise.resolve('skipped'), maxTransient: 1 });
+    await h.guard.handle(NODE_A, { loginRequired: true });
+    expect(h.loginRequired).toEqual([]);
+    h.advance(1_000);
+    await h.guard.handle(NODE_A, { loginRequired: true });
+    expect(h.probes).toEqual([]);
+    expect(h.loginRequired).toEqual([NODE_A]);
+    expect(h.loggedOut).toEqual([]);
+    expect(h.delays).toEqual([1_000, GIVE_UP_RECONNECT_MS]);
+  });
+
   test('探测成功 = 瞬时故障：不判未登录，退避后重连', async () => {
     await h.guard.handle(NODE_A);
     expect(h.loginRequired).toEqual([]);

@@ -1,10 +1,6 @@
-// 每 node 的 WS 4401 恢复策略：**一次 4401 是假设，不是判决**。
-//
-// 目标 node 的网关对任何一次流拆除都回 4401（链路抖动、入口侧流迁移、中转流重置），
-// 而不只是「会话真的失效了」。就地把该 node 判成未登录，会把整棵子树退回「登录此节点」，
-// 而连接又已经停掉——现网 2.0.7 的表现就是设备永远停在「连接中…」。
-//
-// 因此 4401 之后先用一次**带会话**的 HTTP 探测问一句「会话还在吗」，再决定怎么处置：
+// 远端 4401 的 POP_REQUIRED / POP_INVALID 与 REST 共用 api-client 的 classifyPopRejection。
+// 本页无法签名就直接静默重登，导航 Cookie 可能让 HTTP 探测误报成功。
+// 其余 4401 只是假设（链路抖动也会触发），先探测会话：
 //   * 探测成功：会话有效，这次 4401 是瞬时故障 → 退避重连，登录态一动不动；
 //     同一窗口内连续 N 次「探测成功但 WS 又被 4401 踢」才判定这台 node 真的有问题。
 //   * 探测回 401 `NODE_LOGIN_REQUIRED`：静默重登一次。重登成功 → 重连；这一轮已经重登过
@@ -115,13 +111,16 @@ export class NodeSessionGuard {
     return (this.options.now ?? Date.now)();
   }
 
-  /** 收到一次非 self 的 4401：探测后再决定重连还是判定该 node 要重新登录。 */
-  handle(nodeId: string): Promise<void> {
+  /** 收到一次非 self 的 4401：已确认需要重登时跳过探测。 */
+  handle(nodeId: string, evidence?: { loginRequired?: boolean }): Promise<void> {
     const record = this.record(nodeId);
     // 上一轮恢复还在跑：那一轮的结论会覆盖这一次，重复探测只是白发请求。
     if (record.running) return Promise.resolve();
     record.running = true;
-    return this.recover(nodeId, record).finally(() => {
+    const recovery = evidence?.loginRequired
+      ? this.afterLoginRequired(nodeId, record)
+      : this.recover(nodeId, record);
+    return recovery.finally(() => {
       record.running = false;
     });
   }

@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
-import { nodeWsUrl } from '@vibeterm/api-client';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { nodeWsUrl, setRequestPopProvider } from '@vibeterm/api-client';
 import { onAuthRequired } from '@vibeterm/api-client/auth/session-interceptor';
 import {
   type GatewayConnection,
@@ -355,13 +355,13 @@ describe('NodeConnectionManager acquire / release / 宽限期', () => {
 describe('WS 4401（会话失效）', () => {
   function harness() {
     const closed: string[] = [];
-    const unauthorized: string[] = [];
-    const onCloseByNode = new Map<string, (code: number) => void>();
+    const unauthorized: [string, string | undefined][] = [];
+    const onCloseByNode = new Map<string, (code: number, reason?: string) => void>();
     const manager = new NodeConnectionManager({
       graceMs: 30_000,
       setTimeoutFn: clock.schedule,
       clearTimeoutFn: clock.cancel,
-      onUnauthorized: (nodeId) => unauthorized.push(nodeId),
+      onUnauthorized: (nodeId, reason) => unauthorized.push([nodeId, reason]),
       // 自建工厂**必须**拿到关闭码回调：manager 主动递给它，工厂没有忘记的余地。
       createConnection: (nodeId, onClose) => {
         onCloseByNode.set(nodeId, onClose);
@@ -374,10 +374,10 @@ describe('WS 4401（会话失效）', () => {
       },
     });
     /** 模拟底层 socket 关闭：走工厂拿到的那个回调，而不是手动 notifyClose。 */
-    const socketClose = (nodeId: string, code: number) => {
+    const socketClose = (nodeId: string, code: number, reason?: string) => {
       const onClose = onCloseByNode.get(nodeId);
       if (!onClose) throw new Error(`no onClose handed to the factory for ${nodeId}`);
-      onClose(code);
+      onClose(code, reason);
     };
     return { manager, closed, unauthorized, socketClose };
   }
@@ -385,9 +385,9 @@ describe('WS 4401（会话失效）', () => {
   test('4401 停连接并按 node 派发一次鉴权事件（关闭码来自工厂拿到的回调）', () => {
     const { manager, closed, unauthorized, socketClose } = harness();
     manager.acquire(NODE_A);
-    socketClose(NODE_A, WS_UNAUTHORIZED_CLOSE_CODE);
+    socketClose(NODE_A, WS_UNAUTHORIZED_CLOSE_CODE, 'POP_REQUIRED');
     expect(closed).toEqual([NODE_A]);
-    expect(unauthorized).toEqual([NODE_A]);
+    expect(unauthorized).toEqual([[NODE_A, 'POP_REQUIRED']]);
     manager.disposeAll();
   });
 
@@ -395,7 +395,7 @@ describe('WS 4401（会话失效）', () => {
     const { manager, unauthorized, socketClose } = harness();
     manager.acquire('self');
     socketClose('self', WS_UNAUTHORIZED_CLOSE_CODE);
-    expect(unauthorized).toEqual(['self']);
+    expect(unauthorized).toEqual([['self', undefined]]);
     manager.disposeAll();
   });
 
@@ -410,14 +410,14 @@ describe('WS 4401（会话失效）', () => {
   });
 });
 
-describe('WS 4401 的会话探测（非 self）', () => {
+describe('WS 4401 的会话恢复', () => {
   interface ProbeHarness {
     manager: NodeConnectionManager;
     connects: string[];
     disconnects: string[];
     loginRequired: string[];
     loggedOut: string[];
-    socketClose: (nodeId: string, code: number) => void;
+    socketClose: (nodeId: string, code: number, reason?: string) => void;
     stop: () => void;
   }
 
@@ -429,7 +429,7 @@ describe('WS 4401 的会话探测（非 self）', () => {
     const disconnects: string[] = [];
     const loginRequired: string[] = [];
     const loggedOut: string[] = [];
-    const onCloseByNode = new Map<string, (code: number) => void>();
+    const onCloseByNode = new Map<string, (code: number, reason?: string) => void>();
     const stop = onAuthRequired((detail) => {
       if (detail.scope === 'node') loginRequired.push(detail.nodeId);
     });
@@ -459,13 +459,68 @@ describe('WS 4401 的会话探测（非 self）', () => {
       disconnects,
       loginRequired,
       loggedOut,
-      socketClose: (nodeId, code) => onCloseByNode.get(nodeId)?.(code),
+      socketClose: (nodeId, code, reason) => onCloseByNode.get(nodeId)?.(code, reason),
       stop,
     };
   }
 
   /** 探测是异步的：让微任务队列跑干净再看结论。 */
   const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  describe('4401 的 PoP 分类', () => {
+    afterEach(() => setRequestPopProvider(null));
+
+    for (const [reason, canSign, expected] of [
+      ['POP_REQUIRED', false, 'relogin'],
+      ['POP_INVALID', false, 'relogin'],
+      ['POP_REQUIRED', true, 'probe'],
+      [undefined, false, 'probe'],
+      ['SESSION_EXPIRED', false, 'probe'],
+    ] as const) {
+      test(`远端 ${reason}，canSign=${canSign} → ${expected}`, async () => {
+        setRequestPopProvider({
+          sign: () => null,
+          canSign: (url) => !url.includes(`/n/${NODE_A}/`) || canSign,
+        });
+        const calls: string[] = [];
+        const h = probeHarness({
+          probe: () => {
+            calls.push('probe');
+            return Promise.resolve('ok');
+          },
+          relogin: () => {
+            calls.push('relogin');
+            return Promise.resolve('recovered');
+          },
+        });
+        try {
+          h.manager.acquire(NODE_A);
+          h.socketClose(NODE_A, WS_UNAUTHORIZED_CLOSE_CODE, reason);
+          await settle();
+          expect(calls).toEqual([expected]);
+        } finally {
+          h.manager.disposeAll();
+          h.stop();
+        }
+      });
+    }
+
+    test('self 无法签名的 POP_REQUIRED 仍走全局登录', () => {
+      setRequestPopProvider({ sign: () => null, canSign: () => false });
+      const scopes: string[] = [];
+      const unsubscribe = onAuthRequired(({ scope }) => scopes.push(scope));
+      const h = probeHarness({ probe: () => Promise.resolve('ok') });
+      try {
+        h.manager.acquire('self');
+        h.socketClose('self', WS_UNAUTHORIZED_CLOSE_CODE, 'POP_REQUIRED');
+        expect(scopes).toEqual(['global']);
+      } finally {
+        unsubscribe();
+        h.manager.disposeAll();
+        h.stop();
+      }
+    });
+  });
 
   test('探测成功：停连接后按退避重连，不派发「登录此节点」', async () => {
     const h = probeHarness({ probe: () => Promise.resolve('ok') });
