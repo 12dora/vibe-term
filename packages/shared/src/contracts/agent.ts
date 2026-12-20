@@ -1,6 +1,11 @@
 // Agent session 契约
 
-export type AgentWriteMode = 'confirm' | 'auto';
+export const AGENT_WRITE_MODES = ['confirm', 'auto'] as const;
+export type AgentWriteMode = (typeof AGENT_WRITE_MODES)[number];
+
+export function isAgentWriteMode(value: unknown): value is AgentWriteMode {
+  return (AGENT_WRITE_MODES as readonly unknown[]).includes(value);
+}
 
 export type AgentSessionStatus = 'idle' | 'running' | 'waiting_confirmation' | 'stopped' | 'error';
 

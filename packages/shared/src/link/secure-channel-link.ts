@@ -1,7 +1,7 @@
 import { x25519 } from '@noble/curves/ed25519.js';
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
-import { FrameDecoder, encodeFrameHeader, writeU32LE } from './codec';
+import { FrameDecoder, concatBytes, encodeFrameHeader, writeU32LE } from './codec';
 import {
   AES_GCM_IV_LENGTH,
   type ByteTransport,
@@ -63,18 +63,6 @@ export function secureChannelDirections(role: LinkRole): SecureChannelDirections
   };
 }
 
-function concatParts(parts: Uint8Array[]): Uint8Array {
-  let total = 0;
-  for (const part of parts) total += part.byteLength;
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const part of parts) {
-    out.set(part, offset);
-    offset += part.byteLength;
-  }
-  return out;
-}
-
 function requireKey(name: string, key: Uint8Array): Uint8Array {
   if (key.byteLength !== SC_KEY_LENGTH) {
     throw new LinkError('protocol', `${name} must be ${SC_KEY_LENGTH} bytes`);
@@ -102,8 +90,8 @@ export function deriveSecureChannelKeys(
 ): SecureChannelKeys {
   const sender = toNodeIdBytes(senderNodeId);
   const receiver = toNodeIdBytes(receiverNodeId);
-  const sendInfo = concatParts([HKDF_INFO_PREFIX, sender, HKDF_INFO_ARROW, receiver]);
-  const recvInfo = concatParts([HKDF_INFO_PREFIX, receiver, HKDF_INFO_ARROW, sender]);
+  const sendInfo = concatBytes([HKDF_INFO_PREFIX, sender, HKDF_INFO_ARROW, receiver]);
+  const recvInfo = concatBytes([HKDF_INFO_PREFIX, receiver, HKDF_INFO_ARROW, sender]);
   return {
     sendKey: hkdf(sha256, sharedSecret, transcriptHash, sendInfo, SC_KEY_LENGTH),
     recvKey: hkdf(sha256, sharedSecret, transcriptHash, recvInfo, SC_KEY_LENGTH),

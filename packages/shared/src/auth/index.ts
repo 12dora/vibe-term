@@ -345,19 +345,23 @@ export type {
 } from './login-policy-record';
 export { applyReadmitNode, buildRootReadmitAuthorization } from './readmit-node-record';
 export {
+  POP_INVALID,
   POP_MAX_SKEW_MS,
   POP_QUERY_PARAM,
+  POP_REQUIRED,
   POP_VERSION,
   buildPopMessage,
   canonicalPopPath,
   canonicalPopQuery,
   formatPopProof,
+  isPopFailureCode,
   parsePopProof,
   popTargetFromUrl,
   signPop,
   verifyPop,
 } from './session-pop';
 export type {
+  PopFailureCode,
   PopProof,
   PopSigner,
   PopTarget,

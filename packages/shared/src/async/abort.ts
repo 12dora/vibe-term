@@ -35,3 +35,10 @@ export function combineAbortSignals(
   }
   return controller.signal;
 }
+
+/** 判定错误名是否为 `AbortError` 或 `TimeoutError`。 */
+export function isAbortOrTimeoutError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = (err as { name?: unknown }).name;
+  return name === 'AbortError' || name === 'TimeoutError';
+}

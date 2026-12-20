@@ -22,13 +22,15 @@ export function releaseTag(version: string): string {
   return `v${version}`;
 }
 
+export const RELEASE_ASSET_PREFIXES = ['vibeterm-cli-', 'tmex-cli-'] as const;
+
 export function releaseTarballName(version: string): string {
-  return `vibeterm-cli-${version}.tgz`;
+  return `${RELEASE_ASSET_PREFIXES[0]}${version}.tgz`;
 }
 
 /** 改名前的资产名，向 ≤1.1.40 的节点推包时使用 */
 export function legacyReleaseTarballName(version: string): string {
-  return `tmex-cli-${version}.tgz`;
+  return `${RELEASE_ASSET_PREFIXES[1]}${version}.tgz`;
 }
 
 /** 该版本合法的两个资产名：新名与改名前的旧名。发行同时上传两份。 */

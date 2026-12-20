@@ -1,3 +1,5 @@
+export { isGetOrHeadMethod } from './request-method';
+
 export const JSON_BODY_MAX_BYTES = 1024 * 1024;
 
 export async function readJsonObjectBody(

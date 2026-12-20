@@ -9,6 +9,18 @@ export function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
   return out;
 }
 
+export function concatChunks(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array {
+  const first = chunks[0];
+  if (chunks.length === 1 && first) return first;
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
 /** 脱离底层 ArrayBuffer 的副本：网络栈复用缓冲区时必须先拷贝再排队。 */
 export function copyBytes(bytes: Uint8Array): Uint8Array {
   return bytes.slice();

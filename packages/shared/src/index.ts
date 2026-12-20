@@ -43,11 +43,13 @@ export { BRAND_LOGO_SRC, PRODUCT_NAME } from './brand';
 export { combineAbortSignals } from './async/abort';
 export { sleep, sleepOrAbort } from './async/sleep';
 export { withTimeout } from './async/with-timeout';
-export { errorMessage } from './errors';
+export { errorMessage, isPermissionDeniedError } from './errors';
 export {
   type NormalizePosixPathOptions,
   basename,
   dirname,
+  isDotEntry,
+  isEmptyOrCurrentSegment,
   normalizePosixPath,
 } from './posix-path';
 export {
@@ -186,6 +188,9 @@ export * from './tmux-version';
 
 export {
   type VibeTermRoleName,
+  type VibeTermRelayRoleName,
+  VIBETERM_ROLE_NAMES,
+  isRelayRoleName,
   type VibeTermRoles,
   isStandaloneRoles,
   isVibeTermRoleName,

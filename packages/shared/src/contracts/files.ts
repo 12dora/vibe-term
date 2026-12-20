@@ -43,6 +43,20 @@ export const FILE_ERROR_HTTP_STATUS = {
 
 export type FileErrorCode = keyof typeof FILE_ERROR_HTTP_STATUS;
 
+export const FILE_NOT_FOUND_ERROR_CODES = [
+  'not_found',
+  'device_not_found',
+  'root_not_found',
+] as const satisfies readonly FileErrorCode[];
+
+export type FileNotFoundErrorCode = (typeof FILE_NOT_FOUND_ERROR_CODES)[number];
+
+const FILE_NOT_FOUND_ERROR_CODE_SET: ReadonlySet<string> = new Set(FILE_NOT_FOUND_ERROR_CODES);
+
+export function isFileNotFoundErrorCode(value: unknown): value is FileNotFoundErrorCode {
+  return typeof value === 'string' && FILE_NOT_FOUND_ERROR_CODE_SET.has(value);
+}
+
 export function isFileErrorCode(value: unknown): value is FileErrorCode {
   return (
     typeof value === 'string' && Object.prototype.hasOwnProperty.call(FILE_ERROR_HTTP_STATUS, value)

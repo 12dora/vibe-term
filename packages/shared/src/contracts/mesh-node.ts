@@ -14,7 +14,33 @@ export function normalizeMeshNodeReach(value: unknown): MeshNodeReach {
     ? (value as MeshNodeReach)
     : null;
 }
-export type MeshNodeTransport = 'ws-secure' | 'relay' | 'dc' | null;
+/** entry ↔ node 的直连承载（不含中继）。 */
+export const MESH_DIRECT_LINK_TRANSPORTS = ['dc', 'ws-secure'] as const;
+export type MeshDirectLinkTransport = (typeof MESH_DIRECT_LINK_TRANSPORTS)[number];
+
+/** entry ↔ node 的全部承载类型；`null` 表示未知。 */
+export const MESH_NODE_TRANSPORTS = [...MESH_DIRECT_LINK_TRANSPORTS, 'relay'] as const;
+export type MeshNodeTransportKind = (typeof MESH_NODE_TRANSPORTS)[number];
+export type MeshNodeTransport = MeshNodeTransportKind | null;
+
+export function isMeshDirectLinkTransport(value: unknown): value is MeshDirectLinkTransport {
+  return (MESH_DIRECT_LINK_TRANSPORTS as readonly unknown[]).includes(value);
+}
+
+/** 线上/旧数据里的任意值收敛成 `MeshNodeTransport`，未知值一律 `null`。 */
+export function normalizeMeshNodeTransport(value: unknown): MeshNodeTransport {
+  return (MESH_NODE_TRANSPORTS as readonly unknown[]).includes(value)
+    ? (value as MeshNodeTransportKind)
+    : null;
+}
+
+/** WebRTC ICE 候选类型（与 W3C `RTCIceCandidateType` 对齐）。 */
+export const ICE_CANDIDATE_TYPES = ['host', 'srflx', 'prflx', 'relay'] as const;
+export type IceCandidateType = (typeof ICE_CANDIDATE_TYPES)[number];
+
+export function isIceCandidateType(value: unknown): value is IceCandidateType {
+  return (ICE_CANDIDATE_TYPES as readonly unknown[]).includes(value);
+}
 
 export const DIRECT_FAILURE_CODES = [
   'timeout',

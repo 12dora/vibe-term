@@ -1,6 +1,11 @@
 // LLM provider 与 Agent LLM 设置契约
 
-export type LlmProviderProtocol = 'openai-chat' | 'openai-responses';
+export const LLM_PROVIDER_PROTOCOLS = ['openai-chat', 'openai-responses'] as const;
+export type LlmProviderProtocol = (typeof LLM_PROVIDER_PROTOCOLS)[number];
+
+export function isLlmProviderProtocol(value: unknown): value is LlmProviderProtocol {
+  return (LLM_PROVIDER_PROTOCOLS as readonly unknown[]).includes(value);
+}
 
 /** 'none' 为固定语义（不启用搜索）；其余为已注册 search provider 的 id（内建 tavily/brave 或运行时注册的自定义 id） */
 export type AgentSearchProvider = 'none' | 'tavily' | 'brave' | (string & {});

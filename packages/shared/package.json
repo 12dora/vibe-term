@@ -22,10 +22,12 @@
     "./uplink": "./src/uplink/codec.ts",
     "./messaging": "./src/messaging/index.ts",
     "./exec-channel": "./src/exec-channel/index.ts",
+    "./http/gzip": "./src/http/gzip.ts",
     "./http": "./src/http/read-body.ts",
     "./http/mesh-headers": "./src/http/mesh-headers.ts",
     "./net": "./src/net/index.ts",
-    "./process": "./src/process/process-identity.ts"
+    "./process": "./src/process/process-identity.ts",
+    "./system": "./src/system/upgrade-state.ts"
   },
   "scripts": {
     "build:i18n": "bun scripts/build-i18n.ts",

@@ -21,6 +21,14 @@ export function isTunnelAccessMode(value: unknown): value is TunnelAccessMode {
  */
 export type TunnelProcessState = 'stopped' | 'starting' | 'running' | 'degraded' | 'error';
 
+export function isTunnelProcessUp(state: TunnelProcessState | null | undefined): boolean {
+  return state === 'running' || state === 'degraded';
+}
+
+export function isTunnelProcessActive(state: TunnelProcessState | null | undefined): boolean {
+  return state === 'starting' || isTunnelProcessUp(state);
+}
+
 export type TunnelJobKind =
   | 'install'
   | 'login'
@@ -88,9 +96,17 @@ export interface TunnelConfigStatus {
   accessMode: TunnelAccessMode | null;
 }
 
-export type TunnelAccessPolicyRule =
-  | { kind: 'email'; value: string }
-  | { kind: 'email_domain'; value: string };
+export const TUNNEL_ACCESS_POLICY_RULE_KINDS = ['email', 'email_domain'] as const;
+export type TunnelAccessPolicyRuleKind = (typeof TUNNEL_ACCESS_POLICY_RULE_KINDS)[number];
+
+export function isTunnelAccessPolicyRuleKind(value: unknown): value is TunnelAccessPolicyRuleKind {
+  return (TUNNEL_ACCESS_POLICY_RULE_KINDS as readonly unknown[]).includes(value);
+}
+
+export type TunnelAccessPolicyRule = {
+  kind: TunnelAccessPolicyRuleKind;
+  value: string;
+};
 
 /**
  * Cloudflare Access 应用状态（standalone 模式下公网隧道的鉴权层；mesh 登录实例可选）。

@@ -6,7 +6,12 @@ export type DeviceType = (typeof DEVICE_TYPES)[number];
 export function isDeviceType(value: unknown): value is DeviceType {
   return (DEVICE_TYPES as readonly unknown[]).includes(value);
 }
-export type AuthMode = 'password' | 'key' | 'agent' | 'configRef' | 'auto';
+export const AUTH_MODES = ['password', 'key', 'agent', 'configRef', 'auto'] as const;
+export type AuthMode = (typeof AUTH_MODES)[number];
+
+export function isAuthMode(value: unknown): value is AuthMode {
+  return (AUTH_MODES as readonly unknown[]).includes(value);
+}
 
 const DEVICE_CONNECTION_ERROR_TYPES = [
   'ssh_config_ref_not_supported',

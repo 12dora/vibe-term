@@ -1,10 +1,32 @@
 // Watch 规则契约
 
-export type WatchTriggerType = 'match' | 'unchanged' | 'llm';
+export const WATCH_REGEX_TRIGGER_TYPES = ['match', 'unchanged'] as const;
+export type WatchRegexTriggerType = (typeof WATCH_REGEX_TRIGGER_TYPES)[number];
 
-export type WatchNoMatchBehavior = 'reset' | 'ignore';
+export const WATCH_TRIGGER_TYPES = [...WATCH_REGEX_TRIGGER_TYPES, 'llm'] as const;
+export type WatchTriggerType = (typeof WATCH_TRIGGER_TYPES)[number];
 
-export type WatchFireMode = 'once' | 'repeat';
+export const WATCH_NO_MATCH_BEHAVIORS = ['reset', 'ignore'] as const;
+export type WatchNoMatchBehavior = (typeof WATCH_NO_MATCH_BEHAVIORS)[number];
+
+export const WATCH_FIRE_MODES = ['once', 'repeat'] as const;
+export type WatchFireMode = (typeof WATCH_FIRE_MODES)[number];
+
+export function isWatchRegexTriggerType(value: unknown): value is WatchRegexTriggerType {
+  return (WATCH_REGEX_TRIGGER_TYPES as readonly unknown[]).includes(value);
+}
+
+export function isWatchTriggerType(value: unknown): value is WatchTriggerType {
+  return (WATCH_TRIGGER_TYPES as readonly unknown[]).includes(value);
+}
+
+export function isWatchNoMatchBehavior(value: unknown): value is WatchNoMatchBehavior {
+  return (WATCH_NO_MATCH_BEHAVIORS as readonly unknown[]).includes(value);
+}
+
+export function isWatchFireMode(value: unknown): value is WatchFireMode {
+  return (WATCH_FIRE_MODES as readonly unknown[]).includes(value);
+}
 
 export interface WatchRuleDto {
   id: string;

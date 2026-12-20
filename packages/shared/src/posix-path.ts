@@ -19,13 +19,17 @@ export interface NormalizePosixPathOptions {
   relative?: boolean;
 }
 
+export function isEmptyOrCurrentSegment(segment: string): boolean {
+  return segment === '' || segment === '.';
+}
+
 /** 折叠 `.` / `..` / 连续斜杠。 */
 export function normalizePosixPath(path: string, options: NormalizePosixPathOptions = {}): string {
   const relative = options.relative ?? !path.startsWith('/');
   const segments: string[] = [];
 
   for (const segment of path.split('/')) {
-    if (segment === '' || segment === '.') {
+    if (isEmptyOrCurrentSegment(segment)) {
       continue;
     }
     if (segment === '..') {
@@ -41,4 +45,8 @@ export function normalizePosixPath(path: string, options: NormalizePosixPathOpti
 
   const joined = segments.join('/');
   return relative ? joined : `/${joined}`;
+}
+
+export function isDotEntry(name: string): boolean {
+  return name === '.' || name === '..';
 }

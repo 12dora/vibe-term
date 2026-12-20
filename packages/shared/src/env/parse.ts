@@ -30,8 +30,27 @@ export function parsePort(raw: string | undefined, options: ParsePortOptions = {
   return port;
 }
 
+const TRUE_VALUES = new Set(['1', 'true', 'yes', 'on']);
+const FALSE_VALUES = new Set(['0', 'false', 'no', 'off']);
+const DISABLED_PORT_VALUES = new Set(['0', 'off']);
+
 /** 与网关 `getBooleanEnv` 一致：未设置用默认；`'1'` / `'true'` / `'yes'`（大小写不敏感）为真。 */
 export function parseBoolEnv(raw: string | undefined, defaultValue: boolean): boolean {
   if (raw === undefined) return defaultValue;
   return raw === '1' || raw.toLowerCase() === 'true' || raw.toLowerCase() === 'yes';
+}
+
+/** 识别 `1/true/yes/on` 与 `0/false/no/off`（trim + 大小写不敏感）；空值或未识别返回 `undefined`。 */
+export function parseBoolFlag(raw: string | undefined): boolean | undefined {
+  if (raw === undefined) return undefined;
+  const value = raw.trim().toLowerCase();
+  if (TRUE_VALUES.has(value)) return true;
+  if (FALSE_VALUES.has(value)) return false;
+  return undefined;
+}
+
+/** 端口配置显式关闭标记：`0` 或 `off`（trim + 大小写不敏感）。 */
+export function isDisabledPortValue(raw: string | undefined): boolean {
+  if (raw === undefined) return false;
+  return DISABLED_PORT_VALUES.has(raw.trim().toLowerCase());
 }

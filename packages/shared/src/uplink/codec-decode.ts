@@ -1,3 +1,4 @@
+import { type PeerReachVerdict, normalizePeerReach } from '../relay/blobs';
 import {
   type CtlReaders,
   KEY_LOG_PAGE_MAX_LIMIT,
@@ -26,7 +27,7 @@ export type UplinkCtlDecoded<Bytes, Seq> =
       direct_capable: boolean;
       inventory: unknown;
       endpoints: unknown;
-      peer_reach?: Record<string, 'ok' | 'refused' | 'timeout'>;
+      peer_reach?: Record<string, PeerReachVerdict>;
       peer_reach_epoch?: number;
     }
   | { t: 'key.log.req'; from_seq: Seq; id?: string; limit?: number }
@@ -176,26 +177,14 @@ function decodeNodeStatus<B, S, NL, ER>(
   return status;
 }
 
-const PEER_REACH_KEY_RE = /^[0-9a-f]{8}$/;
-
 export function parsePeerReachEpoch(value: unknown): number | undefined {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) return undefined;
   if (value > Number.MAX_SAFE_INTEGER) return undefined;
   return value;
 }
 
-export function parsePeerReachMap(
-  value: unknown
-): Record<string, 'ok' | 'refused' | 'timeout'> | undefined {
-  if (!isRecord(value)) return undefined;
-  const out: Record<string, 'ok' | 'refused' | 'timeout'> = {};
-  for (const [rawKey, raw] of Object.entries(value)) {
-    if (Object.keys(out).length >= 32) break;
-    const key = rawKey.toLowerCase();
-    if (!PEER_REACH_KEY_RE.test(key)) continue;
-    if (raw === 'ok' || raw === 'refused' || raw === 'timeout') out[key] = raw;
-  }
-  return Object.keys(out).length > 0 ? out : undefined;
+export function parsePeerReachMap(value: unknown): Record<string, PeerReachVerdict> | undefined {
+  return normalizePeerReach(value);
 }
 
 function decodeKeyLogReq<B, S, NL, ER>(

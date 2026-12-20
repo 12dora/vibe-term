@@ -1,3 +1,9 @@
+export const WILDCARD_IP_HOSTS = ['::', '0.0.0.0'] as const;
+
+export function isWildcardIpHost(host: string): boolean {
+  return WILDCARD_IP_HOSTS.some((value) => value === host);
+}
+
 function unwrapIpv6Host(host: string): string {
   if (host.startsWith('[') && host.endsWith(']') && host.includes(':')) {
     return host.slice(1, -1);

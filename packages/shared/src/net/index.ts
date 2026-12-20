@@ -34,6 +34,7 @@ export {
   formatPortList,
   formatPortSpec,
   parsePortRange,
+  parsePublicHttpsPort,
   portPlanForRole,
   rolesIncludeRelay,
   type MeshPortReachCode,
@@ -55,3 +56,5 @@ export * from './stun-defaults';
 export * from './adaptive-deadline';
 export * from './route-mode';
 export * from './mesh-proxy';
+export * from './tls';
+export { isHttpProtocol } from './http-protocol';

@@ -7,6 +7,13 @@ import { verifyEd25519 } from './root-key';
 export const POP_VERSION = 'v1';
 export const POP_QUERY_PARAM = 'pop';
 export const POP_MAX_SKEW_MS = 60_000;
+export const POP_REQUIRED = 'POP_REQUIRED';
+export const POP_INVALID = 'POP_INVALID';
+export type PopFailureCode = typeof POP_REQUIRED | typeof POP_INVALID;
+
+export function isPopFailureCode(value: unknown): value is PopFailureCode {
+  return value === POP_REQUIRED || value === POP_INVALID;
+}
 const POP_DOMAIN = 'vibeterm/pop/v1';
 const POP_NONCE_BYTES = 12;
 const POP_SIG_BYTES = 64;

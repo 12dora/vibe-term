@@ -2,7 +2,7 @@
 // 「快 / 慢 / 不可达」。投递策略（节点自拉 vs 入口推包）与并行下载都依赖这一份判定，
 // 实现放在同文件（WPU1 补全），调用方只依赖本签名。
 
-import { combineAbortSignals } from '../async/abort';
+import { combineAbortSignals, isAbortOrTimeoutError } from '../async/abort';
 import { errorMessage } from '../errors';
 import { followReleaseRedirects, readStreamChunk } from './redirect';
 
@@ -67,7 +67,7 @@ export async function probeReleaseAssetSpeed(
     );
   } catch (err) {
     throwIfUserAborted(opts.signal);
-    if (isAbortError(err)) {
+    if (isAbortOrTimeoutError(err)) {
       return finish(unreachable(deadline.aborted ? 'timeout' : errorMessage(err)));
     }
     return finish(unreachable(errorMessage(err)));
@@ -150,7 +150,7 @@ async function readProbeBody(
     return { bytes, completed: false };
   } catch (err) {
     throwIfUserAborted(run.userSignal);
-    if (isAbortError(err) || run.deadline.aborted) {
+    if (isAbortOrTimeoutError(err) || run.deadline.aborted) {
       return { bytes, completed: false };
     }
     throw err;
@@ -197,12 +197,6 @@ function unreachable(error: string): Omit<ReleaseSpeedProbeResult, 'elapsedMs'> 
 
 async function cancelBody(res: Response): Promise<void> {
   await res.body?.cancel().catch(() => {});
-}
-
-function isAbortError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const name = (err as { name?: unknown }).name;
-  return name === 'AbortError' || name === 'TimeoutError';
 }
 
 function throwIfUserAborted(signal?: AbortSignal): void {

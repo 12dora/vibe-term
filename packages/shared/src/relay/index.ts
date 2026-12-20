@@ -143,12 +143,19 @@ export {
 } from './relay-pack';
 export type { RelayPackKdfJson, RelayPackPlaintext, SealRelayPackInput } from './relay-pack';
 
-export { RELAY_LINK_ERROR_CODES } from './link-error';
+export { RELAY_LINK_ERROR_CODES, isRelayLinkErrorCode } from './link-error';
 export type { RelayLinkErrorCode } from './link-error';
 
+export {
+  RELAY_ATTACH_ROLES,
+  RELAY_AUTO_SWITCH_REASONS,
+  isAutoSwitchReason,
+  isRelayAttachRole,
+} from './status-row';
 export type {
   RelayAttachRole,
   RelayAutoSelectView,
+  RelayAutoSwitchReason,
   RelayKeyLogHealth,
   RelaySwitchReason,
   RelayStatusPayload,

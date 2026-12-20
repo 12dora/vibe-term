@@ -12,6 +12,14 @@ export interface WindowMemorySettings {
   sampleIntervalSec: number;
 }
 
+export const WINDOW_MEMORY_SETTINGS_KEYS = [
+  'enabled',
+  'memoryHighMb',
+  'memoryMaxMb',
+  'memorySwapMaxMb',
+  'sampleIntervalSec',
+] as const satisfies readonly (keyof WindowMemorySettings)[];
+
 export const WINDOW_MEMORY_SETTINGS_DEFAULTS: WindowMemorySettings = {
   enabled: true,
   memoryHighMb: 8192,
@@ -23,6 +31,19 @@ export const WINDOW_MEMORY_SETTINGS_DEFAULTS: WindowMemorySettings = {
 export const WINDOW_MEMORY_MB_MAX = 1_048_576;
 export const WINDOW_MEMORY_INTERVAL_MIN_SEC = 2;
 export const WINDOW_MEMORY_INTERVAL_MAX_SEC = 60;
+
+export function windowMemorySettingsEqual(
+  a: WindowMemorySettings,
+  b: WindowMemorySettings
+): boolean {
+  return (
+    a.enabled === b.enabled &&
+    a.memoryHighMb === b.memoryHighMb &&
+    a.memoryMaxMb === b.memoryMaxMb &&
+    a.memorySwapMaxMb === b.memorySwapMaxMb &&
+    a.sampleIntervalSec === b.sampleIntervalSec
+  );
+}
 
 /**
  * 读数来源。`cgroup` = pane 的 `tmux-spawn-*.scope`（tmux ≥ 3.6 + systemd + cgroup v2），限额可用；

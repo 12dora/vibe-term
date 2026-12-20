@@ -2,3 +2,10 @@
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
+
+/** 判定 Node/POSIX errno 错误是否属于权限拒绝（`EACCES` / `EPERM`）。 */
+export function isPermissionDeniedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object' || !('code' in err)) return false;
+  const code = (err as { code?: unknown }).code;
+  return code === 'EACCES' || code === 'EPERM';
+}

@@ -1,6 +1,9 @@
 // 舰队入站端口计划：角色 → 应放行的端口清单，以及统一默认常量。
 // 模块必须保持浏览器安全（不引 `node:*`、不读 `process.env`）：前端 bundle 会带上 `@vibeterm/shared/net`。
 
+import { isRelayRoleName } from '../roles';
+import { parseProbeTarget } from './port-candidates';
+
 export const DEFAULT_GATEWAY_PORT = 9883;
 export const DEFAULT_PEER_PORT = 39001;
 export const UNIFIED_UDP_RANGE = { begin: 40000, end: 40099 } as const;
@@ -50,8 +53,6 @@ export type PortPlanLive = {
 };
 
 const NODE_ROLES: ReadonlySet<PortRole> = new Set(['standalone', 'node', 'relay,node']);
-const PUBLIC_HTTPS_ROLES: ReadonlySet<PortRole> = new Set(['relay', 'relay,node']);
-const TURN_ROLES: ReadonlySet<PortRole> = new Set(['relay', 'relay,node']);
 
 function copyRange(range: PortRange): PortRange {
   return { begin: range.begin, end: range.end };
@@ -86,7 +87,7 @@ export function rolesIncludeRelay(roles: string): boolean {
 /** TURN 角色 ICE 用 40050-40099，其余角色用整段 40000-40099。 */
 export function defaultRtcPortRange(role: PortRole): PortRange {
   return copyRange(
-    TURN_ROLES.has(role) ? DEFAULT_RELAY_HOST_RTC_PORT_RANGE : DEFAULT_RTC_PORT_RANGE
+    isRelayRoleName(role) ? DEFAULT_RELAY_HOST_RTC_PORT_RANGE : DEFAULT_RTC_PORT_RANGE
   );
 }
 
@@ -138,12 +139,12 @@ function gatewaySpec(live: PortPlanLive): PortSpec {
 export function portPlanForRole(role: PortRole, live: PortPlanLive): PortSpec[] {
   const specs: PortSpec[] = [];
   const nodeRequired = role !== 'standalone';
-  if (PUBLIC_HTTPS_ROLES.has(role)) specs.push(publicHttpsSpec(live));
+  if (isRelayRoleName(role)) specs.push(publicHttpsSpec(live));
   if (NODE_ROLES.has(role)) {
     specs.push(peerSpec(live, nodeRequired), rtcSpec(live, nodeRequired, role));
   }
   // 内置 TURN 关闭（turnPort=0）时不列 TURN 口，否则防火墙提示会带上 0/udp 这种无效规则
-  if (TURN_ROLES.has(role) && live.turnPort !== 0)
+  if (isRelayRoleName(role) && live.turnPort !== 0)
     specs.push(turnControlSpec(live), turnRelaySpec(live));
   if (live.gatewayExposed) specs.push(gatewaySpec(live));
   return specs;
@@ -156,6 +157,20 @@ export function formatPortSpec(spec: PortSpec): string {
 
 export function formatPortList(specs: PortSpec[]): string {
   return specs.map(formatPortSpec).join(', ');
+}
+
+/** 公网 URL 里的端口；https 未写端口时为 443。解析失败返回 null。 */
+export function parsePublicHttpsPort(url: string | null | undefined): number | null {
+  const raw = url?.trim();
+  if (!raw) return null;
+  try {
+    const target = parseProbeTarget(raw);
+    if (target.explicitPort !== null) return target.explicitPort;
+    if (target.protocol === 'https:') return DEFAULT_PUBLIC_HTTPS_PORT;
+    return target.port;
+  } catch {
+    return null;
+  }
 }
 
 /** `'a-b'`：trim 后允许连字符两侧空白；须有序且落在 1..65535，否则 `null`。 */

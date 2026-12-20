@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  isRelayRoleName,
   isStandaloneRoles,
   isVibeTermRoleName,
   normalizeLegacyRoleName,
@@ -31,6 +32,16 @@ describe('isVibeTermRoleName', () => {
       'node,relay',
     ]) {
       expect(isVibeTermRoleName(raw)).toBe(false);
+    }
+  });
+});
+
+describe('isRelayRoleName', () => {
+  it('仅接受 relay 与 relay,node', () => {
+    expect(isRelayRoleName('relay')).toBe(true);
+    expect(isRelayRoleName('relay,node')).toBe(true);
+    for (const raw of ['standalone', 'node', '', 'hub,node', null, undefined, 123]) {
+      expect(isRelayRoleName(raw)).toBe(false);
     }
   });
 });

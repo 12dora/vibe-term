@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
-import { combineAbortSignals } from '../async/abort';
+import { combineAbortSignals, isAbortOrTimeoutError } from '../async/abort';
 import { sleepOrAbort } from '../async/sleep';
 import { errorMessage } from '../errors';
 import {
@@ -312,7 +312,7 @@ async function fetchRangeWithRetry(
       return await fetchRange(target, chunk, opts);
     } catch (err) {
       last = err;
-      if (isAbortError(err)) throw err;
+      if (isAbortOrTimeoutError(err)) throw err;
       if (isMidDownloadRedirect(err) && !reresolved) {
         target = await reresolveFinalUrl(opts);
         reresolved = true;
@@ -463,7 +463,7 @@ async function runPool<T>(
   if (rejected && rejected.status === 'rejected') throw rejected.reason;
 }
 
-async function sha256File(path: string): Promise<{ sha256: string; bytes: number }> {
+export async function sha256File(path: string): Promise<{ sha256: string; bytes: number }> {
   const hash = createHash('sha256');
   let bytes = 0;
   const stream = createReadStream(path);
@@ -546,12 +546,6 @@ function parsePositiveInt(raw: string | null): number | null {
   if (!raw) return null;
   const value = Number.parseInt(raw.trim(), 10);
   return Number.isFinite(value) && value > 0 ? value : null;
-}
-
-function isAbortError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const name = (err as { name?: unknown }).name;
-  return name === 'AbortError' || name === 'TimeoutError';
 }
 
 function throwIfAborted(signal?: AbortSignal): void {

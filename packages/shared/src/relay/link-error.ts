@@ -15,3 +15,9 @@ export const RELAY_LINK_ERROR_CODES = [
 ] as const;
 
 export type RelayLinkErrorCode = (typeof RELAY_LINK_ERROR_CODES)[number];
+
+const RELAY_LINK_ERROR_CODE_SET: ReadonlySet<string> = new Set(RELAY_LINK_ERROR_CODES);
+
+export function isRelayLinkErrorCode(value: unknown): value is RelayLinkErrorCode {
+  return typeof value === 'string' && RELAY_LINK_ERROR_CODE_SET.has(value);
+}

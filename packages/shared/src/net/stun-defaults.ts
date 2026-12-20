@@ -57,3 +57,7 @@ export function resolveEffectiveStun(input: {
   if (distributed.length > 0) return { stun: [...distributed], source: 'relay-custom' };
   return { stun: [...BUILTIN_STUN_SERVERS], source: 'builtin' };
 }
+
+export function isIceConnectedState(state: string): boolean {
+  return state === 'connected' || state === 'completed';
+}

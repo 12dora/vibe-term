@@ -13,10 +13,25 @@ export const LOGIN_RECORD_PAGE_MAX_LIMIT = 500;
 /** 低于该版本的节点没有登录历史接口。 */
 export const MIN_LOGIN_RECORDS_VERSION = '2.10.0';
 
+export const LOGIN_THROTTLE_CODES = {
+  rateLimited: 'RATE_LIMITED',
+  passwordLoginPaused: 'PASSWORD_LOGIN_PAUSED',
+} as const;
+export type LoginThrottleCode = (typeof LOGIN_THROTTLE_CODES)[keyof typeof LOGIN_THROTTLE_CODES];
+
 export type LoginRecordOutcome = 'success' | 'failed';
-export type LoginRecordClient = 'web' | 'cli' | 'unknown';
+export const LOGIN_RECORD_CLIENTS = {
+  web: 'web',
+  cli: 'cli',
+  unknown: 'unknown',
+} as const;
+export type LoginRecordClient = (typeof LOGIN_RECORD_CLIENTS)[keyof typeof LOGIN_RECORD_CLIENTS];
 export type LoginRecordKind = 'interactive' | 'background';
-export type LoginRecordMethod = 'root' | 'passkey';
+export const LOGIN_RECORD_METHODS = {
+  root: 'root',
+  passkey: 'passkey',
+} as const;
+export type LoginRecordMethod = (typeof LOGIN_RECORD_METHODS)[keyof typeof LOGIN_RECORD_METHODS];
 /** `code` = 经一次性登录命令兑换（签发时已按账户策略校验过第二因素）。 */
 export type LoginRecordSecond = 'totp' | 'passkey' | 'waived' | 'none' | 'code';
 
@@ -72,4 +87,20 @@ export function isLoginRecordRetentionDays(value: unknown): value is LoginRecord
     Number.isInteger(value) &&
     (LOGIN_RECORD_RETENTION_CHOICES as readonly number[]).includes(value)
   );
+}
+
+export function isLoginThrottleCode(value: unknown): value is LoginThrottleCode {
+  return (
+    value === LOGIN_THROTTLE_CODES.rateLimited || value === LOGIN_THROTTLE_CODES.passwordLoginPaused
+  );
+}
+
+export function normalizeLoginRecordClient(value: unknown): LoginRecordClient {
+  if (value === LOGIN_RECORD_CLIENTS.web || value === LOGIN_RECORD_CLIENTS.cli) return value;
+  return LOGIN_RECORD_CLIENTS.unknown;
+}
+
+export function normalizeLoginRecordMethod(value: unknown): LoginRecordMethod | null {
+  if (value === LOGIN_RECORD_METHODS.root || value === LOGIN_RECORD_METHODS.passkey) return value;
+  return null;
 }

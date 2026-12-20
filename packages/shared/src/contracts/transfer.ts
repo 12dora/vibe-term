@@ -8,7 +8,16 @@ import type { FileErrorCode } from './files';
 export const TRANSFER_CAPABILITIES = ['transfer-v2', 'transfer-ranged-parallel'] as const;
 export type TransferCapability = (typeof TRANSFER_CAPABILITIES)[number];
 
-export type TransferJobState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+export const TRANSFER_TERMINAL_STATES = ['done', 'failed', 'cancelled'] as const;
+export type TransferTerminalState = (typeof TRANSFER_TERMINAL_STATES)[number];
+
+export type TransferJobState = 'queued' | 'running' | TransferTerminalState;
+
+const TRANSFER_TERMINAL_STATE_SET: ReadonlySet<string> = new Set(TRANSFER_TERMINAL_STATES);
+
+export function isTerminalTransferState(state: string): state is TransferTerminalState {
+  return TRANSFER_TERMINAL_STATE_SET.has(state);
+}
 
 export type TransferItemState = 'pending' | 'running' | 'done' | 'failed' | 'skipped';
 
