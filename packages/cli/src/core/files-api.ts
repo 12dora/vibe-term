@@ -9,7 +9,7 @@ import {
   mkdirPath,
 } from '@vibeterm/api-client/file-resources';
 import { SELF_NODE_ID } from '@vibeterm/api-client/node-url';
-import type { BrowseDirectoryResponse } from '@vibeterm/shared';
+import { type BrowseDirectoryResponse, isVirtualFileRoot } from '@vibeterm/shared';
 import { fetchAuthMode } from './auth';
 import type { CliContext } from './context';
 import { CliError, NetworkError, NotFoundError, UsageError } from './errors';
@@ -225,7 +225,7 @@ export async function listFileRoots(http: HttpClient, nodeId: string): Promise<F
 }
 
 export function isUserFileRoot(root: FileRootDto): boolean {
-  return root.virtual !== true && root.id !== VIRTUAL_HOME_ROOT_ID;
+  return !isVirtualFileRoot(root);
 }
 
 function chooseNamedRoot(matches: readonly FileRootDto[]): FileRootDto | null {

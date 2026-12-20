@@ -1208,7 +1208,9 @@ export const I18N_RESOURCES = {
         "toggleFailed": "Failed to update directory",
         "loadFailed": "Failed to load directories",
         "deleteTitle": "Remove directory?",
-        "deleteDesc": "Remove \"{{path}}\" from the whitelist? Files under it will no longer be accessible."
+        "deleteDesc": "Remove \"{{path}}\" from the whitelist? Files under it will no longer be accessible.",
+        "virtualBadge": "Default",
+        "virtualHint": "To use another path, choose “Add directory”."
       },
       "version": {
         "title": "About",
@@ -5429,7 +5431,9 @@ export const I18N_RESOURCES = {
         "toggleFailed": "更新目录失败",
         "loadFailed": "加载目录列表失败",
         "deleteTitle": "移除目录？",
-        "deleteDesc": "将「{{path}}」移出白名单？该目录下的文件将不再可访问。"
+        "deleteDesc": "将「{{path}}」移出白名单？该目录下的文件将不再可访问。",
+        "virtualBadge": "默认",
+        "virtualHint": "主目录不可修改。其他路径请用「添加目录」。"
       },
       "version": {
         "title": "关于",
@@ -9630,7 +9634,9 @@ export const I18N_RESOURCES = {
         "toggleFailed": "ディレクトリの更新に失敗しました",
         "loadFailed": "ディレクトリの読み込みに失敗しました",
         "deleteTitle": "ディレクトリを削除しますか？",
-        "deleteDesc": "「{{path}}」をホワイトリストから削除しますか？配下のファイルにアクセスできなくなります。"
+        "deleteDesc": "「{{path}}」をホワイトリストから削除しますか？配下のファイルにアクセスできなくなります。",
+        "virtualBadge": "デフォルト",
+        "virtualHint": "別のパスは「ディレクトリを追加」で指定できます。"
       },
       "version": {
         "title": "概要",

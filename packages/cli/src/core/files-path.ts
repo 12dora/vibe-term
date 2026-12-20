@@ -3,13 +3,13 @@
 //   根展示名为 `/` 时必须用 `<rootId>:` 形式，斜杠形式会和本地绝对路径撞车。
 // - `cp`（isLocalPath / parseCpFileRef）：scp 语义，冒号前不含 `/` 才是远端 `<node>:<path>`，其余一律本地。
 
-import { VIRTUAL_FS_ROOT_ID } from '@vibeterm/shared';
+import { VIRTUAL_FS_ROOT_ID, VIRTUAL_HOME_ROOT_ID } from '@vibeterm/shared';
 import { UsageError } from './errors';
 
 export { VIRTUAL_FS_ROOT_ID };
 
 /** 网关虚拟 home 根（`$HOME`）；与 `fs-root` 一样可走冒号形式。 */
-export const VIRTUAL_HOME_ROOT_ID = 'home-root';
+export { VIRTUAL_HOME_ROOT_ID };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NODE_ID_RE = /^[0-9a-f]{32}$/;

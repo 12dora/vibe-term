@@ -292,3 +292,7 @@ export const VIRTUAL_FS_ROOT_ID = 'fs-root';
  * 出现在 `GET /api/files/roots`（`virtual: true`），不落库。
  */
 export const VIRTUAL_HOME_ROOT_ID = 'home-root';
+
+export function isVirtualFileRoot(root: Pick<FileRootDto, 'id' | 'virtual'>): boolean {
+  return root.virtual === true || root.id === VIRTUAL_HOME_ROOT_ID;
+}

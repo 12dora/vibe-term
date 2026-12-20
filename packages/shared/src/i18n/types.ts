@@ -1059,6 +1059,8 @@ export type TranslationKey =
   | 'settings.files.loadFailed'
   | 'settings.files.deleteTitle'
   | 'settings.files.deleteDesc'
+  | 'settings.files.virtualBadge'
+  | 'settings.files.virtualHint'
   | 'settings.version'
   | 'settings.version.title'
   | 'settings.version.tagline'

@@ -21,7 +21,7 @@ Files Tab 的上传 / 下载入口（右键菜单、长按菜单、拖拽）要�
 
 `GET /api/files/roots` 会附带一条不落库的虚拟根：`id = home-root`，`name = home`，`path = realpath(os.homedir())`，绑定 `sortOrder` 最低的本机设备，`virtual: true`。`resolveFileRoot('home-root')` 无论是否已有其它白名单根都成立，因此 `node:home/rel` 无需先 `files roots add`。访问令牌除外：令牌调用方的根列表不含虚拟根，`home-root` / `fs-root` 对令牌一律 `root_not_found`，令牌只能用管理员显式配置并启用的根（见 [访问令牌](../security/access-tokens.md)）。
 
-用户创建的**启用**根展示名为 `home`（路径 basename）时，该用户根胜出：`resolveFileRoot('home-root')` 返回用户根，列表不再附带虚拟项。禁用的 `home` 名根不遮蔽。`PATCH` / `DELETE /api/files/roots/home-root` 返回 `400 root_virtual`。节点间 grant 的 `destRootId` 接受 `home-root`，边界仍是 grant 绑定的那个目录。
+用户创建的**启用**根展示名为 `home`（路径 basename）时，该用户根胜出：`resolveFileRoot('home-root')` 返回用户根，列表不再附带虚拟项。禁用的 `home` 名根不遮蔽。`PATCH` / `DELETE /api/files/roots/home-root` 返回 `400 root_virtual`。设置页仅展示默认主目录，访问其他路径（含 `/`）时用「添加目录」单独配置。节点间 grant 的 `destRootId` 接受 `home-root`，边界仍是 grant 绑定的那个目录。
 
 `fs-root`（`/`）语义不变：仅在零条启用根时有效，且**不**出现在 `GET /api/files/roots` 里。
 

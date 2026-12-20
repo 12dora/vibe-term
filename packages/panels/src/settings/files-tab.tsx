@@ -13,6 +13,7 @@ import {
   type FileRootDeviceGroup,
   type FileRootEntry,
   filterFileRootEntries,
+  isVirtualFileRoot,
   resolveFileRootsListState,
   useFileRootsQuery,
 } from './file-root-query';
@@ -113,6 +114,7 @@ function FilesSettingsTabInner({
   };
 
   const openEdit = (entry: FileRootEntry) => {
+    if (isVirtualFileRoot(entry.root)) return;
     setEditingEntry(entry);
     setModalOpen(true);
   };

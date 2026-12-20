@@ -19,7 +19,11 @@ import { Button } from '@vibeterm/ui/button';
 import { Switch } from '@vibeterm/ui/switch';
 
 import { FileRootDeviceIcon } from './file-root-device-icon';
-import { useFileRootDeleteMutation, useFileRootToggleMutation } from './file-root-query';
+import {
+  isVirtualFileRoot,
+  useFileRootDeleteMutation,
+  useFileRootToggleMutation,
+} from './file-root-query';
 
 export interface FileRootRowProps {
   root: FileRootDto;
@@ -35,6 +39,7 @@ export function FileRootRow({ root, client, onEdit, onRootsMutated }: FileRootRo
 
   const toggleMutation = useFileRootToggleMutation(client, { onRootsMutated });
   const deleteMutation = useFileRootDeleteMutation(client, { onRootsMutated });
+  const isVirtual = isVirtualFileRoot(root);
 
   return (
     <div
@@ -43,10 +48,11 @@ export function FileRootRow({ root, client, onEdit, onRootsMutated }: FileRootRo
     >
       <Switch
         checked={root.enabled}
-        disabled={toggleMutation.isPending}
-        onCheckedChange={(checked) =>
-          toggleMutation.mutate({ id: root.id, enabled: Boolean(checked) })
-        }
+        disabled={isVirtual || toggleMutation.isPending}
+        onCheckedChange={(checked) => {
+          if (isVirtual) return;
+          toggleMutation.mutate({ id: root.id, enabled: Boolean(checked) });
+        }}
         data-testid={`settings-files-root-enabled-${root.id}`}
       />
 
@@ -58,59 +64,73 @@ export function FileRootRow({ root, client, onEdit, onRootsMutated }: FileRootRo
           ) : (
             <span className="truncate">{root.deviceName}</span>
           )}
+          {isVirtual && (
+            <span
+              className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+              data-testid={`settings-files-root-virtual-${root.id}`}
+            >
+              {t('settings.files.virtualBadge')}
+            </span>
+          )}
         </div>
         <div className="truncate font-mono text-xs">{root.path}</div>
-        <div className="truncate text-xs text-muted-foreground">{root.name}</div>
+        <div className="truncate text-xs text-muted-foreground">
+          {isVirtual ? t('settings.files.virtualHint') : root.name}
+        </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          title={t('common.edit')}
-          data-testid={`settings-files-root-edit-${root.id}`}
-          onClick={onEdit}
-        >
-          <Pencil className="h-4 w-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          title={t('common.delete')}
-          data-testid={`settings-files-root-delete-${root.id}`}
-          onClick={() => setShowDeleteConfirm(true)}
-          disabled={deleteMutation.isPending}
-        >
-          <Trash2 className="h-4 w-4 text-destructive" />
-        </Button>
-      </div>
-
-      <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogMedia className="bg-destructive/10">
-              <Trash2 className="h-5 w-5 text-destructive" />
-            </AlertDialogMedia>
-            <AlertDialogTitle>{t('settings.files.deleteTitle')}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t('settings.files.deleteDesc', { path: root.path })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              data-testid={`settings-files-root-delete-confirm-${root.id}`}
-              onClick={() => {
-                deleteMutation.mutate(root.id);
-                setShowDeleteConfirm(false);
-              }}
+      {!isVirtual && (
+        <>
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              title={t('common.edit')}
+              data-testid={`settings-files-root-edit-${root.id}`}
+              onClick={onEdit}
             >
-              {t('common.delete')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+              <Pencil className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              title={t('common.delete')}
+              data-testid={`settings-files-root-delete-${root.id}`}
+              onClick={() => setShowDeleteConfirm(true)}
+              disabled={deleteMutation.isPending}
+            >
+              <Trash2 className="h-4 w-4 text-destructive" />
+            </Button>
+          </div>
+
+          <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogMedia className="bg-destructive/10">
+                  <Trash2 className="h-5 w-5 text-destructive" />
+                </AlertDialogMedia>
+                <AlertDialogTitle>{t('settings.files.deleteTitle')}</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {t('settings.files.deleteDesc', { path: root.path })}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+                <AlertDialogAction
+                  variant="destructive"
+                  data-testid={`settings-files-root-delete-confirm-${root.id}`}
+                  onClick={() => {
+                    deleteMutation.mutate(root.id);
+                    setShowDeleteConfirm(false);
+                  }}
+                >
+                  {t('common.delete')}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </>
+      )}
     </div>
   );
 }

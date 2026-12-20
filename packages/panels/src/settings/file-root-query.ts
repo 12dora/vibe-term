@@ -4,12 +4,14 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import type {
-  CreateFileRootRequest,
-  DeviceType,
-  FileRootDto,
-  UpdateFileRootRequest,
+import {
+  type CreateFileRootRequest,
+  type DeviceType,
+  type FileRootDto,
+  type UpdateFileRootRequest,
+  isFileErrorCode,
 } from '@vibeterm/shared';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -22,6 +24,7 @@ import {
   updateFileRoot,
 } from '@vibeterm/api-client';
 import { useRuntime } from '@vibeterm/stores/react';
+import { fileErrorKey } from '../files/file-tree-logic';
 import { SETTINGS_STALE_MS } from './settings-query';
 
 export const SETTINGS_FILE_ROOTS_QUERY_KEY = ['files', 'settings', 'roots'] as const;
@@ -116,8 +119,11 @@ export function useFileRootsQuery(deviceGroups?: FileRootDeviceGroup[]) {
   });
 }
 
-export function resolveFileRootErrorMessage(err: unknown, fallback: string): string {
-  return err instanceof FileApiError ? err.message : fallback;
+export { isVirtualFileRoot } from '@vibeterm/shared';
+
+export function resolveFileRootErrorMessage(err: unknown, fallback: string, t: TFunction): string {
+  if (!(err instanceof FileApiError)) return fallback;
+  return isFileErrorCode(err.code) ? t(fileErrorKey(err.code)) : err.code ? fallback : err.message;
 }
 
 /** 增删改共用的回调：缓存失效之外的扇出与「完成后关窗」。 */
@@ -150,7 +156,7 @@ function useFileRootMutation<TVars>({
       handlers.onDone?.();
     },
     onError: (err) => {
-      toast.error(resolveFileRootErrorMessage(err, fallbackMessage));
+      toast.error(resolveFileRootErrorMessage(err, fallbackMessage, t));
     },
   });
 }

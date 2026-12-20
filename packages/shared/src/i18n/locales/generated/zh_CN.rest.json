@@ -978,7 +978,9 @@
         "toggleFailed": "更新目录失败",
         "loadFailed": "加载目录列表失败",
         "deleteTitle": "移除目录？",
-        "deleteDesc": "将「{{path}}」移出白名单？该目录下的文件将不再可访问。"
+        "deleteDesc": "将「{{path}}」移出白名单？该目录下的文件将不再可访问。",
+        "virtualBadge": "默认",
+        "virtualHint": "主目录不可修改。其他路径请用「添加目录」。"
       },
       "version": {
         "title": "关于",

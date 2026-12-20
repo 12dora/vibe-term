@@ -1196,7 +1196,9 @@
         "toggleFailed": "Failed to update directory",
         "loadFailed": "Failed to load directories",
         "deleteTitle": "Remove directory?",
-        "deleteDesc": "Remove \"{{path}}\" from the whitelist? Files under it will no longer be accessible."
+        "deleteDesc": "Remove \"{{path}}\" from the whitelist? Files under it will no longer be accessible.",
+        "virtualBadge": "Default",
+        "virtualHint": "To use another path, choose “Add directory”."
       },
       "version": {
         "title": "About",

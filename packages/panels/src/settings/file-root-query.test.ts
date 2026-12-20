@@ -1,17 +1,28 @@
 import { describe, expect, test } from 'bun:test';
+import i18next from 'i18next';
 
-import type { ApiClient } from '@vibeterm/api-client';
-
-import type { FileRootDto } from '@vibeterm/shared';
+import { type ApiClient, FileApiError } from '@vibeterm/api-client';
+import { type FileRootDto, I18N_RESOURCES, VIRTUAL_HOME_ROOT_ID } from '@vibeterm/shared';
 
 import {
   type FileRootDeviceGroup,
   type FileRootEntry,
   collectFileRootClients,
   filterFileRootEntries,
+  isVirtualFileRoot,
   resolveFileRootClient,
+  resolveFileRootErrorMessage,
   resolveFileRootsListState,
 } from './file-root-query';
+
+const i18n = i18next.createInstance();
+await i18n.init({
+  lng: 'zh_CN',
+  fallbackLng: 'zh_CN',
+  resources: I18N_RESOURCES,
+  interpolation: { escapeValue: false },
+  react: { useSuspense: false },
+});
 
 function client(id: string): ApiClient {
   return { id } as unknown as ApiClient;
@@ -102,5 +113,32 @@ describe('filterFileRootEntries', () => {
 
   test('未锁定设备时原样返回', () => {
     expect(filterFileRootEntries(entries, undefined)).toBe(entries);
+  });
+});
+
+describe('isVirtualFileRoot', () => {
+  test('识别 virtual 标记与虚拟 home-root id', () => {
+    expect(isVirtualFileRoot({ id: VIRTUAL_HOME_ROOT_ID, virtual: true })).toBe(true);
+    expect(isVirtualFileRoot({ id: VIRTUAL_HOME_ROOT_ID })).toBe(true);
+    expect(isVirtualFileRoot({ id: 'custom-virtual', virtual: true })).toBe(true);
+    expect(isVirtualFileRoot({ id: 'persisted-id' })).toBe(false);
+    expect(isVirtualFileRoot({ id: 'persisted-id', virtual: false })).toBe(false);
+  });
+});
+
+describe('resolveFileRootErrorMessage', () => {
+  test('已知文件错误码（如 root_virtual）翻译为本地化文案，不透出原始码', () => {
+    const err = new FileApiError(400, 'root_virtual', 'root_virtual');
+    const msg = resolveFileRootErrorMessage(err, '更新目录失败', i18n.t);
+    expect(msg).toBe(i18n.t('files.error.root_virtual'));
+    expect(msg).not.toBe('root_virtual');
+  });
+
+  test('无业务错误码时沿用服务端文案，非 FileApiError 时回落到默认文案', () => {
+    const serverMsg = new FileApiError(400, '该目录已配置');
+    expect(resolveFileRootErrorMessage(serverMsg, '更新目录失败', i18n.t)).toBe('该目录已配置');
+    expect(resolveFileRootErrorMessage(new Error('boom'), '更新目录失败', i18n.t)).toBe(
+      '更新目录失败'
+    );
   });
 });

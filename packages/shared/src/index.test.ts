@@ -136,6 +136,7 @@ const EXPECTED_RUNTIME_EXPORTS = [
   'isStandaloneRoles',
   'isTunnelAccessMode',
   'isVibeTermRoleName',
+  'isVirtualFileRoot',
   'layoutLeafPaneId',
   'legacyReleaseTarballName',
   'legacyReleaseTarballUrl',
