@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { EMPTY_SELECTION_LINE_MODEL } from './selection-model';
 import {
   LINK_HOVER_WINDOW_MS,
   LINK_OVERLAY_MAX_DEFER_MS,
@@ -92,7 +93,15 @@ function createHarness() {
   let lastOutputAt = 0;
   let segments: LinkUnderlineSegment[] = [LINK_SEGMENT];
   let generation = 0;
-  const view = { offset: 0, synced: true, rows: screen() } as LinkViewState;
+  const rows = screen();
+  const view: LinkViewState = {
+    offset: 0,
+    viewportRows: rows.length,
+    synced: true,
+    rows,
+    getLineModel: () => EMPTY_SELECTION_LINE_MODEL,
+    fileLinkContext: null,
+  };
   const links = {
     warm: () => {
       calls.warm += 1;

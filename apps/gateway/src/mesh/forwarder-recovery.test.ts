@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { wsBorsh } from '@vibeterm/shared';
 import {
   LinkError,
+  LinkMux,
   type LinkSession,
   type LinkStream,
   createInMemoryLinkPair,
@@ -194,8 +195,8 @@ describe('forward recovery', () => {
     await (targetStream as LinkStream).write(new Uint8Array([1, 2, 3]));
     await Bun.sleep(30);
     expect(targetClosed).toBe(true);
-    const stats = (entry as LinkSession & { stats?: () => { openStreams: number } }).stats?.();
-    expect(stats?.openStreams ?? 0).toBe(0);
+    if (!(entry instanceof LinkMux)) throw new Error('expected LinkMux');
+    expect(entry.stats().openStreams).toBe(0);
   });
 
   test('closePump does not start failover', async () => {

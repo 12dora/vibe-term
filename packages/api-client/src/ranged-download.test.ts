@@ -28,7 +28,7 @@ interface ServerOpts {
   capBytes?: number;
 }
 
-function makeData(size: number): Uint8Array {
+function makeData(size: number): Uint8Array<ArrayBuffer> {
   return Uint8Array.from({ length: size }, (_, i) => (i * 7 + 3) % 251);
 }
 

@@ -4,6 +4,7 @@ import {
   EXPLORER_MAX_PANES,
   EXPLORER_MIN_PANE_FRACTION,
   type ExplorerTab,
+  type ExplorerWorkspaceData,
   createExplorerId,
   createInitialExplorerData,
   explorerActiveTab,
@@ -208,7 +209,7 @@ describe('sanitizeExplorerData', () => {
   });
 
   test('keeps a valid workspace intact and strips the clipboard', () => {
-    const valid = {
+    const valid: Omit<ExplorerWorkspaceData, 'clipboard'> = {
       tabs: { a: tab('a', ['/r', '/r/x'], 0), b: tab('b', ['/r/b']) },
       panes: [
         { id: 'p1', tabIds: ['a'], activeTabId: 'a' },

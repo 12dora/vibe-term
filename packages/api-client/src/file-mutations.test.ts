@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { DeleteFilesResponse } from '@vibeterm/shared';
 import { ApiClient } from './client';
 import { FileApiError } from './file-errors';
 import {
@@ -42,7 +43,7 @@ function expectPost(client: StubApiClient, path: string, body: unknown): void {
 
 describe('deleteFiles', () => {
   test('POST /api/files/delete，原样返回逐项结果', async () => {
-    const payload = {
+    const payload: DeleteFilesResponse = {
       results: [
         { path: '/srv/root/a', ok: true },
         { path: '/srv/root/b', ok: false, code: 'not_found' },

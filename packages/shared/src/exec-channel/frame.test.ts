@@ -68,7 +68,7 @@ describe('decodeJson', () => {
   const enc = (text: string) => new TextEncoder().encode(text);
 
   it('parses objects', () => {
-    expect(decodeJson(enc('{"a":1}'))).toEqual({ a: 1 });
+    expect(decodeJson<{ a: number }>(enc('{"a":1}'))).toEqual({ a: 1 });
   });
 
   it('rejects malformed JSON, invalid UTF-8 and non-object roots', () => {
@@ -98,7 +98,10 @@ describe('FrameDecoder', () => {
     ]);
     expect(Array.from(frames[0]!.payload)).toEqual([10, 20, 30, 40]);
     expect(frames[1]!.payload.byteLength).toBe(0);
-    expect(decodeJson(frames[2]!.payload)).toEqual({ cols: 80, rows: 24 });
+    expect(decodeJson<{ cols: number; rows: number }>(frames[2]!.payload)).toEqual({
+      cols: 80,
+      rows: 24,
+    });
     expect(Array.from(frames[3]!.payload)).toEqual([7]);
   }
 

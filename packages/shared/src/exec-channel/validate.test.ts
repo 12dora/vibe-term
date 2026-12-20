@@ -3,6 +3,7 @@ import {
   EC_DEFAULT_DETACH_GRACE_MS,
   EC_MAX_DETACH_GRACE_MS,
   EC_MAX_TIMEOUT_MS,
+  type ExecCommand,
   validateHello,
   validateOpenSpec,
 } from './index';
@@ -88,7 +89,7 @@ describe('validateOpenSpec defaults', () => {
 
 describe('validateOpenSpec commands', () => {
   it('accepts every command kind', () => {
-    const shell = { kind: 'shell', script: 'x', sh: true };
+    const shell: ExecCommand = { kind: 'shell', script: 'x', sh: true };
     expect(accepted({ ...base, command: shell }).command).toEqual(shell);
     expect(accepted({ ...base, command: { kind: 'login' } }).command).toEqual({ kind: 'login' });
     expect(accepted({ ...base, command: { kind: 'subsystem', name: 'sftp' } }).command).toEqual({

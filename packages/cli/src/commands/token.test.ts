@@ -30,10 +30,27 @@ function dto(overrides: Record<string, unknown> = {}) {
 
 const MODE = { 'GET /api/auth/mode': () => ({ mode: 'password', nodeId: ENTRY_NODE }) };
 
-async function setup(routes: Parameters<typeof routeFetch>[0], json = false) {
+type Routes = Parameters<typeof routeFetch>[0];
+type RouteHandler = Routes[string];
+
+async function setup(routes: Routes, json = false) {
   const built = await testContext(routeFetch({ ...MODE, ...routes }), { json });
   dirs.push(built.dir);
   return { ...built, reopen: () => TokenStore.open(built.dir, {}) };
+}
+
+function captureDevicesCookie(): { readonly cookie: string | null; handler: RouteHandler } {
+  let cookie: string | null = null;
+  const handler: RouteHandler = (_url, init) => {
+    cookie = new Headers(init?.headers).get('cookie');
+    return { devices: [] };
+  };
+  return {
+    get cookie() {
+      return cookie;
+    },
+    handler,
+  };
 }
 
 describe('parseExpiresDays', () => {
@@ -341,16 +358,13 @@ describe('node names without a session', () => {
   });
 
   test('add --id works without a session and keeps the positional as an alias', async () => {
-    let cookie: string | null = null;
+    const devices = captureDevicesCookie();
     const { ctx, reopen } = await setup({
       'GET /api/mesh/nodes': () => jsonResponse({ code: 'UNAUTHORIZED' }, 401),
-      [`GET /n/${NODE}/api/devices`]: (_url, init) => {
-        cookie = new Headers(init?.headers).get('cookie');
-        return { devices: [] };
-      },
+      [`GET /n/${NODE}/api/devices`]: devices.handler,
     });
     await token.run(ctx, ['add', '--id', NODE, 'office', SECRET]);
-    expect(cookie).toBe(`vibeterm_t_${NODE}=${SECRET}`);
+    expect(devices.cookie).toBe(`vibeterm_t_${NODE}=${SECRET}`);
     const saved = reopen().get(ENTRY, NODE);
     expect(saved?.nodeName).toBe('office');
     expect(saved?.tokenId).toBe('');
@@ -424,17 +438,14 @@ describe('vibeterm token rm --local', () => {
 
 describe('vibeterm token add', () => {
   test('verifies with only the token cookie, then stores it', async () => {
-    let cookie: string | null = null;
+    const devices = captureDevicesCookie();
     const { ctx, stdout, reopen } = await setup({
-      'GET /api/devices': (_url, init) => {
-        cookie = new Headers(init?.headers).get('cookie');
-        return { devices: [] };
-      },
+      'GET /api/devices': devices.handler,
     });
     ctx.http.jar.set('self', 'sid-self', 0);
     await token.run(ctx, ['add', 'self', SECRET]);
 
-    expect(cookie).toBe(`vibeterm_t_self=${SECRET}`);
+    expect(devices.cookie).toBe(`vibeterm_t_self=${SECRET}`);
     expect(stdout.text()).toContain('已保存 self 的令牌');
     const store = reopen();
     expect(store.get(ENTRY, 'self')?.secret).toBe(SECRET);
@@ -442,16 +453,13 @@ describe('vibeterm token add', () => {
   });
 
   test('a remote node is verified and stored under its own id', async () => {
-    let cookie: string | null = null;
+    const devices = captureDevicesCookie();
     const { ctx, reopen } = await setup({
       'GET /api/mesh/nodes': () => ({ nodes: [] }),
-      [`GET /n/${NODE}/api/devices`]: (_url, init) => {
-        cookie = new Headers(init?.headers).get('cookie');
-        return { devices: [] };
-      },
+      [`GET /n/${NODE}/api/devices`]: devices.handler,
     });
     await token.run(ctx, ['add', NODE, SECRET]);
-    expect(cookie).toBe(`vibeterm_t_${NODE}=${SECRET}`);
+    expect(devices.cookie).toBe(`vibeterm_t_${NODE}=${SECRET}`);
     expect(reopen().get(ENTRY, NODE)?.secret).toBe(SECRET);
   });
 

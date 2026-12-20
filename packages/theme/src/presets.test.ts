@@ -47,12 +47,12 @@ describe('THEME_PRESETS', () => {
     const inCss = new Set(
       [...themesCss.matchAll(/data-theme-preset="([a-z-]+)"/g)].map((m) => m[1])
     );
-    expect(new Set(THEME_PRESETS)).toEqual(inCss);
+    expect(new Set<string>(THEME_PRESETS)).toEqual(inCss);
   });
 
   test('注册表与 hljs-terminal-theme.css 的 data-theme-preset 名单一致', () => {
     const inCss = new Set([...hljsCss.matchAll(/data-theme-preset="([a-z-]+)"/g)].map((m) => m[1]));
-    expect(new Set(THEME_PRESETS)).toEqual(inCss);
+    expect(new Set<string>(THEME_PRESETS)).toEqual(inCss);
   });
 
   test('isThemePreset 判定', () => {
@@ -128,9 +128,9 @@ describe('THEME_PRESET_META', () => {
         expect(value).toMatch(/^#[0-9a-f]{6}$/);
       }
       const vars = declaredVars(presetBlock(themesCss, id));
-      expect(preview.background).toBe(vars.get('--background'));
-      expect(preview.foreground).toBe(vars.get('--foreground'));
-      expect(preview.accent).toBe(vars.get('--primary'));
+      expect(vars.get('--background')).toBe(preview.background);
+      expect(vars.get('--foreground')).toBe(preview.foreground);
+      expect(vars.get('--primary')).toBe(preview.accent);
     }
   });
 
