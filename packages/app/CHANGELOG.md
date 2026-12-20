@@ -1,19 +1,19 @@
-# 2.24.3
+# 2.25.0
 
 _2026-12-20_
 
 ## English
 
-### Bug Fixes
+### New Features
 
-- Fixed an issue in Codex where scrolling with a trackpad or mouse wheel could stop working after the first scroll.
-- Reconnecting now restores the current light or dark theme if it changed while you were offline.
+- Add or change terminal shortcuts on your phone or tablet with an on-screen keyboard. Tap Ctrl, Alt, or Shift, then choose a key and preview the combination.
+- All four arrow keys stay visible as you switch between letters, symbols, and function keys.
 
 ---
 
 ## 中文
 
-### 问题修复
+### 新增
 
-- 修复在 Codex 中使用触控板或鼠标滚轮时，滚动一次后可能失效的问题。
-- 断网期间其他设备切换了深浅色模式，重新连接后会自动同步。
+- 手机和平板可以用屏幕键盘添加或修改终端快捷键。点选 Ctrl、Alt 或 Shift，再选按键，即可预览组合。
+- 四个方向键始终可见，切换到字母、符号或功能键时都能直接使用。
