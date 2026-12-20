@@ -37,7 +37,10 @@ describe('StdinOutbox', () => {
     box.push(seq(10));
     expect(box.ack(11)).toBe(false);
     expect(box.ack(-1)).toBe(false);
+    expect(box.ack(Number.NaN)).toBe(false);
+    expect(box.ack(1.5)).toBe(false);
     box.ack(6);
+    expect(box.ack(6)).toBe(true);
     expect(box.ack(2)).toBe(true);
     expect(box.acked).toBe(6);
   });
@@ -84,6 +87,8 @@ describe('StdinOutbox', () => {
     box.push(seq(8, 8));
     box.ack(11);
     expect(Array.from(flatten(box.pendingFrom(11)!))).toEqual(Array.from(seq(5, 11)));
+    box.ack(14);
+    expect(Array.from(flatten(box.pendingFrom(14)!))).toEqual(Array.from(seq(2, 14)));
     box.ack(16);
     expect(box.unacked).toBe(0);
     expect(box.pendingFrom(16)).toEqual([]);

@@ -1,73 +1,50 @@
-type Entry = { start: number; bytes: Uint8Array };
-
-const COMPACT_THRESHOLD = 256;
-const RELEASED = new Uint8Array(0);
+import { AckBuffer } from './ack-buffer';
 
 export class OutputLog {
-  private entries: Entry[] = [];
-  private head = 0;
-  private sentOffset = 0;
-  private ackedOffset = 0;
+  private readonly buffer = new AckBuffer();
 
   get sent(): number {
-    return this.sentOffset;
+    return this.buffer.sent;
   }
 
   get acked(): number {
-    return this.ackedOffset;
+    return this.buffer.acked;
   }
 
   get unacked(): number {
-    return this.sentOffset - this.ackedOffset;
+    return this.buffer.unacked;
   }
 
   append(frameBytes: Uint8Array): number {
-    this.entries.push({ start: this.sentOffset, bytes: frameBytes });
-    this.sentOffset += frameBytes.byteLength;
-    return this.sentOffset;
+    return this.buffer.append(frameBytes);
   }
 
   sliceFrom(offset: number): Uint8Array[] | null {
-    if (!Number.isSafeInteger(offset) || offset < this.ackedOffset || offset > this.sentOffset) {
-      return null;
-    }
-    if (offset === this.sentOffset) return [];
+    if (!this.buffer.isInUnackedRange(offset)) return null;
+    if (offset === this.buffer.sent) return [];
     const index = this.indexOfStart(offset);
     if (index < 0) return null;
-    return this.entries.slice(index).map((entry) => entry.bytes);
+    const out: Uint8Array[] = [];
+    for (let i = index; i < this.buffer.length; i += 1) {
+      out.push(this.buffer.at(i).bytes);
+    }
+    return out;
   }
 
   ack(offset: number): boolean {
-    if (!Number.isSafeInteger(offset) || offset < 0 || offset > this.sentOffset) return false;
-    if (offset <= this.ackedOffset) return true;
-    this.ackedOffset = offset;
-    this.dropAcked();
-    return true;
+    return this.buffer.ack(offset);
   }
 
   private indexOfStart(offset: number): number {
-    let low = this.head;
-    let high = this.entries.length - 1;
+    let low = this.buffer.headIndex;
+    let high = this.buffer.length - 1;
     while (low <= high) {
       const mid = (low + high) >>> 1;
-      const start = (this.entries[mid] as Entry).start;
+      const start = this.buffer.at(mid).start;
       if (start === offset) return mid;
       if (start < offset) low = mid + 1;
       else high = mid - 1;
     }
     return -1;
-  }
-
-  private dropAcked(): void {
-    while (this.head < this.entries.length) {
-      const entry = this.entries[this.head] as Entry;
-      if (entry.start + entry.bytes.byteLength > this.ackedOffset) break;
-      entry.bytes = RELEASED;
-      this.head += 1;
-    }
-    if (this.head >= COMPACT_THRESHOLD && this.head * 2 >= this.entries.length) {
-      this.entries = this.entries.slice(this.head);
-      this.head = 0;
-    }
   }
 }

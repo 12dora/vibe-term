@@ -71,10 +71,22 @@ describe('OutputLog', () => {
   it('ignores stale or invalid acks', () => {
     const { log, offsets } = filled([3, 4]);
     log.ack(offsets[2]!);
+    expect(log.ack(offsets[2]!)).toBe(true);
     expect(log.ack(offsets[1]!)).toBe(true);
     expect(log.acked).toBe(offsets[2]!);
     expect(log.ack(-1)).toBe(false);
     expect(log.ack(Number.NaN)).toBe(false);
+    expect(log.ack(1.5)).toBe(false);
+  });
+
+  it('retains zero-byte appends without advancing sent', () => {
+    const log = new OutputLog();
+    expect(log.append(new Uint8Array(0))).toBe(0);
+    expect(log.sent).toBe(0);
+    expect(log.sliceFrom(0)).toEqual([]);
+    const frame = frameOf(EcKind.STDOUT, 2);
+    expect(log.append(frame)).toBe(frame.byteLength);
+    expect(log.sliceFrom(0)?.length).toBe(2);
   });
 
   it('keeps the partially acked frame replayable from the next boundary only', () => {
