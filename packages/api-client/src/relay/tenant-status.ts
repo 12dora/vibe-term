@@ -3,10 +3,11 @@
 // 后加的字段（多挂载、TURN、固定 / 自动优选）在 2.2.x 网关上一概缺席，这里一律补成确定值而不是
 // `undefined`：前端那份 store 是就地合并的，缺席会让界面把上一份状态一直画下去。
 
-import type {
-  RelayAutoSelectView,
-  RelayKeyLogHealth,
-  RelaySwitchReason,
+import {
+  type RelayAutoSelectView,
+  type RelayKeyLogHealth,
+  type RelaySwitchReason,
+  isRelayAttachRole,
 } from '@vibeterm/shared/relay';
 import { normalizeMetaKeyLagging } from './meta-key-lagging';
 import type { RelayLinkStatus, RelayTenantStatus, RelayTenantStatusWire } from './tenant-api';
@@ -99,7 +100,7 @@ function normalizeRelayRow(row: RelayLinkStatus): RelayLinkStatus {
     priority: row.priority ?? 0,
     online: row.online === true,
     attached: row.attached === true,
-    role: row.role === 'primary' || row.role === 'secondary' ? row.role : null,
+    role: isRelayAttachRole(row.role) ? row.role : null,
     rttMs: row.rttMs ?? null,
     ...rowPath(row),
     peersOnline: typeof row.peersOnline === 'number' ? row.peersOnline : null,

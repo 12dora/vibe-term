@@ -4,9 +4,11 @@ import {
   isNodeLoginRequiredError,
   sessionProbeTimeoutMs,
 } from '@vibeterm/api-client';
-import type { NodeSessionProbe } from './node-session-guard';
 
 export { sessionProbeTimeoutMs };
+
+/** 探测结论：会话有效 / 该 node 要重新登录 / 根本没问到（不可达、网络错误）。 */
+export type NodeSessionProbe = 'ok' | 'login-required' | 'unreachable';
 
 /** 探测自备超时：按 api-client EWMA 放大，夹在 8s~30s。 */
 export const SESSION_PROBE_TIMEOUT_MS = 8_000;

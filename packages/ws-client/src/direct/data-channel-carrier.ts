@@ -10,6 +10,7 @@
 // 注意：`sess` 通道的**首帧 nonce 不经过本类**——node 侧在挂载载体之前先读走一条裸消息
 // （`RtcPeerManager.acceptBrowser`），因此首帧必须是未分片的原始 JSON，由控制器直接写通道。
 
+import { toBytes } from '@vibeterm/transfer';
 import {
   type FragmentViolation,
   FrameReassembler,
@@ -39,16 +40,6 @@ export interface RTCDataChannelLike {
   onbufferedamountlow: ((event?: unknown) => void) | null;
   send(data: ArrayBufferView | ArrayBuffer | string): void;
   close(): void;
-}
-
-function toBytes(data: unknown): Uint8Array | null {
-  if (data instanceof Uint8Array) return data;
-  if (data instanceof ArrayBuffer) return new Uint8Array(data);
-  if (ArrayBuffer.isView(data)) {
-    const view = data as ArrayBufferView;
-    return new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
-  }
-  return null;
 }
 
 export interface DirectDataChannelCarrierOptions {

@@ -48,7 +48,10 @@ import {
 } from './canonical-state-helpers';
 import { CanonicalSubscriptionRetry } from './canonical-subscription-retry';
 import type { ClientSendResult } from './client';
-import { encodeCanonicalGatewayCommand } from './transport-command-encoder';
+import {
+  CANONICAL_ONLY_COMMANDS,
+  encodeCanonicalGatewayCommand,
+} from './transport-command-encoder';
 import type {
   EncodedGatewayCommand,
   GatewayRebaseReason,
@@ -71,6 +74,8 @@ export interface CanonicalStateClientOptions {
   maxMetadataBufferedBytes?: number;
   metadataAssemblyTimeoutMs?: number;
 }
+
+const CANONICAL_COMMAND_SET: ReadonlySet<string> = new Set(CANONICAL_ONLY_COMMANDS);
 
 function newId(): Uint8Array {
   return crypto.getRandomValues(new Uint8Array(16));
@@ -202,15 +207,7 @@ export class CanonicalStateClient {
   }
 
   handles(command: GatewayTransportCommand): boolean {
-    return (
-      command.type === 'set-pane-subscriptions' ||
-      command.type === 'terminal-input' ||
-      command.type === 'terminal-paste' ||
-      command.type === 'terminal-resize' ||
-      command.type === 'terminal-sync-size' ||
-      command.type === 'request-pane-screen' ||
-      command.type === 'request-pane-history'
-    );
+    return CANONICAL_COMMAND_SET.has(command.type);
   }
 
   sendCommand(command: GatewayTransportCommand): ClientSendResult | null {

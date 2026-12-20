@@ -16,22 +16,7 @@ type IceConnectionFields = {
   iceConnectionState: string;
 };
 
-export interface PageVisibility {
-  hidden: () => boolean;
-  subscribe: (listener: () => void) => () => void;
-}
-
-/** 取不到 `document`（单测 / 非 DOM）时一律按「可见」处理。 */
-export function browserVisibility(): PageVisibility {
-  return {
-    hidden: () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
-    subscribe: (listener) => {
-      if (typeof document === 'undefined') return () => undefined;
-      document.addEventListener('visibilitychange', listener);
-      return () => document.removeEventListener('visibilitychange', listener);
-    },
-  };
-}
+export { type PageVisibility, browserVisibility } from '../page-visibility';
 
 /** 低于此粒度（ms）的 RTT 抖动不触发诊断订阅通知。 */
 export const RTT_PUBLISH_QUANTIZE_MS = 5;

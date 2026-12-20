@@ -3,9 +3,9 @@
 
 import { AVAILABLE_LOCALES, DEFAULT_LOCALE, type LocaleCode } from '../i18n/locales/generated/meta';
 import type { ShareOriginCandidate } from '../share/types';
+import { THEME_MODES } from './theme-mode';
 
-export const THEME_MODES = ['dark', 'light'] as const;
-export type ThemeMode = (typeof THEME_MODES)[number];
+export { THEME_MODES, type ThemeMode } from './theme-mode';
 
 export const SITE_SETTING_FIELD_KINDS = [
   'string',

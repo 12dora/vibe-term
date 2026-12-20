@@ -56,7 +56,12 @@ export {
   type StartDraftInput,
 } from './agent';
 export { resolveAgentStore, setAgentHostStore } from './agent-host-store';
-export { isSessionOnNode, normalizeAgentNodeId, type SessionMap } from './agent-session-map';
+export {
+  compareSessions,
+  isSessionOnNode,
+  normalizeAgentNodeId,
+  type SessionMap,
+} from './agent-session-map';
 export {
   activeSessionIdOnNode,
   activeSessionIds,

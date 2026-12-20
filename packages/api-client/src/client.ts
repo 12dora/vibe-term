@@ -1,6 +1,7 @@
 // REST 客户端核心：baseUrl 注入 + 可选 fetch-like transport + 统一错误解析。
 // 端点函数一律以 `client: ApiClient = defaultApiClient` 收尾（单实例宿主零改动，多实例宿主按连接注入）。
 
+import { POP_INVALID, POP_REQUIRED, isPopFailureCode as isPopErrorCode } from '@vibeterm/shared';
 import { POP_HEADER } from '@vibeterm/shared/http/mesh-headers';
 import { adaptiveDeadlineMs } from '@vibeterm/shared/net';
 import { NODE_LOGIN_REQUIRED } from './auth/types';
@@ -135,12 +136,7 @@ export interface RequestPopProvider {
   canSign(url: string): boolean;
 }
 
-export const POP_REQUIRED = 'POP_REQUIRED';
-export const POP_INVALID = 'POP_INVALID';
-
-export function isPopErrorCode(code: unknown): boolean {
-  return code === POP_REQUIRED || code === POP_INVALID;
-}
+export { POP_INVALID, POP_REQUIRED, isPopErrorCode };
 
 let popProvider: RequestPopProvider | null = null;
 

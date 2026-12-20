@@ -1,16 +1,15 @@
-// 浏览器 ↔ 目标 node 的直连控制器。每次尝试都是全新 generation / rtcSession / PC。
-// 协商在 primary HELLO_S2C（READY）之后才开始；HELLO 可捎带 connectionId。
-// rtc-config 与 connection 查找并行；所有失败只在 per-node 的直连熔断里记一次账。
-// attempt 必须在任何 await 之前登记；指纹不一致立即放弃；信令 FIFO。
+// 浏览器 ↔ 目标 node 的直连控制器：每次尝试全新 generation / rtcSession / PC；
+// primary HELLO_S2C（READY）后开始协商（可捎带 connectionId），rtc-config 与 connection
+// 查找并行，所有失败仅在 per-node 熔断记一次账；await 前登记 attempt，指纹不符即弃，信令 FIFO。
 //
-// 谁决定什么：
-//   * 通道死没死由 ICE 状态机判（`disconnected` 宽限 5 s）；控制器不再自己听 `online` /
-//     `navigator.connection` 的 `change`——那些信号经宿主的 `nudge()` 进来，而 `nudge()`
-//     在 connecting / active 时什么都不做。
-//   * primary 会话结束（关闭 / 强制重连）不是直连失败：在途 attempt 不计次地放弃，
-//     等 primary 重新 READY 再用新的 connectionId 重来。
+// 职责边界：
+//   * 通道存活由 ICE 状态机判（`disconnected` 宽限 5 s）；不监听 `online` / `navigator.connection`
+//     的 `change`，经宿主 `nudge()` 转入（connecting / active 时为空操作）。
+//   * primary 结束（关闭 / 强制重连）不算直连失败：在途 attempt 不计次放弃，
+//     待 primary 重新 READY 后用新 connectionId 重来。
 
 import { CONNECTION_HEADER } from '@vibeterm/shared/http/mesh-headers';
+import { isIceConnectedState } from '@vibeterm/shared/net';
 import type { DirectCarrierLike } from '../carrier-switch';
 import { DirectDataChannelCarrier, type RTCDataChannelLike } from './data-channel-carrier';
 import { type DirectRestContext, lookupConnectionId, requestAuthorize } from './direct-authorize';
@@ -820,7 +819,7 @@ export class DirectCarrierController {
       }, this.options.iceDisconnectGraceMs ?? DEFAULT_ICE_DISCONNECT_GRACE_MS);
       return;
     }
-    if (state === 'connected' || state === 'completed') {
+    if (isIceConnectedState(state)) {
       attempt.iceGraceHandle = this.clearHandle(attempt.iceGraceHandle);
       return;
     }

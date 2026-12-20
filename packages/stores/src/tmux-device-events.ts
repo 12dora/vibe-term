@@ -94,12 +94,16 @@ const handleDeviceDisconnected: DeviceEventHandler = (ctx, payload) => {
   }));
 };
 
-const handleDeviceReconnected: DeviceEventHandler = (ctx, payload) => {
+export function markDeviceConnected(ctx: TmuxDomainEventContext, deviceId: string): void {
   ctx.setState((prev) => ({
-    deviceConnected: { ...prev.deviceConnected, [payload.deviceId]: true },
-    deviceErrors: { ...prev.deviceErrors, [payload.deviceId]: undefined },
-    deviceReconnecting: { ...prev.deviceReconnecting, [payload.deviceId]: undefined },
+    deviceConnected: { ...prev.deviceConnected, [deviceId]: true },
+    deviceErrors: { ...prev.deviceErrors, [deviceId]: undefined },
+    deviceReconnecting: { ...prev.deviceReconnecting, [deviceId]: undefined },
   }));
+}
+
+const handleDeviceReconnected: DeviceEventHandler = (ctx, payload) => {
+  markDeviceConnected(ctx, payload.deviceId);
 };
 
 const deviceEventHandlers = new Map<DeviceEventType, DeviceEventHandler>([

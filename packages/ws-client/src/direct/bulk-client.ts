@@ -14,7 +14,7 @@
 // 注意：本通道**不经过 `DirectDataChannelCarrier`**——不分片、不走 Borsh envelope，
 // 背压自己按 4 MiB 高水位 / 1 MiB 低水位处理。
 
-import { BULK_FRAME_BYTES, iterateFrames } from '@vibeterm/transfer';
+import { BULK_FRAME_BYTES, iterateFrames, toBytes } from '@vibeterm/transfer';
 import {
   DC_HIGH_WATER_BYTES,
   DC_LOW_WATER_BYTES,
@@ -88,16 +88,6 @@ function abortError(): Error {
   const err = new Error('Aborted');
   err.name = 'AbortError';
   return err;
-}
-
-function toBytes(data: unknown): Uint8Array | null {
-  if (data instanceof Uint8Array) return data;
-  if (data instanceof ArrayBuffer) return new Uint8Array(data);
-  if (ArrayBuffer.isView(data)) {
-    const view = data as ArrayBufferView;
-    return new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
-  }
-  return null;
 }
 
 function parseControlJson(text: string): Record<string, unknown> | null {

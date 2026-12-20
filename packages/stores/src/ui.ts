@@ -1,3 +1,4 @@
+import { THEME_MODES, type ThemeMode } from '@vibeterm/shared';
 import { DEFAULT_FONT_ID, type ThemePreset, isThemePreset } from '@vibeterm/theme';
 import { type StoreApi, create } from 'zustand';
 import { persist } from 'zustand/middleware';
@@ -59,7 +60,7 @@ function normalizeThemePreset(value: unknown): ThemePreset | null {
 }
 
 interface PersistedThemeState {
-  theme?: 'light' | 'dark';
+  theme?: ThemeMode;
   themePreset?: ThemePreset | null;
 }
 
@@ -80,8 +81,9 @@ function readPersistedThemeState(raw: string | null): PersistedThemeState {
   }
 
   const snapshot: PersistedThemeState = {};
-  if (state.theme === 'light' || state.theme === 'dark') {
-    snapshot.theme = state.theme;
+  const theme = THEME_MODES.find((mode) => mode === state.theme);
+  if (theme) {
+    snapshot.theme = theme;
   }
   if ('themePreset' in state) {
     snapshot.themePreset = normalizeThemePreset(state.themePreset);

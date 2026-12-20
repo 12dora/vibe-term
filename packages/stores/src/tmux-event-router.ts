@@ -18,6 +18,7 @@ import {
   type TmuxDomainEventContext,
   handleDeviceEvent,
   handleTmuxEvent,
+  markDeviceConnected,
 } from './tmux-device-events';
 import type { TmuxSelectionActions } from './tmux-selection-actions';
 import type { DeviceLatencySample, TmuxState } from './tmux-state';
@@ -215,11 +216,7 @@ const handlers: TmuxEventHandlers = {
   },
 
   'device-connected': (event, ctx) => {
-    ctx.setState((prev) => ({
-      deviceConnected: { ...prev.deviceConnected, [event.deviceId]: true },
-      deviceErrors: { ...prev.deviceErrors, [event.deviceId]: undefined },
-      deviceReconnecting: { ...prev.deviceReconnecting, [event.deviceId]: undefined },
-    }));
+    markDeviceConnected(ctx, event.deviceId);
     ctx.sendWindowStyleForCurrentTheme(event.deviceId);
   },
 

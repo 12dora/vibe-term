@@ -103,7 +103,7 @@ export function nodeIdFromPath(path: string): string {
  *
  * 真正「会话没了」的信号来自别的路径：任何需要会话的业务端点的 401，以及 WS 的 4401。
  */
-const LOGIN_CEREMONY_PATHS = new Set([
+export const LOGIN_CEREMONY_PATHS: ReadonlySet<string> = new Set([
   '/api/auth/challenge',
   '/api/auth/login',
   '/api/auth/passkey/login/options',

@@ -7,6 +7,7 @@
 //（reset / history / snapshot / rebase / sink 换绑与注销）都要先 flush 再执行。
 // 帧字节按引用暂存不复制：每帧的字节来自各自的解码结果，没有跨帧复用的缓冲。
 import { endsSynchronizedFrame } from '@vibeterm/shared';
+import { concatChunks } from '@vibeterm/transfer';
 import type { GatewayTerminalData } from './transport';
 
 export const DEFAULT_PANE_OUTPUT_FLUSH_BYTES = 32 * 1024;
@@ -32,18 +33,6 @@ function sameEpoch(left: Uint8Array | undefined, right: Uint8Array | undefined):
   if (left === right) return true;
   if (!left || !right || left.byteLength !== right.byteLength) return false;
   return left.every((byte, index) => byte === right[index]);
-}
-
-function concatChunks(chunks: Uint8Array[], bytes: number): Uint8Array {
-  const first = chunks[0];
-  if (chunks.length === 1 && first) return first;
-  const merged = new Uint8Array(bytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return merged;
 }
 
 function toFrame(buffer: PaneOutputBuffer): GatewayTerminalData {

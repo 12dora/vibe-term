@@ -6,16 +6,18 @@ import type { AgentSessionDto } from '@vibeterm/shared';
 export type SessionMap = Record<string, AgentSessionDto | undefined>;
 
 /** 按 updatedAt 倒序；同一时间戳用 id 升序兜底，保证比较函数反对称与排序稳定 */
+export function compareSessions(a: AgentSessionDto, b: AgentSessionDto): number {
+  if (a.updatedAt !== b.updatedAt) {
+    return a.updatedAt < b.updatedAt ? 1 : -1;
+  }
+  if (a.id === b.id) return 0;
+  return a.id < b.id ? -1 : 1;
+}
+
 export function sortSessionOrder(sessions: SessionMap): string[] {
   return Object.values(sessions)
     .filter((session): session is AgentSessionDto => Boolean(session))
-    .sort((a, b) => {
-      if (a.updatedAt !== b.updatedAt) {
-        return a.updatedAt < b.updatedAt ? 1 : -1;
-      }
-      if (a.id === b.id) return 0;
-      return a.id < b.id ? -1 : 1;
-    })
+    .sort(compareSessions)
     .map((session) => session.id);
 }
 

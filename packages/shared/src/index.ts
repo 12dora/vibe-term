@@ -83,6 +83,7 @@ export {
 
 export * from './contracts/system';
 export * from './contracts/devices';
+export { THEME_MODES, type ThemeMode } from './contracts/theme-mode';
 export * from './contracts/site-settings';
 export * from './contracts/terminal-shortcuts';
 export * from './contracts/telegram';
@@ -100,6 +101,7 @@ export * from './contracts/watch';
 export * from './contracts/files';
 export * from './contracts/device-folders';
 export * from './contracts/local-auth';
+export * from './contracts/session-pop';
 export * from './contracts/transfer';
 export * from './contracts/portmap';
 export * from './contracts/login-records';

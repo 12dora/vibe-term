@@ -11,6 +11,7 @@ import {
   type PrepareArchiveResponse,
   type RenameFileRequest,
   type RenameFileResponse,
+  isFileNotFoundErrorCode,
 } from '@vibeterm/shared';
 import { type ApiClient, defaultApiClient } from './client';
 import { FileApiError, parseError } from './file-errors';
@@ -106,15 +107,8 @@ export function prepareArchive(
   return postFileJson<PrepareArchiveResponse>(client, '/api/files/archive/prepare', body);
 }
 
-// 这些码是文件业务本身的 404；网关不认识路由时返回 `route_not_found`（旧节点可能无码）。
-const BUSINESS_NOT_FOUND_CODES: ReadonlySet<string> = new Set([
-  'not_found',
-  'device_not_found',
-  'root_not_found',
-]);
-
 /** 节点过旧、网关不认识该文件路由：404 且不是文件业务的 404 码。 */
 export function isFileRouteUnsupported(error: unknown): boolean {
   if (!(error instanceof FileApiError) || error.status !== 404) return false;
-  return error.code === undefined || !BUSINESS_NOT_FOUND_CODES.has(error.code);
+  return !isFileNotFoundErrorCode(error.code);
 }
