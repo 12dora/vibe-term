@@ -19,6 +19,10 @@ const SOFT_FAILURE_KINDS = new Set<string>(['timeout', 'open-timeout']);
 const HARD_FAILURE_KINDS = new Set<string>(['refused', 'unreachable', 'untrusted', 'reset']);
 const REACHABILITY_FAILURE_KINDS = new Set<string>([...SOFT_FAILURE_KINDS, ...HARD_FAILURE_KINDS]);
 
+export function isTimeoutFailureKind(kind: string): kind is 'timeout' | 'open-timeout' {
+  return SOFT_FAILURE_KINDS.has(kind);
+}
+
 export function isReachabilityFailureKind(kind: string): kind is ReachabilityFailureKind {
   return REACHABILITY_FAILURE_KINDS.has(kind);
 }
@@ -115,7 +119,7 @@ function shouldLogBackoff(failures: number): boolean {
 
 function delayMs(failures: number, kind: string): number {
   const exp = ENDPOINT_BACKOFF_MIN_MS * 2 ** Math.max(0, failures - 1);
-  const cap = SOFT_FAILURE_KINDS.has(kind) ? ENDPOINT_BACKOFF_SOFT_CAP_MS : ENDPOINT_BACKOFF_CAP_MS;
+  const cap = isTimeoutFailureKind(kind) ? ENDPOINT_BACKOFF_SOFT_CAP_MS : ENDPOINT_BACKOFF_CAP_MS;
   return Math.min(cap, exp);
 }
 

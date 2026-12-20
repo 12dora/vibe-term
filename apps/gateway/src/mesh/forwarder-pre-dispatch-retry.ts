@@ -1,4 +1,5 @@
 import type { NodeUnreachableReason } from '@vibeterm/shared';
+import { isGetOrHeadMethod } from '@vibeterm/shared/http';
 import type { LinkSession } from '@vibeterm/shared/link';
 import { ForwardDeadlineError } from './forwarder-attempt-deadline';
 import { classifyUnreachableReason, isPreDispatchTransportRefusal } from './forwarder-unreachable';
@@ -37,8 +38,6 @@ export type ReplayableBody = {
   next(): ReadableStream<Uint8Array> | null;
 };
 
-const NO_BODY_METHOD = new Set(['GET', 'HEAD']);
-
 export function captureLink<T>(pending: Promise<T>, box: { current: T | null }): Promise<T> {
   return pending.then((value) => {
     box.current = value;
@@ -48,7 +47,7 @@ export function captureLink<T>(pending: Promise<T>, box: { current: T | null }):
 
 /** 只缓冲声明了 content-length 且不超限的请求体；流式上传（无长度/可能永不结束）原样透传。 */
 export async function bufferReplayableBody(req: Request): Promise<ReplayableBody> {
-  if (NO_BODY_METHOD.has(req.method) || !req.body) return emptyBody();
+  if (isGetOrHeadMethod(req.method) || !req.body) return emptyBody();
   const declared = declaredLength(req);
   if (declared === null || declared > REPLAY_BODY_LIMIT) return onceStream(req.body);
   const read = await readBounded(req.body, REPLAY_BODY_LIMIT);
@@ -121,13 +120,13 @@ export function noteAndContinueAuthorized(input: {
 function retryForwardFailure(input: ForwardAttemptInput): boolean {
   if (input.hasRawBody || input.err instanceof ForwardDeadlineError) return false;
   if (input.kind === 'authorized') return retryAuthorized(input);
-  if (NO_BODY_METHOD.has(input.method)) return input.attempt + 1 < input.requestedAttempts;
+  if (isGetOrHeadMethod(input.method)) return input.attempt + 1 < input.requestedAttempts;
   return input.attempt === 0 && input.replayable && isPreDispatchTransportRefusal(input.err);
 }
 
 function retryAuthorized(input: ForwardAttemptInput): boolean {
   if (input.attempt + 1 < input.requestedAttempts) return true;
-  if (NO_BODY_METHOD.has(input.method) || input.requestedAttempts !== 1) return false;
+  if (isGetOrHeadMethod(input.method) || input.requestedAttempts !== 1) return false;
   return input.attempt === 0 && isPreDispatchTransportRefusal(input.err);
 }
 

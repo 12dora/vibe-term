@@ -1,6 +1,7 @@
 import dgram from 'node:dgram';
 import { isIP } from 'node:net';
 import os from 'node:os';
+import { isIpv4Family } from '../../mesh/ip';
 
 const UDP_PROBE_HOST = '1.1.1.1';
 const UDP_PROBE_PORT = 53;
@@ -79,10 +80,6 @@ function firstNonInternalIPv4(
     }
   }
   return virtualFallback;
-}
-
-function isIpv4Family(family: string | number): boolean {
-  return family === 'IPv4' || family === 4;
 }
 
 /** 丢弃未指定、回环、代理 TUN 的 fake-IP（198.18/15）与 CGNAT overlay 地址，避免 auto 绑到不可达地址。 */

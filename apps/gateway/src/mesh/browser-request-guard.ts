@@ -7,6 +7,7 @@
 // - 免登录单机：`Host` 必须是 IP 字面量、localhost / *.localhost、本机 mDNS 名或已配置的域名，否则 421
 //   （判定见 request-authority.ts）。有登录门时，同一条规则在特权本机判定（localClientClass）里生效。
 
+import { isHttpProtocol } from '@vibeterm/shared/net';
 import { isKnownEntryOrigin } from './auth-passkey-origin';
 import { MESH_VIA_SELF, getMeshRequestContext } from './mesh-deps';
 import { authorityAllowed, serverConfiguredHosts, serverEntryOrigins } from './request-authority';
@@ -33,7 +34,7 @@ function isStateChanging(req: Request): boolean {
 function parseOrigin(value: string): URL | null {
   try {
     const url = new URL(value);
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url : null;
+    return isHttpProtocol(url.protocol) ? url : null;
   } catch {
     return null;
   }

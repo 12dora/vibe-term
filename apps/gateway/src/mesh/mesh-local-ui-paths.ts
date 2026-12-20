@@ -1,3 +1,4 @@
+import { isGetOrHeadMethod } from '@vibeterm/shared/http';
 import { isMeshInternalPath } from './mesh-internal-tmux-routes';
 
 const STATIC_PREFIXES = ['/assets/', '/static/', '/favicon', '/manifest'];
@@ -8,7 +9,7 @@ const PUBLIC_LOCAL_API_PATHS = new Set(['/api/manifest.webmanifest']);
 export function isUnguardedLocalUiPath(path: string, method: string): boolean {
   if (path === '/login' || path.startsWith('/login/')) return true;
   if (!path.startsWith('/api/') && isStaticAsset(path)) return true;
-  if (PUBLIC_LOCAL_API_PATHS.has(path) && (method === 'GET' || method === 'HEAD')) return true;
+  if (PUBLIC_LOCAL_API_PATHS.has(path) && isGetOrHeadMethod(method)) return true;
   return isMeshInternalPath(path);
 }
 

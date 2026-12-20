@@ -7,6 +7,7 @@ import {
   parseCidrAddress,
   parseCidrRule,
 } from '../../ip-cidr';
+import { isWildcardIpHost } from '../../mesh/ip';
 
 export { normalizeIpAddress as normalizePeerAddress } from '../../ip-cidr';
 
@@ -78,7 +79,7 @@ function selfKey(address: string | null | undefined): string | null {
   if (!address) return null;
   try {
     const key = normalizeIpAddress(address);
-    return key === '0.0.0.0' || key === '::' ? null : key;
+    return isWildcardIpHost(key) ? null : key;
   } catch {
     return null;
   }

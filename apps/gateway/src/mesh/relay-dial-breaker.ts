@@ -21,17 +21,18 @@ export const RELAY_RETRYABLE_BACKOFF_MAX_MS = 8_000;
 export const RELAY_DIAL_JITTER = 0.2;
 export const RELAY_CHOOSE_LOG_INTERVAL_MS = UPLINK_CONNECT_LOG_INTERVAL_MS;
 
+export const RETRYABLE_RELAY_FAILURE_KINDS = ['offline', 'unknown-target'] as const;
+
 export const RELAY_DIAL_FAILURE_KINDS = [
   'handshake-timeout',
   'open-failed',
   'rst',
   'peer-id-mismatch',
-  'offline',
-  'unknown-target',
+  ...RETRYABLE_RELAY_FAILURE_KINDS,
 ] as const;
 export type RelayDialFailureKind = (typeof RELAY_DIAL_FAILURE_KINDS)[number];
 
-const RETRYABLE_KINDS = new Set<string>(['offline', 'unknown-target']);
+const RETRYABLE_KINDS = new Set<string>(RETRYABLE_RELAY_FAILURE_KINDS);
 const SKIP_KINDS = new Set([
   'aborted',
   'breaker_cooling',

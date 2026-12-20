@@ -2,20 +2,19 @@ import type { LinkSession, LinkStream } from '@vibeterm/shared/link';
 import type { UserStore } from '../auth/user-store';
 import { handshakeRelay } from './peer-protocol';
 import {
+  RETRYABLE_RELAY_FAILURE_KINDS,
   type RelayDialBreaker,
   classifyRelayDialFailure,
   getRelayDialBreaker,
+  isRetryableRelayFailureKind,
   logRelayBreakerCooling,
 } from './relay-dial-breaker';
 import type { RelayPresenceIndex, RelayStreamOpener } from './relay-presence-types';
 import { type MeshIdentity, NodeUnreachableError } from './types';
 
-const RETRYABLE_RELAY_RST = new Set(['offline', 'unknown-target']);
-
 /** 握手完成前的失败：换下一条中继，不当作对端的错。 */
-const PRE_HANDSHAKE_RST = new Set([
-  'offline',
-  'unknown-target',
+const PRE_HANDSHAKE_RST = new Set<string>([
+  ...RETRYABLE_RELAY_FAILURE_KINDS,
   'uplink-retiring',
   'relay-unhandled',
   'stale',
@@ -25,11 +24,8 @@ const PRE_HANDSHAKE_RST = new Set([
   'relay-open-local',
 ]);
 
-/** 开流抛错里仍要记到对端熔断上的 RST。其余连接错误换成 relay-open-local，不计 peer。 */
-const COUNTED_OPEN_THROW = new Set(['offline', 'unknown-target']);
-
 export function isRetryableRelayOpenReason(reason: string | null | undefined): boolean {
-  return Boolean(reason && RETRYABLE_RELAY_RST.has(reason));
+  return Boolean(reason && isRetryableRelayFailureKind(reason));
 }
 
 export function isPreHandshakeRelayFailure(err: unknown): boolean {
@@ -40,9 +36,9 @@ export function isPreHandshakeRelayFailure(err: unknown): boolean {
 }
 
 export function relayOpenFailureReason(err: unknown): string | null {
-  if (typeof err === 'string') return RETRYABLE_RELAY_RST.has(err) ? err : null;
+  if (typeof err === 'string') return isRetryableRelayFailureKind(err) ? err : null;
   if (!(err instanceof Error)) return null;
-  if (RETRYABLE_RELAY_RST.has(err.message)) return err.message;
+  if (isRetryableRelayFailureKind(err.message)) return err.message;
   return null;
 }
 
@@ -96,7 +92,7 @@ function preserveOpenThrow(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
   if (!msg) return false;
   if (msg === 'uplink is not online') return true;
-  return PRE_HANDSHAKE_RST.has(msg) || COUNTED_OPEN_THROW.has(msg);
+  return PRE_HANDSHAKE_RST.has(msg) || isRetryableRelayFailureKind(msg);
 }
 
 export function formatRelayChooseLog(

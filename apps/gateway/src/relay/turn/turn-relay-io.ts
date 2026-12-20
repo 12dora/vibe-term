@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
+import { isWildcardIpHost } from '../../mesh/ip';
 import type { Allocation, ChannelBinding } from './allocation-table';
 import { peerKey } from './allocation-table';
 import { normalizePeerAddress } from './denied-peers';
@@ -38,7 +39,7 @@ export function isDeniedPeer(ctx: TurnContext, ip: string, port: number): boolea
   if (matchDenied(ctx, ip)) return true;
   if (port !== ctx.stats.port) return false;
   const host = ctx.options.listenHost;
-  if (host === '0.0.0.0' || host === '::') return true;
+  if (isWildcardIpHost(host)) return true;
   return sameAddress(ip, host);
 }
 

@@ -20,12 +20,19 @@ export type ShareErrorCode =
   | 'SHARE_AUTH_REQUIRED'
   | 'SHARE_ENDED';
 
+export const SHARE_LOGIN_LOCKED = 'SHARE_LOGIN_LOCKED';
+export const SHARE_LOGIN_BUSY = 'SHARE_LOGIN_BUSY';
+export type ShareLoginThrottleCode = typeof SHARE_LOGIN_LOCKED | typeof SHARE_LOGIN_BUSY;
+
+export function isShareLoginThrottleCode(code: unknown): code is ShareLoginThrottleCode {
+  return code === SHARE_LOGIN_LOCKED || code === SHARE_LOGIN_BUSY;
+}
+
 export type ShareLoginErrorCode =
   | 'SHARE_NOT_FOUND'
   | 'SHARE_ENDED'
   | 'SHARE_PASSWORD_INVALID'
-  | 'SHARE_LOGIN_LOCKED'
-  | 'SHARE_LOGIN_BUSY';
+  | ShareLoginThrottleCode;
 
 export type ShareCreateInput = {
   deviceId: string;

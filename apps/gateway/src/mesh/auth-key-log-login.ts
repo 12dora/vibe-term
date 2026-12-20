@@ -1,4 +1,4 @@
-import type { LoginRecordMethod } from '@vibeterm/shared';
+import { type LoginRecordMethod, isLoginThrottleCode } from '@vibeterm/shared';
 import { noteAuthLoginFailure } from '../auth/login-records-hooks';
 import { peekLoginMethod } from '../auth/login-records-meta';
 import { logAuthLoginFailed } from './auth-audit-log';
@@ -47,7 +47,7 @@ export function createLoginFailureSink(
   const fail = (code: string, status?: number, logCode?: string): Response => {
     logAuthLoginFailed({ uid: uidHint, code: logCode ?? code, ip });
     rememberLoginFailure(ctx, uidHint, code, status, method);
-    if (code === 'RATE_LIMITED' || code === 'PASSWORD_LOGIN_PAUSED') {
+    if (isLoginThrottleCode(code)) {
       return jsonError(code, status ?? 429);
     }
     if (code !== 'TOTP_REQUIRED' && code !== 'PASSKEY_REQUIRED') deps.recordFailure(uidHint);

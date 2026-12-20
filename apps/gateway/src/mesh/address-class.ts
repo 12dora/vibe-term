@@ -1,4 +1,5 @@
 import { normalizeMeshNodeReach } from '@vibeterm/shared';
+import { ipv6PrefixEqual, isIpv4Family, isIpv6Family } from './ip';
 import { debugLine } from './mesh-log';
 import type { PeerReach, PeerTransportKind } from './types';
 
@@ -165,8 +166,7 @@ export function hasLocalCgnatAddress(
     if (!addrs) continue;
     for (const addr of addrs) {
       if (addr.internal) continue;
-      const family = addr.family as string | number | undefined;
-      if (family === 'IPv4' || family === 4) {
+      if (isIpv4Family(addr.family)) {
         if (isCgnatIpv4(addr.address)) return true;
       }
     }
@@ -280,8 +280,8 @@ function collectLocalNets(interfaces: Record<string, RankableIfaceAddr[] | undef
     for (const addr of addrs) {
       if (addr.internal) continue;
       const family = addr.family as string | number | undefined;
-      const isV4 = family === 'IPv4' || family === 4;
-      const isV6 = family === 'IPv6' || family === 6;
+      const isV4 = isIpv4Family(family);
+      const isV6 = isIpv6Family(family);
       if (isV4) {
         const parsed = parseIpv4(addr.address);
         const prefix = ipv4PrefixLen(addr);
@@ -344,19 +344,6 @@ function ipv4Network(addr: [number, number, number, number], prefix: number): nu
   if (prefix >= 32) return ip;
   const mask = (0xffffffff << (32 - prefix)) >>> 0;
   return (ip & mask) >>> 0;
-}
-
-function ipv6PrefixEqual(a: number[], b: number[], prefixLen: number): boolean {
-  if (prefixLen <= 0) return true;
-  const bits = Math.min(prefixLen, 128);
-  const full = Math.floor(bits / 16);
-  for (let i = 0; i < full; i++) {
-    if ((a[i] ?? 0) !== (b[i] ?? 0)) return false;
-  }
-  const rem = bits % 16;
-  if (rem === 0) return true;
-  const mask = (0xffff << (16 - rem)) & 0xffff;
-  return ((a[full] ?? 0) & mask) === ((b[full] ?? 0) & mask);
 }
 
 function parseIpv4(host: string): [number, number, number, number] | null {

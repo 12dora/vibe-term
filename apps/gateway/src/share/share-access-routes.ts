@@ -16,6 +16,7 @@ import {
   parseShareToken,
   shareCookieName,
 } from './share-token';
+import { SHARE_LOGIN_BUSY, isShareLoginThrottleCode } from './types';
 
 export const SHARE_ACCESS_PATH_PREFIX = '/api/share-access/';
 
@@ -83,8 +84,8 @@ export const shareAccessRoutes: ApiRoute[] = [
       if (result.code === 'SHARE_ENDED') {
         return json({ error: 'Share has ended.', code: 'SHARE_ENDED' }, 410);
       }
-      if (result.code === 'SHARE_LOGIN_LOCKED' || result.code === 'SHARE_LOGIN_BUSY') {
-        const busy = result.code === 'SHARE_LOGIN_BUSY';
+      if (isShareLoginThrottleCode(result.code)) {
+        const busy = result.code === SHARE_LOGIN_BUSY;
         return json(
           {
             error: busy ? 'Too many login requests.' : 'Too many failed attempts.',

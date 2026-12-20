@@ -4,6 +4,7 @@ import {
   popTargetFromUrl,
   verifyPop,
 } from '@vibeterm/shared/auth';
+import { isGetOrHeadMethod } from '@vibeterm/shared/http';
 import { NAV_TICKET_HEADER, POP_HEADER } from '@vibeterm/shared/http/mesh-headers';
 import { parseCookies, readNavTicketCookie } from './cookies';
 import { verifyNavTicket } from './nav-ticket';
@@ -29,8 +30,6 @@ export const WS_POP_RESUME_MAX_ENTRIES = 10_000;
  * `openHttpStream` 把它换成流 OPEN 的 `popEntry` 字段后删掉；浏览器自带的同名头由入口丢弃。
  */
 export const POP_ENTRY_PROVEN_HEADER = 'x-vibeterm-pop-entry-proven';
-
-const SAFE_METHODS = new Set(['GET', 'HEAD']);
 
 export type PopSession = Pick<NodeSessionRecord, 'sid' | 'popRequired' | 'sessPublicKey'>;
 
@@ -217,7 +216,7 @@ export function evaluatePop(
   if (evidence.upgrade) return checkUpgrade(session, evidence, deps);
   const method = evidence.target.method.toUpperCase();
   if (method === 'OPTIONS') return null;
-  if (SAFE_METHODS.has(method)) return checkSafe(session, evidence, deps);
+  if (isGetOrHeadMethod(method)) return checkSafe(session, evidence, deps);
   return checkUnsafe(session, evidence, deps);
 }
 

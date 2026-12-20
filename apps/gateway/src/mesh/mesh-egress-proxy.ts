@@ -1,9 +1,8 @@
 // 从 HTTP(S)_PROXY / ALL_PROXY 解析 WebSocket 可用的 http(s) 代理；socks 只记一次日志。
 
-import { shouldBypassProxy } from './mesh-egress-noproxy';
+import { isHttpProtocol } from '@vibeterm/shared/net';
+import { isSecureProtocol, shouldBypassProxy } from './mesh-egress-noproxy';
 import { warnLine } from './mesh-log';
-
-const HTTP_SCHEMES = new Set(['http:', 'https:']);
 
 let socksLogged = false;
 
@@ -27,7 +26,7 @@ export function httpProxyUrlFor(target: URL): string | null {
 }
 
 function pickProxyRaw(target: URL): EnvProxy | null {
-  const tls = target.protocol === 'https:' || target.protocol === 'wss:';
+  const tls = isSecureProtocol(target.protocol);
   const specific = tls
     ? envFirst('HTTPS_PROXY', 'https_proxy')
     : envFirst('HTTP_PROXY', 'http_proxy');
@@ -37,7 +36,7 @@ function pickProxyRaw(target: URL): EnvProxy | null {
 function parseHttpProxy(raw: string): string | 'socks' | null {
   try {
     const proxy = new URL(raw.includes('://') ? raw : `http://${raw}`);
-    if (!HTTP_SCHEMES.has(proxy.protocol)) return 'socks';
+    if (!isHttpProtocol(proxy.protocol)) return 'socks';
     return proxy.toString();
   } catch {
     return null;

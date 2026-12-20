@@ -4,6 +4,7 @@ import {
   normalizeFingerprint,
   parseSdpFingerprint,
 } from '@vibeterm/shared/auth';
+import { isIceConnectedState } from '@vibeterm/shared/net';
 import { withPeerHandshakeTimeout } from '../peer-handshake-timeout';
 import { noteRtcGather } from '../port-reach';
 import { PeerHandshakeError } from '../types';
@@ -232,7 +233,7 @@ export function attachPcDiagnostics(
   pc.onIceStateChange?.((state) => {
     rtcLog('ice', { ...ctx, peer, state });
     if (state === 'failed') logIceFailed();
-    if (state === 'connected' || state === 'completed') noteSelected();
+    if (isIceConnectedState(state)) noteSelected();
   });
   pc.onStateChange?.((state) => {
     rtcLog('peer state', { ...ctx, peer, state });

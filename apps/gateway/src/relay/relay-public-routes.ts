@@ -1,4 +1,4 @@
-import { readJsonObjectBody } from '@vibeterm/shared/http';
+import { isGetOrHeadMethod, readJsonObjectBody } from '@vibeterm/shared/http';
 import { readHeaderPair } from '@vibeterm/shared/http/mesh-headers';
 import { type HttpMethod, matchPath, methodMatches } from '../api/route';
 import { respondRelayEnrollmentCreate } from './relay-enroll-create';
@@ -79,7 +79,7 @@ async function handleKeyLog(
   params: Record<string, string>
 ): Promise<Response> {
   const tenantId = tenantParam(params);
-  if (req.method === 'GET' || req.method === 'HEAD') {
+  if (isGetOrHeadMethod(req.method)) {
     const tenant = authenticateRelayTenant(ctx.deps, req, tenantId);
     if (tenant instanceof Response) return tenant;
     return handleRelayKeyLogPage(ctx.deps, tenant, req);

@@ -5,6 +5,8 @@ import {
   type LoginRecordKind,
   type LoginRecordMethod,
   type LoginRecordSecond,
+  normalizeLoginRecordClient,
+  normalizeLoginRecordMethod,
 } from '@vibeterm/shared';
 import { decodeBase64url, decodeDelegation } from '@vibeterm/shared/auth';
 import { parseIpLiteral } from '../mesh/address-class';
@@ -15,9 +17,9 @@ import { MESH_VIA_SELF } from '../mesh/mesh-deps';
 const UA_MAX = 512;
 
 export function readLoginClient(req: Request): LoginRecordClient {
-  const value = req.headers.get(LOGIN_RECORD_CLIENT_HEADER)?.trim().toLowerCase();
-  if (value === 'web' || value === 'cli') return value;
-  return 'unknown';
+  return normalizeLoginRecordClient(
+    req.headers.get(LOGIN_RECORD_CLIENT_HEADER)?.trim().toLowerCase()
+  );
 }
 
 export function readLoginUserAgent(req: Request): string | null {
@@ -67,9 +69,7 @@ export function loginRecordIp(req: Request, trustEntryIp = false): string | null
 export function peekLoginMethod(body: Record<string, unknown>): LoginRecordMethod | null {
   if (typeof body.delegation !== 'string' || body.delegation.length === 0) return null;
   try {
-    const method = decodeDelegation(decodeBase64url(body.delegation)).method;
-    if (method === 'root' || method === 'passkey') return method;
-    return null;
+    return normalizeLoginRecordMethod(decodeDelegation(decodeBase64url(body.delegation)).method);
   } catch {
     return null;
   }

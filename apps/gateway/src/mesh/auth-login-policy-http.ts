@@ -3,8 +3,8 @@ import {
   MIN_LOGIN_POLICY_RECORD_VERSION,
   standardLoginPolicy,
 } from '@vibeterm/shared/auth';
-import { decodeBase64url, decodeDelegation } from '@vibeterm/shared/auth';
 import { recordLimiterRejection } from '../auth/login-records-hooks';
+import { peekLoginMethod } from '../auth/login-records-meta';
 import type { UserKeyService } from '../auth/user-key-service';
 import type { UserStore } from '../auth/user-store';
 import { type LoginFailureSink, createLoginFailureSink } from './auth-key-log-login';
@@ -24,16 +24,7 @@ import { nodesBlockingMinVersion } from './key-log-compat';
 import { AUTH_UID_MAX_BYTES } from './mesh-deps';
 import { jsonBody, jsonError } from './session-middleware';
 
-export function peekLoginMethod(body: Record<string, unknown>): LoginMethod {
-  try {
-    if (typeof body.delegation !== 'string') return null;
-    const method = decodeDelegation(decodeBase64url(body.delegation)).method;
-    if (method === 'root' || method === 'passkey') return method;
-    return null;
-  } catch {
-    return null;
-  }
-}
+export { peekLoginMethod };
 
 export function currentLoginPolicy(
   userStore: UserStore,

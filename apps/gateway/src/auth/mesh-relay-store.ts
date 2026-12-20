@@ -1,5 +1,6 @@
 import type { UserKeyState } from '@vibeterm/shared/auth';
 import {
+  RELAY_RECORD_TYPES,
   applyRelayKeyLogRecord,
   decodeKeyLogRecord,
   emptyUserKeyState,
@@ -11,7 +12,6 @@ import type { AuthDb } from './types';
 
 const IDENTITY_ROW_ID = 1;
 export const RELAY_LOG_KEY_EPOCH = 0;
-const RELAY_RECORD_TYPES = ['set-relays', 'meta-key'] as const;
 
 export type UplinkKind = 'relay' | 'none';
 export type MeshSecretKind = 'log' | 'meta';

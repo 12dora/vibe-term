@@ -1,4 +1,5 @@
 import { peekJsonCode } from '../mesh/forwarder-auth-policy';
+import { isShareLoginThrottleCode } from '../share/types';
 import { recordForwardedAuthRejected } from './login-records-hooks';
 import { warnLoginRecord } from './login-records-service';
 
@@ -12,7 +13,7 @@ export async function recordEntryLogin429(
   if (!response || response.status !== 429) return;
   try {
     const code = (await peekJsonCode(response.clone())) || 'RATE_LIMITED';
-    if (code === 'SHARE_LOGIN_LOCKED' || code === 'SHARE_LOGIN_BUSY') return;
+    if (isShareLoginThrottleCode(code)) return;
     recordForwardedAuthRejected({
       req,
       entryNodeId,

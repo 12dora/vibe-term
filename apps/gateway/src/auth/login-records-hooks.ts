@@ -1,7 +1,14 @@
-import type { LoginRecordMethod, LoginRecordSecond } from '@vibeterm/shared';
-import { MIN_LOGIN_RECORDS_VERSION } from '@vibeterm/shared';
+import {
+  LOGIN_THROTTLE_CODES,
+  type LoginRecordMethod,
+  type LoginRecordSecond,
+  MIN_LOGIN_RECORDS_VERSION,
+  isLoginThrottleCode,
+  normalizeLoginRecordMethod,
+} from '@vibeterm/shared';
 import { parseIpLiteral } from '../mesh/address-class';
 import { loginLimiterIp } from '../mesh/auth-login-ip';
+import { isSecondFactorRequiredCode } from '../mesh/auth-passkey-origin';
 import { getMeshRequestContext } from '../mesh/mesh-deps';
 import { nodeVersionMeets } from '../mesh/node-version';
 import {
@@ -105,7 +112,7 @@ export function recordAuthLoginSuccess(fields: {
     outcome: 'success',
     uid: who.uid,
     username: who.username,
-    method: pickMethod(fields.method),
+    method: normalizeLoginRecordMethod(fields.method),
     second: fields.second,
     client: req ? readLoginClient(req) : 'unknown',
     kind: loginRecordKind(fields.via, nodeId),
@@ -124,7 +131,7 @@ export function recordAuthLoginFailure(input: {
   req: Request;
   method: LoginRecordMethod | null;
 }): void {
-  if (skipFailureCode(input.code) || isLimiterCode(input.code)) return;
+  if (isSecondFactorRequiredCode(input.code) || isLoginThrottleCode(input.code)) return;
   const nodeId = env?.nodeId ?? '';
   const via = getMeshRequestContext(input.req).via;
   const who = identityFor(input.uid);
@@ -172,7 +179,8 @@ export function recordLimiterRejection(info: LoginLimiterReject): void {
 export function recordForwardedAuthRejected(info: ForwardedAuthRejected): void {
   const who = identityFor(info.uid);
   const ip = parseIpLiteral(info.ip) ?? recordedIp(info.req);
-  if (!allowLimiterRow(limiterRowKey(info.code || 'RATE_LIMITED', ip, who.uid))) return;
+  const code = info.code || LOGIN_THROTTLE_CODES.rateLimited;
+  if (!allowLimiterRow(limiterRowKey(code, ip, who.uid))) return;
   safeWrite({
     outcome: 'failed',
     uid: who.uid,
@@ -186,7 +194,7 @@ export function recordForwardedAuthRejected(info: ForwardedAuthRejected): void {
     ip,
     userAgent: readLoginUserAgent(info.req),
     origin: readLoginOrigin(info.req),
-    code: info.code || 'RATE_LIMITED',
+    code,
   });
 }
 
@@ -200,8 +208,8 @@ export function noteAuthLoginFailure(input: {
   onLimiterReject?: (info: LoginLimiterReject) => void;
 }): void {
   try {
-    if (skipFailureCode(input.code)) return;
-    if (isLimiterCode(input.code)) {
+    if (isSecondFactorRequiredCode(input.code)) return;
+    if (isLoginThrottleCode(input.code)) {
       const info: LoginLimiterReject = {
         uid: input.uid,
         code: input.code,
@@ -241,19 +249,6 @@ function identityFor(uid: string): { uid: string | null; username: string | null
   }
 }
 
-function pickMethod(method: string): LoginRecordMethod | null {
-  if (method === 'root' || method === 'passkey') return method;
-  return null;
-}
-
-function skipFailureCode(code: string): boolean {
-  return code === 'TOTP_REQUIRED' || code === 'PASSKEY_REQUIRED';
-}
-
-function isLimiterCode(code: string): boolean {
-  return code === 'RATE_LIMITED' || code === 'PASSWORD_LOGIN_PAUSED';
-}
-
 function recordedIp(req: Request): string | null {
   const via = getMeshRequestContext(req).via;
   return loginRecordIp(req, entryIpTrusted(via));
@@ -281,7 +276,7 @@ function knownPeerVersion(
 }
 
 function limiterRowKey(code: string, ip: string | null, uid: string | null): string {
-  if (code === 'PASSWORD_LOGIN_PAUSED') return `acct:${uid || ip || 'unknown'}`;
+  if (code === LOGIN_THROTTLE_CODES.passwordLoginPaused) return `acct:${uid || ip || 'unknown'}`;
   return `ip:${ip || uid || 'unknown'}`;
 }
 

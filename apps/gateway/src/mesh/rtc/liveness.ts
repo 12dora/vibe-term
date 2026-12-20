@@ -1,3 +1,4 @@
+import { envPositiveMs } from '../uplink-reconnect';
 import { FRAGMENT_HEADER_SIZE, fragmentFrame } from './fragmenter';
 import { rtcLog } from './rtc-log';
 
@@ -23,14 +24,6 @@ export type ChannelLivenessOptions = RtcLivenessClock & {
   sendPing: () => void;
   onTimeout: (idleMs: number) => void;
 };
-
-function envPositiveMs(name: string, fallback: number): number {
-  const raw = process.env[name]?.trim();
-  if (!raw) return fallback;
-  const n = Number.parseInt(raw, 10);
-  if (!Number.isFinite(n) || n <= 0) return fallback;
-  return n;
-}
 
 export function readRtcLivenessConfig(): { intervalMs: number; timeoutMs: number } {
   return {

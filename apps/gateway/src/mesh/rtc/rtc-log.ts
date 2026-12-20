@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { ICE_CANDIDATE_TYPES, type IceCandidateType, isIceCandidateType } from '@vibeterm/shared';
 import { type LogLevel, logAt } from '../../log/level';
 import { stamp } from '../mesh-log';
 import { maskIceAddress, maskIceCandidate, parseIceCandidateType } from './ice';
@@ -10,7 +11,7 @@ export const RTC_DIAL_FAILED_LOG_INTERVAL_MS = 60_000;
 const lastLogAt = new Map<string, number>();
 const dialFailedAt = new Map<string, { at: number; suppressed: number }>();
 
-export type IceTypeCountKey = 'host' | 'srflx' | 'prflx' | 'relay';
+export type IceTypeCountKey = IceCandidateType;
 export type IceTypeCounts = Record<IceTypeCountKey, number>;
 
 export type IceCandidateTrace = {
@@ -27,8 +28,6 @@ export type RtcLogContext = {
 };
 
 const rtcLogContext = new AsyncLocalStorage<RtcLogContext>();
-
-const TYPE_ORDER = ['host', 'srflx', 'prflx', 'relay'] as const;
 
 export function emptyIceTypeCounts(): IceTypeCounts {
   return { host: 0, srflx: 0, prflx: 0, relay: 0 };
@@ -60,7 +59,7 @@ export function noteCandidate(
   const type = parseIceCandidateType(candidate);
   if (!type) return null;
   trace[side].add(type);
-  if (type === 'host' || type === 'srflx' || type === 'prflx' || type === 'relay') {
+  if (isIceCandidateType(type)) {
     const counts = side === 'local' ? trace.localCounts : trace.remoteCounts;
     counts[type] += 1;
   }
@@ -68,7 +67,7 @@ export function noteCandidate(
 }
 
 export function iceTypesOf(trace: IceCandidateTrace, side: 'local' | 'remote'): string[] {
-  return TYPE_ORDER.filter((type) => trace[side].has(type));
+  return ICE_CANDIDATE_TYPES.filter((type) => trace[side].has(type));
 }
 
 export function formatRtcLog(event: string, fields: Record<string, unknown> = {}): string {

@@ -8,6 +8,7 @@ import {
   isFakeIpv4,
   parseIpv6Words,
 } from './address-class';
+import { isIpv4Family, isIpv6Family, isWildcardBindHost, parseIpv4Octets } from './ip';
 import { stunProbeSnapshot } from './rtc/stun-probe';
 
 const CONTAINER_IFACE_PREFIXES = [
@@ -60,11 +61,11 @@ export function isAdvertisablePeerAddress(
   if (addr.internal) return false;
   if (opts?.iface && isContainerOrientedIface(opts.iface)) return false;
   const family = addr.family as string | number;
-  if (family === 'IPv4' || family === 4) {
+  if (isIpv4Family(family)) {
     if (isFakeIpv4(addr.address) || (!opts?.allowCgnat && isCgnatIpv4(addr.address))) return false;
     return isAdvertisableIpv4(addr.address);
   }
-  if (family === 'IPv6' || family === 6) return isAdvertisableIpv6(addr.address);
+  if (isIpv6Family(family)) return isAdvertisableIpv6(addr.address);
   return false;
 }
 
@@ -84,7 +85,7 @@ export function enumeratePeerEndpoints(
       noteInterfaceIpv4(addr, ifaceIps);
       if (!isAdvertisablePeerAddress(addr, { iface, allowCgnat })) continue;
       const family = addr.family as string | number;
-      const v6 = family === 'IPv6' || family === 6;
+      const v6 = isIpv6Family(family);
       const host = v6 ? `[${stripZoneId(addr.address)}]` : stripZoneId(addr.address);
       const url = `ws://${host}:${port}/peer`;
       if (seen.has(url)) continue;
@@ -293,16 +294,12 @@ function ipv4FromMapped(mapped: string | undefined): string | null {
 }
 
 function peerBindsAllInterfaces(hosts: readonly string[]): boolean {
-  return hosts.some((host) => {
-    const h = host.trim();
-    return h === '0.0.0.0' || h === '::' || h === '*';
-  });
+  return hosts.some((host) => isWildcardBindHost(host.trim()));
 }
 
 function noteInterfaceIpv4(addr: os.NetworkInterfaceInfo, into: Set<string>): void {
   if (addr.internal) return;
-  const family = addr.family as string | number;
-  if (family !== 'IPv4' && family !== 4) return;
+  if (!isIpv4Family(addr.family)) return;
   const host = stripZoneId(addr.address);
   if (host) into.add(host);
 }
@@ -310,19 +307,6 @@ function noteInterfaceIpv4(addr: os.NetworkInterfaceInfo, into: Set<string>): vo
 function stripZoneId(address: string): string {
   const cut = address.indexOf('%');
   return cut === -1 ? address : address.slice(0, cut);
-}
-
-function parseIpv4Octets(address: string): number[] | null {
-  const parts = address.split('.');
-  if (parts.length !== 4) return null;
-  const octets: number[] = [];
-  for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part)) return null;
-    const n = Number(part);
-    if (n > 255) return null;
-    octets.push(n);
-  }
-  return octets;
 }
 
 function isAdvertisableIpv4(address: string): boolean {

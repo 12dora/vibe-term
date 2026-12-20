@@ -1,4 +1,4 @@
-import type { KeyLogType } from '@vibeterm/shared/auth';
+import { type KeyLogType, RELAY_RECORD_TYPES } from '@vibeterm/shared/auth';
 import type { RelayKickReason } from '@vibeterm/shared/relay';
 import type { NodeSessionStore } from '../auth/node-session-store';
 import type { AuthDb } from '../auth/types';
@@ -26,7 +26,7 @@ import {
 } from './uplink-pool';
 import { sameUplinkUrl } from './uplink-pool-url';
 
-const RELAY_RECORD_TYPES: ReadonlySet<string> = new Set(['set-relays', 'meta-key']);
+const RELAY_RECORD_TYPE_SET: ReadonlySet<KeyLogType> = new Set<KeyLogType>(RELAY_RECORD_TYPES);
 
 export type RelayWiring = {
   secrets: RelaySecrets;
@@ -59,7 +59,7 @@ export function createRelayWiring(input: {
   const wiring: RelayWiring = {
     secrets,
     notifyIfRelayRecord(type) {
-      if (RELAY_RECORD_TYPES.has(type)) void runReconcile(wiring, true);
+      if (RELAY_RECORD_TYPE_SET.has(type)) void runReconcile(wiring, true);
     },
     reconcileQuietly: () => runReconcile(wiring, false),
     autoPreferredUrl: () => autoPreferredUrl,

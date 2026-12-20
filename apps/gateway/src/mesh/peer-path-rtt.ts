@@ -1,4 +1,6 @@
-export type PathRttKind = 'tcp-connect' | 'dc' | 'ws-secure';
+import { MESH_DIRECT_LINK_TRANSPORTS, type MeshDirectLinkTransport } from '@vibeterm/shared';
+
+export type PathRttKind = 'tcp-connect' | MeshDirectLinkTransport;
 
 export type PathRttSample = { kind: PathRttKind; rttMs: number; at: number };
 
@@ -18,7 +20,7 @@ export const PEER_PATH_RTT_TTL_MS = 24 * 60 * 60 * 1000;
  * 的金丝雀探测（连一个必然关闭的端口也能「握手成功」= 本机就地终结）。
  */
 export const TCP_CONNECT_FLOOR_RATIO = 0.2;
-const REAL_KINDS: readonly PathRttKind[] = ['dc', 'ws-secure'];
+const REAL_KINDS: readonly PathRttKind[] = MESH_DIRECT_LINK_TRANSPORTS;
 /** 对端最佳路径的滑动窗口：过期样本不再触发重掷，避免全路径一起劣化时被陈旧 best 反复误伤。 */
 export const PEER_PATH_RTT_WINDOW_MS = 30 * 60 * 1000;
 const DEFAULT_PER_KIND_LIMIT = 16;

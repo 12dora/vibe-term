@@ -7,7 +7,11 @@ import type {
 import { type KeywordRule, classifyByKeywords, waitSocketOpen } from '@vibeterm/shared/net';
 import type { UserStore } from '../auth/user-store';
 import { envInt } from './mesh-log';
-import { type ReachabilityFailureKind, dedupeRankedPeerEndpoints } from './peer-endpoint-backoff';
+import {
+  type ReachabilityFailureKind,
+  dedupeRankedPeerEndpoints,
+  isTimeoutFailureKind,
+} from './peer-endpoint-backoff';
 import { type PeerHandshakeResult, handshakeWsDirect } from './peer-protocol';
 import { type MeshIdentity, PeerHandshakeError } from './types';
 import type { WsDialContext } from './ws-open-race';
@@ -227,7 +231,7 @@ export function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<
 export function formatWsDialFailure(url: string, err: unknown): string {
   const classified = classifyWsDialFailure(url, err);
   const msg = classified.message.trim() || 'failed';
-  if (classified.kind === 'timeout' || classified.kind === 'open-timeout') {
+  if (isTimeoutFailureKind(classified.kind)) {
     return `timeout ${url}`;
   }
   if (classified.kind === 'refused') return `refused ${url}`;

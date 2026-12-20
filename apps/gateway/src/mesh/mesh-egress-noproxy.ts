@@ -8,14 +8,19 @@ import {
   isIpAddressLiteral,
   parseIpv6Words,
 } from './address-class';
+import { ipv6PrefixEqual } from './ip';
 
 export function stripHostBrackets(host: string): string {
   return host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
 }
 
+export function isSecureProtocol(protocol: string): boolean {
+  return protocol === 'https:' || protocol === 'wss:';
+}
+
 export function defaultPortForUrl(url: URL): number {
   if (url.port) return Number(url.port);
-  if (url.protocol === 'https:' || url.protocol === 'wss:') return 443;
+  if (isSecureProtocol(url.protocol)) return 443;
   return 80;
 }
 
@@ -95,7 +100,7 @@ function cidrContainsHost(hostname: string, cidr: NoProxyCidr): boolean {
     return ip != null && ipv4InPrefix(ip, cidr.ip, cidr.prefix);
   }
   const words = parseIpv6Words(host);
-  return words != null && ipv6InPrefix(words, cidr.words, cidr.prefix);
+  return words != null && ipv6PrefixEqual(words, cidr.words, cidr.prefix);
 }
 
 function ipv4ToInt(host: string): number | null {
@@ -116,19 +121,6 @@ function ipv4InPrefix(ip: number, network: number, prefix: number): boolean {
   if (prefix >= 32) return ip === network;
   const mask = (0xffffffff << (32 - prefix)) >>> 0;
   return ((ip ^ network) & mask) === 0;
-}
-
-function ipv6InPrefix(host: number[], network: number[], prefix: number): boolean {
-  if (prefix <= 0) return true;
-  const bits = Math.min(prefix, 128);
-  const full = Math.floor(bits / 16);
-  for (let i = 0; i < full; i++) {
-    if ((host[i] ?? 0) !== (network[i] ?? 0)) return false;
-  }
-  const rem = bits % 16;
-  if (rem === 0) return true;
-  const mask = (0xffff << (16 - rem)) & 0xffff;
-  return ((host[full] ?? 0) & mask) === ((network[full] ?? 0) & mask);
 }
 
 function parseBracketToken(token: string): NoProxyToken {

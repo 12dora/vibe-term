@@ -1,3 +1,4 @@
+import { parseBoolFlag } from '../../../../../packages/shared/src/env/parse';
 import { logLine } from '../mesh-log';
 import { closeChannelQuietly, fastPathCoolingFor } from './data-channel-fast-path';
 import type { DataChannelLike, PeerConnectionLike } from './native';
@@ -13,8 +14,7 @@ let disabledLogged = false;
 
 /** `VIBETERM_DC_FAST_PATH=0` 关闭：本端不在 hello 里报能力，对端因此不会建 peer-rt。 */
 export function dcFastPathEnabled(): boolean {
-  const raw = process.env.VIBETERM_DC_FAST_PATH?.trim().toLowerCase();
-  const enabled = !(raw === '0' || raw === 'off' || raw === 'false' || raw === 'no');
+  const enabled = parseBoolFlag(process.env.VIBETERM_DC_FAST_PATH) !== false;
   if (!enabled && !disabledLogged) {
     disabledLogged = true;
     logLine('[mesh][rtc]', 'dc fast path disabled by VIBETERM_DC_FAST_PATH');

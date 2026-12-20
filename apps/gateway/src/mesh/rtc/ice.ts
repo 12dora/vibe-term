@@ -7,6 +7,7 @@ import {
   verifyEd25519,
 } from '@vibeterm/shared/auth';
 import { type RtcPortRange, config } from '../../config';
+import { parseIpv6Side } from '../ip';
 import type { RtcSignalMessage } from '../mesh-deps';
 import { MAX_TURN_ICE_ENTRIES, pickTurnForIce, turnListForIce } from './ice-turn-pick';
 import type { IceRelayType, IceServer, IceServerConfig, RtcIceConfig } from './native';
@@ -466,20 +467,12 @@ function expandIpv6Hextets(host: string): string[] | null {
   if (raw.includes('.')) return null;
   const sides = raw.split('::');
   if (sides.length > 2) return null;
-  const parseSide = (side: string | undefined): string[] | null => {
-    if (side === undefined || side.length === 0) return [];
-    const parts = side.split(':');
-    if (parts.some((part) => part.length === 0 || part.length > 4 || !/^[0-9a-f]+$/.test(part))) {
-      return null;
-    }
-    return parts;
-  };
   if (sides.length === 1) {
-    const parts = parseSide(sides[0]);
+    const parts = parseIpv6Side(sides[0]);
     return parts?.length === 8 ? parts : null;
   }
-  const left = parseSide(sides[0]);
-  const right = parseSide(sides[1]);
+  const left = parseIpv6Side(sides[0]);
+  const right = parseIpv6Side(sides[1]);
   if (!left || !right) return null;
   const missing = 8 - left.length - right.length;
   if (missing < 0) return null;

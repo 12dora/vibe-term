@@ -34,6 +34,7 @@ import {
 } from '@vibeterm/shared/auth';
 import { encrypt } from '../crypto';
 import { toBuffer } from './binary';
+import { isRootRotationRecordType } from './key-log-root-records';
 import type { KeyLogStore } from './key-log-store';
 import { projectLoginPolicy } from './login-policy-projection';
 import { projectRelayKeyLogState } from './mesh-relay-store';
@@ -855,10 +856,5 @@ function joinEpochBroke(
   epoch: number,
   epochAtAnchor: number | null
 ): boolean {
-  return (
-    type === 'rotate-root' ||
-    type === 'reset-root' ||
-    type === 'rotate-root-keep' ||
-    (epochAtAnchor != null && epoch !== epochAtAnchor)
-  );
+  return isRootRotationRecordType(type) || (epochAtAnchor != null && epoch !== epochAtAnchor);
 }

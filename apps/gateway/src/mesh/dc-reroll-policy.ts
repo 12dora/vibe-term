@@ -1,3 +1,5 @@
+import { type MeshDirectLinkTransport, isMeshDirectLinkTransport } from '@vibeterm/shared';
+
 /**
  * 直连重掷策略：DC 与 ws-secure 共用同一套阈值 / 预算。外部路由变化会把已经很好的五元组
  * 改到慢路上，所以 live 路径要持续对照「同一传输近 30 min 的最佳评分」再决定要不要重拨。
@@ -25,7 +27,7 @@ export const DC_REROLL_CAP = 'reroll';
 
 export type DcRerollBudget = { count: number; windowStartedAt: number };
 
-export type DirectRerollTransport = 'dc' | 'ws-secure';
+export type DirectRerollTransport = MeshDirectLinkTransport;
 
 export type DcRerollInput = {
   transport: string;
@@ -70,12 +72,8 @@ export function dcRerollBudgetInWindow(budget: DcRerollBudget, now: number): DcR
   return budget;
 }
 
-function isDirectRerollTransport(transport: string): transport is DirectRerollTransport {
-  return transport === 'dc' || transport === 'ws-secure';
-}
-
 function measurementReason(input: DcRerollInput): string | null {
-  if (!isDirectRerollTransport(input.transport)) return 'transport';
+  if (!isMeshDirectLinkTransport(input.transport)) return 'transport';
   if (input.rttMs == null || !Number.isFinite(input.rttMs)) return 'no-rtt';
   if (input.samples < DC_REROLL_MIN_SAMPLES) return 'samples';
   if (input.linkAgeMs < DC_REROLL_MIN_LINK_AGE_MS) return 'age';

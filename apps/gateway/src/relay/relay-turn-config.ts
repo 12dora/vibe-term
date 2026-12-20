@@ -5,6 +5,7 @@ import {
   parsePortRange,
 } from '@vibeterm/shared/net';
 import type { RelayRtcConfig } from '@vibeterm/shared/relay';
+import { isDisabledPortValue } from '../../../../packages/shared/src/env/parse';
 import { DEFAULT_DENIED_PEER_CIDRS, parseDeniedPeerList } from './turn/denied-peers';
 
 export { DEFAULT_TURN_PORT, DEFAULT_TURN_RELAY_PORT_RANGE };
@@ -56,8 +57,8 @@ export const EMPTY_RELAY_TURN_STATUS: RelayTurnStatus = {
 
 export function parseTurnPort(raw: string | undefined): number {
   if (raw === undefined || raw.trim() === '') return DEFAULT_TURN_PORT;
-  const value = raw.trim().toLowerCase();
-  if (value === 'off' || value === '0') return 0;
+  if (isDisabledPortValue(raw)) return 0;
+  const value = raw.trim();
   if (!/^\d+$/.test(value)) {
     throw new Error('VIBETERM_TURN_PORT must be a decimal integer, 0, or off');
   }

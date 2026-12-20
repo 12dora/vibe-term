@@ -19,6 +19,14 @@ import { type Delegation, encodeBase64url } from '@vibeterm/shared/auth';
 import type { UserKeyRecord, UserRecord } from '../auth/user-store';
 import { stamp } from './mesh-log';
 
+export const TOTP_REQUIRED = 'TOTP_REQUIRED';
+export const PASSKEY_REQUIRED = 'PASSKEY_REQUIRED';
+export type SecondFactorRequiredCode = typeof TOTP_REQUIRED | typeof PASSKEY_REQUIRED;
+
+export function isSecondFactorRequiredCode(code: unknown): code is SecondFactorRequiredCode {
+  return code === TOTP_REQUIRED || code === PASSKEY_REQUIRED;
+}
+
 export type PasskeyOriginScope = {
   /** 注册在当前 origin 上的凭证。 */
   here: readonly UserKeyRecord[];
@@ -106,7 +114,7 @@ function rejectNonCanonicalOrigin(input: PasskeySecondFactorInput): PasskeySecon
   // 缺 Origin（CLI 常见）不算非规范，交给后面的 totpVerified / 入口规则。
   if (input.keys.length === 0 || !input.origin) return null;
   if (canonicalOrigin(input.origin) === input.origin) return null;
-  return { kind: 'reject', code: 'PASSKEY_REQUIRED', usableHere: false };
+  return { kind: 'reject', code: PASSKEY_REQUIRED, usableHere: false };
 }
 
 /** 密码（root delegation）登录该怎么过通行密钥这一关。 */
@@ -122,12 +130,12 @@ export function gatePasskeySecondFactor(input: PasskeySecondFactorInput): Passke
   if (scope.here.length > 0) return verifyAgainstScope(scope, input.body);
   if (!scope.registeredElsewhere) return { kind: 'skip' };
   if (isKnownEntryOrigin(input.origin, input.entryOrigins)) return skipWithAudit(input, 'entry');
-  return { kind: 'reject', code: 'PASSKEY_REQUIRED', usableHere: false };
+  return { kind: 'reject', code: PASSKEY_REQUIRED, usableHere: false };
 }
 
 function verifyAgainstScope(scope: PasskeyOriginScope, body: unknown): PasskeySecondFactorGate {
   const parsed = parsePasskeySecondFactor(body);
-  if (!parsed) return { kind: 'reject', code: 'PASSKEY_REQUIRED', usableHere: true };
+  if (!parsed) return { kind: 'reject', code: PASSKEY_REQUIRED, usableHere: true };
   if (!credentialInScope(scope, parsed.credentialId)) {
     return { kind: 'reject', code: 'PASSKEY_INVALID', usableHere: true };
   }
@@ -146,7 +154,7 @@ export type PasskeyFactorResult =
 
 function totpCoversMissingPasskey(totp: TotpFactorResult, passkey: PasskeyFactorResult): boolean {
   return (
-    totp.ok && !totp.verified && totp.enrolled && !passkey.ok && passkey.code === 'PASSKEY_REQUIRED'
+    totp.ok && !totp.verified && totp.enrolled && !passkey.ok && passkey.code === PASSKEY_REQUIRED
   );
 }
 
@@ -157,11 +165,11 @@ export function resolveSecondFactors(
 ): SecondFactorResult {
   if (!totp.ok) return totp;
   if (!passkey.ok) {
-    if (totpCoversMissingPasskey(totp, passkey)) return { ok: false, code: 'TOTP_REQUIRED' };
+    if (totpCoversMissingPasskey(totp, passkey)) return { ok: false, code: TOTP_REQUIRED };
     return { ok: false, code: passkey.code };
   }
   if (totp.verified || passkey.assertionVerified) return { ok: true };
-  if (totp.enrolled) return { ok: false, code: 'TOTP_REQUIRED' };
+  if (totp.enrolled) return { ok: false, code: TOTP_REQUIRED };
   return { ok: true };
 }
 

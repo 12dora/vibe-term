@@ -3,7 +3,7 @@ import {
   DEFAULT_TURN_PORT,
   DEFAULT_TURN_RELAY_PORT_RANGE,
   type PortRange,
-  parseProbeTarget,
+  parsePublicHttpsPort,
 } from '@vibeterm/shared/net';
 import { config as gatewayConfig } from '../config';
 import type { MeshPortReach } from './node-list-projection';
@@ -30,7 +30,7 @@ export function derivedSelfPortRows(input: {
 }
 
 export function selfHttpsPort(): number {
-  return parseHttpsPort(gatewayConfig.relayPublicUrl) ?? DEFAULT_PUBLIC_HTTPS_PORT;
+  return parsePublicHttpsPort(gatewayConfig.relayPublicUrl) ?? DEFAULT_PUBLIC_HTTPS_PORT;
 }
 
 export function localTurnPort(): number {
@@ -45,19 +45,6 @@ export function localTurnRelayRange(): PortRange {
 export function localRelaySnapshotKey(): string | undefined {
   const url = gatewayConfig.relayPublicUrl?.trim();
   return url || undefined;
-}
-
-function parseHttpsPort(url: string | null | undefined): number | null {
-  const raw = url?.trim();
-  if (!raw) return null;
-  try {
-    const target = parseProbeTarget(raw);
-    if (target.explicitPort !== null) return target.explicitPort;
-    if (target.protocol === 'https:') return DEFAULT_PUBLIC_HTTPS_PORT;
-    return target.port;
-  } catch {
-    return null;
-  }
 }
 
 function publicHttpsRow(uplinked: boolean, checkedAt?: number): MeshPortReach {

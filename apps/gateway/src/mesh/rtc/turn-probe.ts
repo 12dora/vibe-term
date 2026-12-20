@@ -2,7 +2,7 @@ import type { RelayTurnConfig } from '@vibeterm/shared/relay';
 import { logAt } from '../../log/level';
 import { stamp } from '../mesh-log';
 import { parseTurnUri } from './ice';
-import { configuredTurnUrls, flattenTurnConfigs } from './turn-config';
+import { configuredTurnUrls, flattenTurnConfigs, hostnameTurnUrl } from './turn-config';
 
 export { configuredTurnUrls, flattenTurnConfigs } from './turn-config';
 import {
@@ -193,15 +193,6 @@ function turnUrlFromRecord(rec: Record<string, unknown>): string | null {
   if (typeof rec.urls === 'string') return nonempty(rec.urls);
   if (Array.isArray(rec.urls)) return firstStringUrl(rec.urls);
   return hostnameTurnUrl(rec);
-}
-
-function hostnameTurnUrl(rec: Record<string, unknown>): string | null {
-  if (typeof rec.hostname !== 'string' || rec.hostname.length === 0) return null;
-  const port = typeof rec.port === 'number' && Number.isFinite(rec.port) ? rec.port : 3478;
-  const scheme = rec.relayType === 'TurnTls' ? 'turns' : 'turn';
-  const host = formatHostForIceUrl(rec.hostname);
-  const transport = rec.relayType === 'TurnTcp' ? '?transport=tcp' : '';
-  return `${scheme}:${host}:${port}${transport}`;
 }
 
 function parseTurnProbe(url: string): ParseTurnProbe {

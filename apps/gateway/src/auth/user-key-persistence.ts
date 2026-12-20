@@ -19,6 +19,7 @@ import { removePortMapsForRevocation } from '../portmap/store';
 import { endSharesForRevocation } from '../share/share-store';
 import { AccessTokenService } from './access-tokens';
 import { toBuffer } from './binary';
+import { isRootRotationRecordType } from './key-log-root-records';
 import { type KeyLogStore, projectPayloadJson } from './key-log-store';
 import { patchNode } from './node-persistence';
 import type { NodeSessionStore } from './node-session-store';
@@ -150,11 +151,7 @@ export function persistApplied(
   if (step.passkeyCounters?.length) commitPasskeyCounters(userStore, step.passkeyCounters);
   projectRecord(stores, userId, record, seq, now);
   applyEffects(stores, userId, effects, now);
-  if (
-    record.type === 'rotate-root' ||
-    record.type === 'reset-root' ||
-    record.type === 'rotate-root-keep'
-  ) {
+  if (isRootRotationRecordType(record.type)) {
     userStore.invalidateUnusedEnrollmentTokens(userId, now);
   }
   (onChange ?? stores.onChange)?.();

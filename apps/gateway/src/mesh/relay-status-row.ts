@@ -3,7 +3,7 @@ import {
   type RelayStatusPayload,
   type RelayStatusRow,
   type RelayStatusTurnView,
-  type RelaySwitchReason,
+  isAutoSwitchReason,
   pickRelayJoinTarget,
 } from '@vibeterm/shared/relay';
 import { membersProbeSnapshot } from './port-reach';
@@ -243,10 +243,6 @@ function statusSelectExtras(
 
 function roundRelayScore(score: number | null | undefined): number | null {
   return score == null || !Number.isFinite(score) ? null : Math.round(score);
-}
-
-function isAutoSwitchReason(reason: RelaySwitchReason | null | undefined): boolean {
-  return reason === 'auto-rtt' || reason === 'auto-failover';
 }
 
 export function buildRelayStatusPayload(input: {

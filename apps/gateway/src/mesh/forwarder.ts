@@ -11,11 +11,13 @@ export {
   takePendingForwardStream,
 } from './forwarder-ws-upgrade';
 import { combineAbortSignals } from '@vibeterm/shared/async';
+import { isGetOrHeadMethod } from '@vibeterm/shared/http';
 import type { LinkSession } from '@vibeterm/shared/link';
 import { readJsonObjectBody } from '../api/http';
 import { recordEntryLogin429 } from '../auth/login-records-forward';
 import type { LoginMethod } from './auth-login-limiter';
 import { loginLimiterIp, peekLoginMethod } from './auth-login-policy-http';
+import { isSecondFactorRequiredCode } from './auth-passkey-origin';
 import { type AuthRateLimits, authUidTooLong, peekLoginUid } from './auth-routes';
 import { UNKNOWN_CLIENT_KEY, clientIpFromRequest } from './client-ip';
 import { authorizedAttemptBudgetsMs, runLinkThenTransfer } from './forwarder-attempt-deadline';
@@ -86,8 +88,6 @@ type ForwarderDeps = {
   log?: (line: string) => void;
   authRateLimits?: AuthRateLimits | null;
 };
-
-const IDEMPOTENT_HTTP = new Set(['GET', 'HEAD']);
 
 /** GET/HEAD 默认可重试；其余方法只有调用方明确要求才重试，且不超过失败切换的上限。 */
 function xferBudget(remaining: number, transferMs: number, linkMs: number): number {
@@ -208,7 +208,7 @@ export class Forwarder {
     if (!auth) return jsonError('NODE_LOGIN_REQUIRED', 401, { nodeId: input.nodeId });
     const abort = combineAbortSignals(input.signal, signal, req.signal) ?? req.signal;
     const method = input.method.toUpperCase();
-    const idempotent = IDEMPOTENT_HTTP.has(method);
+    const idempotent = isGetOrHeadMethod(method);
     const headers = stampedAuthorizedHeaders(req, input.headers, auth);
     const origin = req.headers.get('origin') ?? new URL(req.url).origin;
     const resumeBase = buildForwardResumeCtx({
@@ -574,7 +574,7 @@ async function settleForwardedLoginLimit(
   }
   if (upstream.status !== 401) return;
   const code = await peekJsonCode(upstream.clone());
-  if (code === 'TOTP_REQUIRED' || code === 'PASSKEY_REQUIRED') return;
+  if (isSecondFactorRequiredCode(code)) return;
   if (gated.uidHint && authUidTooLong(gated.uidHint)) return;
   limits.recordLoginFailure(req, gated.uidHint, gated.ip);
 }

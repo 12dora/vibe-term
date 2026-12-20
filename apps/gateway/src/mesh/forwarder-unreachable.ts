@@ -1,4 +1,5 @@
 import type { NodeUnreachableReason } from '@vibeterm/shared';
+import { isAbortOrTimeoutError } from '@vibeterm/shared/async';
 import { LinkError } from '@vibeterm/shared/link';
 import { jsonError } from './session-middleware';
 import { NodeUnreachableError, PeerHandshakeError } from './types';
@@ -74,7 +75,7 @@ export function safeUnreachableReason(err: unknown): NodeUnreachableReason {
   if (err instanceof PeerHandshakeError) {
     return err.code === 'timeout' ? 'timeout' : 'handshake_failed';
   }
-  if (err instanceof DOMException && (err.name === 'AbortError' || err.name === 'TimeoutError')) {
+  if (err instanceof DOMException && isAbortOrTimeoutError(err)) {
     return 'timeout';
   }
   const token = unreachableToken(err);
@@ -97,7 +98,7 @@ function unreachableToken(err: unknown): string {
 }
 
 function isDeadlineFailure(err: unknown): boolean {
-  if (err instanceof DOMException && (err.name === 'AbortError' || err.name === 'TimeoutError')) {
+  if (err instanceof DOMException && isAbortOrTimeoutError(err)) {
     return true;
   }
   return DEADLINE_TOKENS.has(unreachableToken(err));

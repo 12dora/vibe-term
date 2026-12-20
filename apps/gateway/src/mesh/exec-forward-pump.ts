@@ -1,3 +1,4 @@
+import { isPopFailureCode } from '@vibeterm/shared/auth';
 import { LinkError, type LinkStream } from '@vibeterm/shared/link';
 
 export const EXEC_FORWARD_QUEUE_MAX_BYTES = 16 * 1024 * 1024;
@@ -40,7 +41,7 @@ export function execForwardCloseFor(info: StreamEnd): WsClose {
 /** 持有证明失败与登录失效同为 4401，但 reason 保留 `POP_REQUIRED` / `POP_INVALID`，客户端据此不当成登出。 */
 function execAuthCloseReason(message: string): string {
   const detail = message.slice('auth:'.length);
-  return detail === 'POP_REQUIRED' || detail === 'POP_INVALID' ? detail : 'NODE_LOGIN_REQUIRED';
+  return isPopFailureCode(detail) ? detail : 'NODE_LOGIN_REQUIRED';
 }
 
 function streamEndOf(err: unknown): StreamEnd {

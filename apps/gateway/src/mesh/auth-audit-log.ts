@@ -5,6 +5,8 @@ import { recordAuthLoginSuccess } from '../auth/login-records-hooks';
 import type { NodeSessionStore } from '../auth/node-session-store';
 import type { AuthDb } from '../auth/types';
 import { nodeSessions } from '../db/schema';
+import { parseIpv6Side } from './ip';
+import { isSessionRevokeEffect } from './key-log-session-effects';
 import { logLine } from './mesh-log';
 
 export type AuthLoginSecond = 'totp' | 'passkey' | 'waived' | 'none';
@@ -195,15 +197,9 @@ export function logAuthSessionRevoked(fields: { uid: string; reason: string }): 
   logLine('[auth]', `session revoked uid=${fields.uid} reason=${fields.reason}`);
 }
 
-const REVOKE_EFFECTS = new Set<KeyLogEffect['type']>([
-  'revokeAllSessions',
-  'revokeSessionsByCredential',
-  'revokeSessionsVia',
-]);
-
 export function logAuthSessionRevokes(uid: string, effects: readonly KeyLogEffect[]): void {
   for (const effect of effects) {
-    if (REVOKE_EFFECTS.has(effect.type)) {
+    if (isSessionRevokeEffect(effect)) {
       logAuthSessionRevoked({ uid, reason: effect.type });
     }
   }
@@ -260,15 +256,6 @@ function expandIpv6Hextets(host: string): string[] | null {
   const missing = 8 - left.length - right.length;
   if (missing < 0) return null;
   return [...left, ...Array(missing).fill('0'), ...right];
-}
-
-function parseIpv6Side(side: string | undefined): string[] | null {
-  if (side === undefined || side.length === 0) return [];
-  const parts = side.split(':');
-  if (parts.some((part) => part.length === 0 || part.length > 4 || !/^[0-9a-f]+$/.test(part))) {
-    return null;
-  }
-  return parts;
 }
 
 function formatIpv6Prefix48(hextets: string[]): string {

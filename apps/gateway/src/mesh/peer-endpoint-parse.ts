@@ -1,5 +1,6 @@
 import { canonicalPeerHost, isIpv4DottedLiteral, parseIpv6Words } from './address-class';
 import { isRecord } from './ctl';
+import { isWildcardIpHost } from './ip';
 
 export const PEER_MAX_ENDPOINTS = 16;
 export const PEER_MAX_ENDPOINT_LENGTH = 256;
@@ -84,7 +85,7 @@ function isDroppedPeerEndpointHost(host: string): boolean {
 }
 
 function isUnspecifiedHost(host: string): boolean {
-  if (host === '::' || host === '0.0.0.0') return true;
+  if (isWildcardIpHost(host)) return true;
   if (isIpv4DottedLiteral(host)) {
     return host.split('.').every((part) => Number(part) === 0);
   }

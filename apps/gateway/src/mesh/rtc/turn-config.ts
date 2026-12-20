@@ -79,7 +79,7 @@ function stringUrls(items: readonly unknown[]): string[] {
   return out;
 }
 
-function hostnameTurnUrl(rec: Record<string, unknown>): string | null {
+export function hostnameTurnUrl(rec: Record<string, unknown>): string | null {
   if (typeof rec.hostname !== 'string' || rec.hostname.length === 0) return null;
   const port = typeof rec.port === 'number' && Number.isFinite(rec.port) ? rec.port : 3478;
   const scheme = rec.relayType === 'TurnTls' ? 'turns' : 'turn';

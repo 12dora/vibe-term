@@ -10,6 +10,7 @@ import {
 } from '@vibeterm/shared/auth';
 import type { RelayKeylogMemberOp } from '@vibeterm/shared/relay';
 import { decodeB64url } from '../api/route-input';
+import { isRootRotationRecordType } from '../auth/key-log-root-records';
 
 export type RelayMemberSigner = 'root' | 'passkey';
 
@@ -70,8 +71,6 @@ export type RelayMemberProofInput = {
   sig: string;
 };
 
-const ROTATE_TYPES = new Set(['rotate-root', 'rotate-root-keep', 'reset-root']);
-
 function decodeProof(proof: RelayMemberProofInput): { bytes: Uint8Array; sig: Uint8Array } | null {
   try {
     return { bytes: decodeB64url(proof.bytes), sig: decodeB64url(proof.sig) };
@@ -83,7 +82,7 @@ function decodeProof(proof: RelayMemberProofInput): { bytes: Uint8Array; sig: Ui
 function typeMatches(recordType: string, op: RelayKeylogMemberOp): boolean {
   if (op === 'admit') return recordType === 'admit-node' || recordType === 'readmit-node';
   if (op === 'revoke') return recordType === 'revoke-node';
-  return ROTATE_TYPES.has(recordType);
+  return isRootRotationRecordType(recordType);
 }
 
 /**

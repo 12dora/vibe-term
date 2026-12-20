@@ -1,12 +1,12 @@
-import type {
-  LoginRecord,
-  LoginRecordClient,
-  LoginRecordCursor,
-  LoginRecordKind,
-  LoginRecordMethod,
-  LoginRecordOutcome,
-  LoginRecordSecond,
-  LoginRecordsPage,
+import {
+  type LoginRecord,
+  type LoginRecordCursor,
+  type LoginRecordKind,
+  type LoginRecordOutcome,
+  type LoginRecordSecond,
+  type LoginRecordsPage,
+  normalizeLoginRecordClient,
+  normalizeLoginRecordMethod,
 } from '@vibeterm/shared';
 import { and, asc, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import { getDb as getOrmDb } from '../db/client';
@@ -161,9 +161,9 @@ function normalize(input: NewLoginRecord): LoginRow {
     outcome,
     uid: clip(input.uid, TEXT_MAX),
     username: clip(input.username, TEXT_MAX),
-    method: pickMethod(input.method),
+    method: normalizeLoginRecordMethod(input.method),
     second: pickSecond(input.second),
-    client: pickClient(input.client),
+    client: normalizeLoginRecordClient(input.client),
     kind: input.kind === 'background' ? 'background' : 'interactive',
     viaNodeId: clip(input.viaNodeId, TEXT_MAX),
     targetNodeId: clip(input.targetNodeId, TEXT_MAX),
@@ -181,9 +181,9 @@ function toLoginRecord(row: LoginRow): LoginRecord {
     outcome: row.outcome === 'failed' ? 'failed' : 'success',
     uid: row.uid,
     username: row.username,
-    method: pickMethod(row.method),
+    method: normalizeLoginRecordMethod(row.method),
     second: pickSecond(row.second),
-    client: pickClient(row.client),
+    client: normalizeLoginRecordClient(row.client),
     kind: row.kind === 'background' ? 'background' : 'interactive',
     viaNodeId: row.viaNodeId,
     targetNodeId: row.targetNodeId,
@@ -194,21 +194,11 @@ function toLoginRecord(row: LoginRow): LoginRecord {
   };
 }
 
-function pickMethod(value: string | null | undefined): LoginRecordMethod | null {
-  if (value === 'root' || value === 'passkey') return value;
-  return null;
-}
-
 function pickSecond(value: string | null | undefined): LoginRecordSecond | null {
   if (value === 'totp' || value === 'passkey' || value === 'waived' || value === 'none') {
     return value;
   }
   return null;
-}
-
-function pickClient(value: string | null | undefined): LoginRecordClient {
-  if (value === 'web' || value === 'cli') return value;
-  return 'unknown';
 }
 
 function clip(value: string | null | undefined, max: number): string | null {

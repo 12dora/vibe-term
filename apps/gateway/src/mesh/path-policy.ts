@@ -1,3 +1,9 @@
+import {
+  MESH_DIRECT_LINK_TRANSPORTS,
+  MESH_NODE_TRANSPORTS,
+  type MeshDirectLinkTransport,
+  isMeshDirectLinkTransport,
+} from '@vibeterm/shared';
 import type { MeshRouteMode } from '@vibeterm/shared/net';
 import type { PeerTransportKind } from './types';
 
@@ -73,8 +79,10 @@ export function comparePathsForInstall(a: PathScoreView, b: PathScoreView): numb
   return TIE_BREAK_RANK[b.transport] - TIE_BREAK_RANK[a.transport];
 }
 
-export function isDirectTransport(transport: PeerTransportKind): boolean {
-  return transport === 'dc' || transport === 'ws-secure';
+export function isDirectTransport(
+  transport: PeerTransportKind
+): transport is MeshDirectLinkTransport {
+  return isMeshDirectLinkTransport(transport);
 }
 
 /** 模式即资格：relay 只认中继；direct 下中继只在没有直连路径时兜底；auto 全认。 */
@@ -94,8 +102,10 @@ export function transportsToMaintain(
   hasDirectPath: boolean
 ): PeerTransportKind[] {
   if (mode === 'relay') return ['relay'];
-  if (mode === 'direct') return hasDirectPath ? ['dc', 'ws-secure'] : ['dc', 'ws-secure', 'relay'];
-  return ['dc', 'ws-secure', 'relay'];
+  if (mode === 'direct') {
+    return hasDirectPath ? [...MESH_DIRECT_LINK_TRANSPORTS] : [...MESH_NODE_TRANSPORTS];
+  }
+  return [...MESH_NODE_TRANSPORTS];
 }
 
 /** 局域网级判定带滞回：prev=true 时要升到 EXIT 以上才解除。 */
