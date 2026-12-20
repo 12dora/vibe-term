@@ -163,7 +163,7 @@ const RESOLVERS: KeyResolver[] = [
   // （避免标签声称 CTRL 组合但只发裸字符）；无修饰时原样发送（shift 已体现在 key 上）
   (key, e, m) => {
     if (key.length !== 1) return null;
-    if (m.altPlain) return { label: `ALT-${key.toUpperCase()}`, payload: `\x1b${key}` };
+    if (m.altPlain) return { label: m.prefix + key.toUpperCase(), payload: `\x1b${key}` };
     if (e.ctrlKey) {
       const cc = CTRL_SYMBOLS[key];
       return cc === undefined ? null : { label: m.prefix + key, payload: cc };
@@ -239,15 +239,24 @@ const SYMBOL_MAP: Record<string, string> = {
 
 /**
  * 图标模式：把按键名（如 "CTRL-C" / "SHIFT-Enter"）渲染成苹果风格符号（"⌃C" / "⇧⏎"）。
- * 按 - / + 分词逐 token 映射，未命中的 token 原样保留。
+ * 按 - / + 分词逐 token 映射，未命中的 token 与作为主键的字面量 +/- 原样保留。
  */
 export function labelToSymbols(label: string): string {
   if (!label) return label;
-  const tokens = label.split(/[-+]/);
-  return tokens
-    .map((tok) => {
-      const up = tok.trim().toUpperCase();
-      return SYMBOL_MAP[up] ?? tok;
-    })
-    .join('');
+  const trimmed = label.trim();
+  if (trimmed === '-' || trimmed === '+') return trimmed;
+
+  const trailingKeyMatch = label.match(/^(.+)[-+]\s*([-+])$/);
+  const head = trailingKeyMatch?.[1] ?? label;
+  const trailingKey = trailingKeyMatch?.[2] ?? '';
+
+  const tokens = head.split(/[-+]/);
+  return (
+    tokens
+      .map((tok) => {
+        const up = tok.trim().toUpperCase();
+        return SYMBOL_MAP[up] ?? tok;
+      })
+      .join('') + trailingKey
+  );
 }

@@ -78,6 +78,26 @@ describe('keyEventToTerminalSequence', () => {
       payload: '\x1bx',
     });
   });
+  test('Alt+Shift+C → ESC C / ALT-SHIFT-C', () => {
+    expect(keyEventToTerminalSequence({ key: 'C', altKey: true, shiftKey: true })).toEqual({
+      label: 'ALT-SHIFT-C',
+      payload: '\x1bC',
+    });
+  });
+  test('Alt+- 与 Alt++ 保留字面量主键', () => {
+    expect(keyEventToTerminalSequence({ key: '-', altKey: true })).toEqual({
+      label: 'ALT--',
+      payload: '\x1b-',
+    });
+    expect(keyEventToTerminalSequence({ key: '+', altKey: true })).toEqual({
+      label: 'ALT-+',
+      payload: '\x1b+',
+    });
+    expect(keyEventToTerminalSequence({ key: '+', altKey: true, shiftKey: true })).toEqual({
+      label: 'ALT-SHIFT-+',
+      payload: '\x1b+',
+    });
+  });
   test('普通字符 a → a', () => {
     expect(keyEventToTerminalSequence({ key: 'a' })).toEqual({ label: 'a', payload: 'a' });
   });
@@ -225,5 +245,21 @@ describe('labelToSymbols', () => {
   });
   test('F5 原样', () => {
     expect(labelToSymbols('F5')).toBe('F5');
+  });
+  test('ALT-SHIFT-C → ⌥⇧C', () => {
+    expect(labelToSymbols('ALT-SHIFT-C')).toBe('⌥⇧C');
+  });
+  test('单独的 - 与 + 保留字面量', () => {
+    expect(labelToSymbols('-')).toBe('-');
+    expect(labelToSymbols('+')).toBe('+');
+  });
+  test('带修饰键的字面量 - 与 + 主键不被分隔符消去', () => {
+    expect(labelToSymbols('ALT--')).toBe('⌥-');
+    expect(labelToSymbols('ALT-+')).toBe('⌥+');
+    expect(labelToSymbols('Ctrl++')).toBe('⌃+');
+    expect(labelToSymbols('Ctrl+-')).toBe('⌃-');
+    expect(labelToSymbols('ALT-SHIFT-+')).toBe('⌥⇧+');
+    expect(labelToSymbols('ALT-SHIFT--')).toBe('⌥⇧-');
+    expect(labelToSymbols('Ctrl+C')).toBe('⌃C');
   });
 });
