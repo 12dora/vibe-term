@@ -43,10 +43,16 @@ describe('MouseReportingScanner', () => {
     scanner.state.verifiedAt = 5;
     expect(scanner.push(encode('\x1b[!p'))).toBe(false);
     expect(scanner.state).toMatchObject({ known: false, verifiedAt: null, tracking: 'any' });
+    scanner.state.wheelFallback = true;
     scanner.push(encode('\x1b[?1003h'));
     expect(scanner.push(encode('\x1b'))).toBe(false);
     expect(scanner.push(encode('c'))).toBe(true);
-    expect(scanner.state).toMatchObject({ known: true, tracking: 'none', sgr: false });
+    expect(scanner.state).toMatchObject({
+      known: true,
+      tracking: 'none',
+      sgr: false,
+      wheelFallback: true,
+    });
   });
 
   test('alternate screen exit leaves mouse modes alone', () => {

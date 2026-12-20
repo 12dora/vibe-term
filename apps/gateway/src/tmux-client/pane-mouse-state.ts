@@ -1,3 +1,4 @@
+import { isCodexCommand } from '@vibeterm/shared';
 import type { ControlModeCommandQueue } from './control-mode-capture';
 import type { MouseReportKind } from './mouse-sequence';
 import { isTmuxPaneId } from './snapshot-format';
@@ -9,6 +10,7 @@ export interface PaneMouseState {
   sgr: boolean;
   utf8: boolean;
   urxvt: boolean;
+  wheelFallback: boolean;
   /** false 表示还没见过 DECSET/DECRST 或 tmux 标志，tracking 不可信 */
   known: boolean;
   /** 最近一次按 tmux 标志校准的时间，未校准为 null */
@@ -54,6 +56,7 @@ export function unknownMouseState(): PaneMouseState {
     sgr: false,
     utf8: false,
     urxvt: false,
+    wheelFallback: false,
     known: false,
     verifiedAt: null,
   };
@@ -89,6 +92,7 @@ export function trackingFromFlags(flags: PaneMouseFlags): MouseTracking {
 export function applyMouseFlags(state: PaneMouseState, flags: PaneMouseFlags, now: number): void {
   state.tracking = trackingFromFlags(flags);
   state.sgr = flags.sgr;
+  state.wheelFallback = isCodexCommand(flags.currentCommand);
   state.known = true;
   state.verifiedAt = now;
 }
@@ -103,7 +107,7 @@ export function mouseReportAllowed(
   holdUnknownMotion: boolean
 ): boolean {
   if (!state.known) return !(holdUnknownMotion && (kind === 'hover' || kind === 'drag'));
-  if (state.tracking === 'none') return false;
+  if (state.tracking === 'none') return state.wheelFallback && kind === 'wheel';
   if (kind === 'hover') return state.tracking === 'any';
   if (kind === 'drag') return state.tracking === 'any' || state.tracking === 'button';
   return true;

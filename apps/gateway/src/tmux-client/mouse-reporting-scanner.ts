@@ -12,6 +12,7 @@ const URXVT_MODE = 1015;
 
 export class MouseReportingScanner {
   private sequence = '';
+  alternate: boolean | null = null;
   readonly state: PaneMouseState = unknownMouseState();
   /** 自上次 takeFrameEnd() 起是否见过 DEC 2026 同步输出结束（应用完成一帧、回到读循环） */
   private frameEnd = false;
@@ -69,6 +70,15 @@ export class MouseReportingScanner {
   }
 
   private applyMode(mode: number, set: boolean): boolean {
+    if ([1049, 1047, 47].includes(mode)) {
+      this.alternate = set;
+      if (!set && this.state.wheelFallback) {
+        this.state.known = true;
+        this.state.tracking = 'none';
+        return true;
+      }
+      return false;
+    }
     if (mode === SYNCHRONIZED_OUTPUT_MODE) {
       if (set) this.insideFrame = true;
       else {
@@ -92,6 +102,7 @@ export class MouseReportingScanner {
     Object.assign(this.state, unknownMouseState(), {
       known: true,
       verifiedAt: this.state.verifiedAt,
+      wheelFallback: this.state.wheelFallback,
     });
   }
 }

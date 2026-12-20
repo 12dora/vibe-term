@@ -1,3 +1,4 @@
+import { isCodexCommand } from '@vibeterm/shared';
 import type { MouseReportingScanner } from './mouse-reporting-scanner';
 import type { MouseSequence } from './mouse-sequence';
 import {
@@ -12,6 +13,7 @@ export type PaneMouseQuery = (paneId: string) => Promise<PaneMouseFlags | null>;
 export interface PaneMouseLane {
   reporting: MouseReportingScanner;
   mouseQueryInFlight: boolean;
+  mouseQueryEpoch: number;
   lastMouseQueryAt: number;
   mouseDropped: number;
   lastMouseDropLogAt: number;
@@ -32,6 +34,7 @@ const DROP_LOG_INTERVAL_MS = 60_000;
 export function mouseLaneFields(): Omit<PaneMouseLane, 'reporting'> {
   return {
     mouseQueryInFlight: false,
+    mouseQueryEpoch: 0,
     lastMouseQueryAt: Number.NEGATIVE_INFINITY,
     mouseDropped: 0,
     lastMouseDropLogAt: Number.NEGATIVE_INFINITY,
@@ -58,7 +61,9 @@ export class PaneMouseGate {
     if (verifiedAt === null || this.host.now() - verifiedAt >= MOUSE_QUERY_INTERVAL_MS) {
       this.refresh(paneId, lane);
     }
-    if (mouseReportAllowed(state, sequence.kind, this.query !== null)) return true;
+    const staleWheel =
+      state.wheelFallback && lane.reporting.alternate === false && state.tracking === 'none';
+    if (!staleWheel && mouseReportAllowed(state, sequence.kind, this.query !== null)) return true;
     this.noteDrop(paneId, lane, sequence);
     return false;
   }
@@ -68,13 +73,18 @@ export class PaneMouseGate {
     const now = this.host.now();
     if (!query || lane.mouseQueryInFlight) return;
     if (now - lane.lastMouseQueryAt < MOUSE_QUERY_INTERVAL_MS) return;
+    const epoch = lane.mouseQueryEpoch;
     lane.mouseQueryInFlight = true;
     lane.lastMouseQueryAt = now;
     const settle = (flags: PaneMouseFlags | null) => {
       lane.mouseQueryInFlight = false;
-      if (!flags || !this.host.isLive(paneId, lane)) return;
-      applyMouseFlags(lane.reporting.state, flags, this.host.now());
-      if (lane.reporting.state.tracking === 'none') this.host.onDisabled(paneId, lane);
+      if (!flags || !this.host.isLive(paneId, lane) || lane.mouseQueryEpoch !== epoch) return;
+      const state = lane.reporting.state;
+      const previouslyDisabled = state.known && state.tracking === 'none';
+      applyMouseFlags(state, flags, this.host.now());
+      if (state.tracking === 'none' && (!state.wheelFallback || !previouslyDisabled)) {
+        this.host.onDisabled(paneId, lane);
+      }
     };
     void query(paneId).then(settle, () => settle(null));
   }
@@ -82,11 +92,18 @@ export class PaneMouseGate {
   /** 前台命令切换：回到 shell 立即视为关闭，换成其他程序则尽快重新校准 */
   noteCommand(paneId: string, lane: PaneMouseLane, command: string): void {
     const state = lane.reporting.state;
+    lane.mouseQueryEpoch += 1;
     if (isPlainShellCommand(command)) {
       state.tracking = 'none';
+      state.wheelFallback = false;
       state.known = true;
       this.host.onDisabled(paneId, lane);
       return;
+    }
+    const hadWheelFallback = state.wheelFallback;
+    state.wheelFallback = isCodexCommand(command);
+    if (hadWheelFallback && !state.wheelFallback && state.tracking === 'none') {
+      this.host.onDisabled(paneId, lane);
     }
     state.verifiedAt = null;
     this.refresh(paneId, lane);

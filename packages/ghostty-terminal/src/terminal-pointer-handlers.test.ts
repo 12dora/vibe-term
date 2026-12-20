@@ -205,3 +205,62 @@ describe('鼠标上报的 motion 约束', () => {
     expect(context.mouse.pressedButtons.size).toBe(0);
   });
 });
+
+function wheelEvent(
+  overrides: Partial<{
+    deltaX: number;
+    deltaY: number;
+    deltaMode: number;
+    defaultPrevented: boolean;
+  }> = {}
+): WheelEvent & { defaultPrevented: boolean } {
+  const event = {
+    deltaX: overrides.deltaX ?? 0,
+    deltaY: overrides.deltaY ?? 12,
+    deltaMode: overrides.deltaMode ?? 0,
+    clientX: 20,
+    clientY: 20,
+    shiftKey: false,
+    ctrlKey: false,
+    altKey: false,
+    metaKey: false,
+    defaultPrevented: overrides.defaultPrevented ?? false,
+    preventDefault() {
+      event.defaultPrevented = true;
+    },
+  };
+  return event as unknown as WheelEvent & { defaultPrevented: boolean };
+}
+
+describe('滚轮监听器的 preventDefault 契约', () => {
+  test('消费滚轮时调用 preventDefault，未消费时不调用', () => {
+    const consumedContext = createContext({ handleViewportGesture: () => true });
+    const consumedEvent = wheelEvent();
+    createPointerListeners(consumedContext.context).wheel(consumedEvent);
+    expect(consumedEvent.defaultPrevented).toBe(true);
+
+    const ignoredContext = createContext({ handleViewportGesture: () => false });
+    const ignoredEvent = wheelEvent();
+    createPointerListeners(ignoredContext.context).wheel(ignoredEvent);
+    expect(ignoredEvent.defaultPrevented).toBe(false);
+  });
+
+  test('已被前置监听器 preventDefault 的滚轮事件不再重复处理', () => {
+    let handled = 0;
+    let shown = 0;
+    const { context } = createContext({
+      showScrollbarTransient: () => {
+        shown += 1;
+      },
+      handleViewportGesture: () => {
+        handled += 1;
+        return true;
+      },
+    });
+
+    createPointerListeners(context).wheel(wheelEvent({ defaultPrevented: true }));
+
+    expect(handled).toBe(0);
+    expect(shown).toBe(0);
+  });
+});

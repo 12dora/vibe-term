@@ -3273,6 +3273,107 @@ describe('GhosttyTerminalController 平移视口', () => {
     terminal.dispose();
   });
 
+  test('平移模式下触控板斜向纵滑不截胡为横向平移，正常滚 scrollback', async () => {
+    dom = installCanvasDom();
+    const bindings = createFakeBindings();
+    let viewportOffset = 10;
+    bindings.readScrollbar = () => ({ total: 48, offset: viewportOffset, len: 24 });
+    bindings.scrollViewportDelta = (_terminal: number, amount: number) => {
+      bindings.scrollDeltaCalls.push(amount);
+      viewportOffset = Math.max(0, Math.min(24, viewportOffset + amount));
+    };
+    const { terminal, viewport, screen } = await openTerminal(bindings);
+
+    terminal.setViewportPan(true);
+    syncPanLayout(viewport, screen);
+
+    expect(
+      terminal.handleViewportGesture({
+        source: 'wheel',
+        deltaX: 3,
+        deltaY: 20,
+        deltaMode: 0,
+        clientX: 10,
+        clientY: 10,
+      })
+    ).toBeTrue();
+    expect(viewport.scrollLeft).toBe(0);
+    expect(bindings.scrollDeltaCalls).toEqual([1]);
+    terminal.dispose();
+  });
+
+  test('上报模式下触控板亚格滚轮调用 preventDefault 防双滚，跨格后仅上报主轴按钮', async () => {
+    dom = installCanvasDom();
+    const bindings = createFakeBindings();
+    const { terminal, root, viewport, screen } = await openTerminal(bindings);
+
+    terminal.setViewportPan(true);
+    syncPanLayout(viewport, screen);
+    screen.setBoundingClientRect({
+      width: CONTENT_WIDTH,
+      height: CONTENT_HEIGHT,
+      left: 0,
+      top: 0,
+    });
+    bindings.setTerminalMode(1, 1000, true);
+    bindings.setTerminalMode(1, 1006, true);
+    bindings.mouseEventCalls.length = 0;
+
+    const first = new FakeWheelEvent('wheel', {
+      deltaX: 3,
+      deltaY: 6,
+      clientX: 20,
+      clientY: 20,
+    }) as unknown as FakeEvent;
+    const second = new FakeWheelEvent('wheel', {
+      deltaX: 3,
+      deltaY: 6,
+      clientX: 20,
+      clientY: 20,
+    }) as unknown as FakeEvent;
+    const third = new FakeWheelEvent('wheel', {
+      deltaX: 3,
+      deltaY: 6,
+      clientX: 20,
+      clientY: 20,
+    }) as unknown as FakeEvent;
+
+    root.dispatchEvent(first);
+    root.dispatchEvent(second);
+    expect(first.defaultPrevented).toBeTrue();
+    expect(second.defaultPrevented).toBeTrue();
+    expect(bindings.mouseEventCalls.length).toBe(0);
+
+    root.dispatchEvent(third);
+    expect(third.defaultPrevented).toBeTrue();
+    expect(bindings.mouseEventCalls.map((call) => call.button)).toEqual([5]);
+    expect(viewport.scrollLeft).toBe(0);
+    terminal.dispose();
+  });
+
+  test('普通 scrollback 亚格触控板滚轮：可滚时 preventDefault，贴边时不拦截', async () => {
+    dom = installCanvasDom();
+    const bindings = createFakeBindings();
+    let viewportOffset = 10;
+    bindings.readScrollbar = () => ({ total: 48, offset: viewportOffset, len: 24 });
+    bindings.scrollViewportDelta = (_terminal: number, amount: number) => {
+      bindings.scrollDeltaCalls.push(amount);
+      viewportOffset = Math.max(0, Math.min(24, viewportOffset + amount));
+    };
+    const { terminal, root } = await openTerminal(bindings);
+
+    const midEvent = new FakeWheelEvent('wheel', { deltaY: -6 }) as unknown as FakeEvent;
+    root.dispatchEvent(midEvent);
+    expect(midEvent.defaultPrevented).toBeTrue();
+    expect(bindings.scrollDeltaCalls).toEqual([]);
+
+    viewportOffset = 0;
+    const edgeEvent = new FakeWheelEvent('wheel', { deltaY: -6 }) as unknown as FakeEvent;
+    root.dispatchEvent(edgeEvent);
+    expect(edgeEvent.defaultPrevented).toBeFalse();
+    terminal.dispose();
+  });
+
   test('平移模式下 resize 后画布 CSS 不再带 inset/right/bottom（左锚，避免左列被裁）', async () => {
     dom = installCanvasDom();
     const bindings = createFakeBindings();

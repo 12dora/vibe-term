@@ -125,6 +125,7 @@ const EXPECTED_RUNTIME_EXPORTS = [
   'getTmuxWindowStyle',
   'isAccessTokenScope',
   'isAllowedReleaseDownloadHost',
+  'isCodexCommand',
   'isDeviceFolderLayoutValid',
   'isDeviceType',
   'isEventType',

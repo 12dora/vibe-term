@@ -194,6 +194,10 @@ export class TerminalSurface<Target extends TerminalSurfaceTarget> {
     return target;
   }
 
+  canForwardInput(): boolean {
+    return !this.disposed && !this.recoveryRequested && this.target !== null;
+  }
+
   getVisibleTarget(): Target | null {
     return this.target;
   }

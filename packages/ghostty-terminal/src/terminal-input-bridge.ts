@@ -36,7 +36,7 @@ import type {
   GhosttyTerminalModeSnapshot,
   GhosttyViewportGesture,
 } from './types';
-import { consumeWheelDelta, createWheelAccumulator, roundAwayFromZero } from './wheel-delta';
+import { WheelGestureState, alternateWheelReport } from './wheel-delta';
 
 export type KeyEncodeAction = 'press' | 'repeat' | 'release';
 
@@ -58,6 +58,8 @@ export type InputBridgeHost = {
   viewportRows(): number;
   // biome-ignore lint/suspicious/noConfusingVoidType: Compatibility with legacy hosts that return void
   scrollLines(amount: number): boolean | void;
+  alternateWheel?: () => boolean;
+  canScrollLines?(direction: number): boolean;
   // 读写内核状态前把挂起（隐藏 pane）期间攒下的输出先解析掉。
   flushPendingOutput(): void;
 };
@@ -69,8 +71,7 @@ export { pointerLikeEventToGhosttyMods };
 export class TerminalInputBridge {
   readonly mouse: MouseInputState = createMouseInputState();
 
-  private readonly wheelAccumulatorY = createWheelAccumulator();
-  private readonly wheelAccumulatorX = createWheelAccumulator();
+  private readonly wheel = new WheelGestureState();
   private syncOutputModeSupported: boolean | null = null;
   // 模式查询按「代」缓存：每次 isTerminalModeEnabled 都是一次 WASM 导出调用 + 临时内存
   // alloc/free，而一次悬停 / 滚轮就要查最多 7 个模式。任何可能改模式的操作（写 VT、
@@ -183,6 +184,7 @@ export class TerminalInputBridge {
     this.reconcileTrackingModes();
     this.bindings.resetMouseEncoder(this.handles.mouseEncoder);
     this.mouse.lastMotionCell = null;
+    this.resetPointerAccumulation();
   }
 
   // 鼠标跟踪模式（9/1000/1002/1003）在 xterm 里是互斥的单一协议，内核却逐位独立记录：
@@ -239,6 +241,7 @@ export class TerminalInputBridge {
     this.resetMouseEncoder();
     this.mouse.lastMotionCell = null;
     resetReportedPointerGesture(this.mouse);
+    this.resetPointerAccumulation();
   }
 
   resetMouseEncoder(): void {
@@ -253,8 +256,7 @@ export class TerminalInputBridge {
   // 清空选择时连带复位半格滚轮余量。已上报的按下按钮不在此清：它们的 release 仍要补发，
   // 丢失的 mouseup 由 terminal-pointer-gesture 按 event.buttons 收尾。
   resetPointerAccumulation(): void {
-    this.wheelAccumulatorY.pixels = 0;
-    this.wheelAccumulatorX.pixels = 0;
+    this.wheel.reset();
   }
 
   encodeKeyboardEvent(event: KeyboardEvent, action: KeyEncodeAction): string | null {
@@ -353,27 +355,51 @@ export class TerminalInputBridge {
   }
 
   handleViewportGesture(gesture: GhosttyViewportGesture): boolean {
-    const deltaX = gesture.deltaX ?? 0;
-    if (gesture.deltaY === 0 && deltaX === 0) {
+    if (gesture.deltaY === 0 && (gesture.deltaX ?? 0) === 0) {
       return false;
     }
 
     const routing = this.routingState();
+    const alternate = !routing.mouseReporting && this.isAltScreenActive();
+    const axes = this.wheel.axes(
+      gesture,
+      routing.mouseReporting ? 'report' : alternate ? 'alternate' : 'local'
+    );
     if (routing.mouseReporting) {
-      return this.reportGestureAsMouse(gesture);
+      return this.reportGestureAsMouse(gesture, axes.deltaX, axes.deltaY);
+    }
+
+    if (gesture.source === 'wheel' && gesture.ctrlKey) {
+      return false;
     }
 
     // 本地视口没有横向滚动概念，非上报模式只消费纵向
-    if (gesture.deltaY === 0) {
+    if (axes.deltaY === 0) {
       return false;
     }
-    // alt 屏没有可滚的 scrollback；未开鼠标上报时滚轮既不转方向键（会翻 REPL 输入历史）也不滚页面。
-    if (this.isAltScreenActive()) {
+    if (alternate) return this.alternateScroll(gesture, axes.deltaY);
+    return this.localScroll(gesture, axes.deltaY);
+  }
+
+  // 备用屏没有本地历史。只有明确支持的应用才发滚轮，不合成方向键。
+  private alternateScroll(gesture: GhosttyViewportGesture, deltaY: number): boolean {
+    if (
+      gesture.source !== 'wheel' ||
+      this.host.isInputDisabled() ||
+      !this.host.alternateWheel?.()
+    ) {
+      this.wheel.y.pixels = 0;
       return true;
     }
-    const lines = this.gestureToLines(gesture);
+    const lines = this.gestureToLines(gesture, deltaY);
+    if (lines) this.mouseReports.push(alternateWheelReport(lines, this.host.viewportRows()));
+    return true;
+  }
+
+  private localScroll(gesture: GhosttyViewportGesture, deltaY: number): boolean {
+    const lines = this.gestureToLines(gesture, deltaY);
     if (lines === 0) {
-      return false;
+      return gesture.source === 'wheel' && (this.host.canScrollLines?.(deltaY) ?? false);
     }
 
     const didScroll = this.host.scrollLines(lines);
@@ -390,10 +416,23 @@ export class TerminalInputBridge {
     );
   }
 
-  private reportGestureAsMouse(gesture: GhosttyViewportGesture): boolean {
+  private reportGestureAsMouse(
+    gesture: GhosttyViewportGesture,
+    deltaX: number,
+    deltaY: number
+  ): boolean {
+    if (this.host.isInputDisabled()) {
+      return false;
+    }
+
     const mods = pointerLikeEventToGhosttyMods(gesture);
-    const lines = gesture.deltaY === 0 ? 0 : this.gestureToLines(gesture);
-    const columns = this.gestureToColumns(gesture);
+    const lines = deltaY === 0 ? 0 : this.gestureToLines(gesture, deltaY);
+    const columns = this.gestureToColumns(gesture, deltaX);
+    if (lines === 0 && columns === 0) {
+      // 亚格像素已入累积器：上报模式下消费事件以 preventDefault，避免平移视口双滚或触发返回手势。
+      return gesture.source === 'wheel';
+    }
+
     const wheelSteps: ReadonlyArray<readonly [number, number]> = [
       [lines, lines < 0 ? GHOSTTY_MOUSE_BUTTON_FOUR : GHOSTTY_MOUSE_BUTTON_FIVE],
       [columns, columns < 0 ? GHOSTTY_MOUSE_BUTTON_SIX : GHOSTTY_MOUSE_BUTTON_SEVEN],
@@ -424,39 +463,14 @@ export class TerminalInputBridge {
     return true;
   }
 
-  private gestureToLines(gesture: GhosttyViewportGesture): number {
-    const cellHeight = this.host.cellDimensions().height || DEFAULT_CELL_HEIGHT;
-
-    if (gesture.source !== 'wheel') {
-      return roundAwayFromZero(gesture.deltaY / cellHeight);
-    }
-
-    return consumeWheelDelta({
-      delta: gesture.deltaY,
-      cellSize: cellHeight,
-      deltaMode: gesture.deltaMode,
-      viewportUnits: this.host.viewportRows(),
-      accumulator: this.wheelAccumulatorY,
-    });
+  private gestureToLines(gesture: GhosttyViewportGesture, delta: number): number {
+    const height = this.host.cellDimensions().height || DEFAULT_CELL_HEIGHT;
+    return this.wheel.units(gesture, delta, height, this.host.viewportRows(), this.wheel.y);
   }
 
-  private gestureToColumns(gesture: GhosttyViewportGesture): number {
-    const deltaX = gesture.deltaX ?? 0;
-    if (deltaX === 0) {
-      return 0;
-    }
-    const cellWidth = this.host.cellDimensions().width || DEFAULT_CELL_WIDTH;
-
-    if (gesture.source !== 'wheel') {
-      return roundAwayFromZero(deltaX / cellWidth);
-    }
-
-    return consumeWheelDelta({
-      delta: deltaX,
-      cellSize: cellWidth,
-      deltaMode: gesture.deltaMode,
-      viewportUnits: this.host.viewportCols(),
-      accumulator: this.wheelAccumulatorX,
-    });
+  private gestureToColumns(gesture: GhosttyViewportGesture, delta: number): number {
+    if (!delta) return 0;
+    const width = this.host.cellDimensions().width || DEFAULT_CELL_WIDTH;
+    return this.wheel.units(gesture, delta, width, this.host.viewportCols(), this.wheel.x);
   }
 }

@@ -203,6 +203,150 @@ describe('pane mouse filter', () => {
     h.send(mouse(35), '%4');
     expect(h.texts()).toEqual([mouse(35)]);
   });
+
+  test('codex without mouse flags permits wheel only and rejects clicks, hover, and drag', async () => {
+    const h = harness();
+    h.pacer.refreshMouseState('%1');
+    await h.answer({
+      standard: false,
+      button: false,
+      all: false,
+      sgr: false,
+      currentCommand: '/usr/local/bin/codex',
+    });
+    for (const report of [mouse(0), mouse(0, 1, 'm'), mouse(32), mouse(35), mouse(64), mouse(65)]) {
+      h.send(report);
+      h.ackAll();
+    }
+    expect(h.texts()).toEqual([mouse(64), mouse(65)]);
+    expect(h.pacer.mouseReportsDropped).toBe(4);
+  });
+
+  test('non-exact codex basename without mouse flags drops wheel reports', async () => {
+    const h = harness();
+    h.pacer.refreshMouseState('%1');
+    await h.answer({
+      standard: false,
+      button: false,
+      all: false,
+      sgr: false,
+      currentCommand: 'codex-cli',
+    });
+    h.send(mouse(64));
+    expect(h.texts()).toEqual([]);
+    expect(h.pacer.mouseReportsDropped).toBe(1);
+  });
+
+  test('periodic refresh while scrolling in codex preserves queued wheel reports', async () => {
+    const h = harness();
+    h.pacer.refreshMouseState('%1');
+    await h.answer({
+      standard: false,
+      button: false,
+      all: false,
+      sgr: false,
+      currentCommand: 'codex',
+    });
+    h.clock.tick(2_000);
+    h.send(mouse(64, 1));
+    h.send(mouse(64, 2));
+    expect(h.queries).toHaveLength(2);
+    await h.answer({
+      standard: false,
+      button: false,
+      all: false,
+      sgr: false,
+      currentCommand: 'codex',
+    });
+    h.ackAll();
+    expect(h.texts()).toEqual([mouse(64, 1), mouse(64, 2)]);
+  });
+
+  test('handles shell, codex, and non-codex command transitions safely', async () => {
+    const h = harness();
+    h.pacer.refreshMouseState('%1');
+    await h.answer(flags(false, 'bash'));
+    h.send(mouse(64, 1));
+    expect(h.texts()).toEqual([]);
+
+    h.pacer.noteCurrentCommand('%1', 'codex');
+    h.send(mouse(0, 2));
+    h.send(mouse(35, 3));
+    h.send(mouse(64, 4));
+    h.send(mouse(64, 5));
+    expect(h.texts()).toEqual([mouse(64, 4)]);
+
+    h.pacer.noteCurrentCommand('%1', 'bash');
+    h.ackAll();
+    h.send(mouse(64, 6));
+    expect(h.texts()).toEqual([mouse(64, 4)]);
+
+    h.pacer.noteCurrentCommand('%1', '/opt/homebrew/bin/codex');
+    h.send(mouse(64, 7));
+    h.send(mouse(64, 8));
+    h.pacer.noteCurrentCommand('%1', 'vim');
+    h.ackAll();
+    h.send(mouse(64, 9));
+    expect(h.texts()).toEqual([mouse(64, 4), mouse(64, 7)]);
+  });
+
+  test('transition from tracking app to codex flushes queued non-wheel reports', async () => {
+    const h = harness();
+    h.pacer.refreshMouseState('%1');
+    await h.answer(flags(true, 'claude'));
+    h.send(mouse(0, 1));
+    h.send(mouse(35, 2));
+    h.clock.tick(2_000);
+    h.pacer.noteCurrentCommand('%1', 'codex');
+    await h.answer({
+      standard: false,
+      button: false,
+      all: false,
+      sgr: false,
+      currentCommand: 'codex',
+    });
+    h.ackAll();
+    h.send(mouse(35, 3));
+    h.send(mouse(64, 4));
+    h.ackAll();
+    expect(h.texts()).toEqual([mouse(0, 1), mouse(64, 4)]);
+  });
+
+  test('ignores stale mouse flag queries settled after foreground command transitions', async () => {
+    const h = harness();
+    h.pacer.refreshMouseState('%1');
+    h.pacer.noteCurrentCommand('%1', 'bash');
+    await h.answer({
+      standard: false,
+      button: false,
+      all: false,
+      sgr: false,
+      currentCommand: 'codex',
+    });
+    h.send(mouse(64, 1));
+    expect(h.texts()).toEqual([]);
+
+    h.clock.tick(2_000);
+    h.pacer.refreshMouseState('%1');
+    h.pacer.noteCurrentCommand('%1', 'codex');
+    await h.answer(flags(false, 'bash'));
+    h.send(mouse(64, 2));
+    h.ackAll();
+    expect(h.texts()).toEqual([mouse(64, 2)]);
+
+    h.clock.tick(2_000);
+    h.pacer.refreshMouseState('%1');
+    h.pacer.noteCurrentCommand('%1', 'vim');
+    await h.answer({
+      standard: false,
+      button: false,
+      all: false,
+      sgr: false,
+      currentCommand: 'codex',
+    });
+    h.send(mouse(64, 3));
+    expect(h.texts()).toEqual([mouse(64, 2)]);
+  });
 });
 
 describe('keyboard submissions', () => {
@@ -219,4 +363,16 @@ describe('keyboard submissions', () => {
     expect(h.texts()).toEqual(['a', 'b', mouse(64), 'c']);
     expect(h.writes[3].submission).not.toBe(h.writes[2].submission);
   });
+});
+
+test('leaving the alternate screen discards queued Codex wheels before the command changes', async () => {
+  const h = harness();
+  h.pacer.refreshMouseState('%1');
+  await h.answer(flags(false, 'codex'));
+  h.send(mouse(64));
+  h.send(mouse(64, 2));
+  h.pacer.onOutput('%1', encode('\x1b[?1049l'));
+  h.send(mouse(64, 3));
+  h.ackAll();
+  expect(h.texts()).toEqual([mouse(64)]);
 });

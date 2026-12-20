@@ -22,6 +22,8 @@ export interface GhosttyTheme {
 }
 
 export interface GhosttyTerminalInitOptions {
+  /** 前台应用在备用屏支持 SGR 滚轮，但没有请求鼠标跟踪。 */
+  alternateWheel?: () => boolean;
   theme: GhosttyTheme;
   fontFamily: string;
   fontSize: number;

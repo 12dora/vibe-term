@@ -9,6 +9,7 @@ import {
   type WheelAccumulator,
   consumeWheelDelta,
   createWheelAccumulator,
+  resolveWheelAxes,
   roundAwayFromZero,
 } from './wheel-delta';
 
@@ -59,6 +60,22 @@ describe('roundAwayFromZero', () => {
     expect(roundAwayFromZero(-0.1)).toBe(-1);
     expect(roundAwayFromZero(0)).toBe(0);
     expect(roundAwayFromZero(-3)).toBe(-3);
+  });
+});
+
+describe('resolveWheelAxes', () => {
+  test('单轴与零位移保持原样', () => {
+    expect(resolveWheelAxes(0, 0)).toEqual({ deltaX: 0, deltaY: 0 });
+    expect(resolveWheelAxes(0, -18)).toEqual({ deltaX: 0, deltaY: -18 });
+    expect(resolveWheelAxes(24, 0)).toEqual({ deltaX: 24, deltaY: 0 });
+  });
+
+  test('斜向手势保留主轴、清零次轴（等幅时纵向优先）', () => {
+    expect(resolveWheelAxes(3, 18)).toEqual({ deltaX: 0, deltaY: 18 });
+    expect(resolveWheelAxes(-4, -12)).toEqual({ deltaX: 0, deltaY: -12 });
+    expect(resolveWheelAxes(10, -10)).toEqual({ deltaX: 0, deltaY: -10 });
+    expect(resolveWheelAxes(20, 4)).toEqual({ deltaX: 20, deltaY: 0 });
+    expect(resolveWheelAxes(-15, 6)).toEqual({ deltaX: -15, deltaY: 0 });
   });
 });
 

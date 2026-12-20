@@ -1,4 +1,4 @@
-import type { TerminalThemeColors } from '@vibeterm/shared';
+import { type TerminalThemeColors, isCodexCommand } from '@vibeterm/shared';
 import { useRuntime, useUIStore } from '@vibeterm/stores/react';
 import { resolveFontStack } from '@vibeterm/theme';
 import {
@@ -186,7 +186,8 @@ function createStageReporter(ctx: BootContext, stream: StreamDiagnostic): StageR
 function buildRenderTarget(
   ctx: BootContext,
   report: StageReporter,
-  isCancelled: () => boolean
+  isCancelled: () => boolean,
+  canForwardInput: () => boolean
 ): Promise<TerminalRenderTarget> {
   return createTerminalRenderTarget<HTMLDivElement, TerminalController>({
     document,
@@ -209,6 +210,18 @@ function buildRenderTarget(
         cols: grid.cols,
         rows: grid.rows,
         theme: ctx.refs.terminalTheme.current,
+        alternateWheel: () => {
+          if (!canForwardInput()) return false;
+          const session =
+            ctx.runtime.stores.tmux.getState().snapshots[ctx.refs.deviceId.current]?.session;
+          return (
+            session?.windows.some((win) =>
+              win.panes.some(
+                (pane) => pane.id === ctx.refs.paneId.current && isCodexCommand(pane.currentCommand)
+              )
+            ) ?? false
+          );
+        },
         disableStdin: ctx.refs.inputMode.current === 'editor',
       });
     },
@@ -222,7 +235,9 @@ function buildSurface(
 ): TerminalSurface<TerminalRenderTarget> {
   const surface = new TerminalSurface<TerminalRenderTarget>({
     createTarget: async () => {
-      const target = await buildRenderTarget(ctx, report, context.isCancelled);
+      const target = await buildRenderTarget(ctx, report, context.isCancelled, () =>
+        surface.canForwardInput()
+      );
       // 隐藏期间积压溢出、字节已丢：与输出缺口同一条快照重同步路径
       target.terminal.onOutputOverflow(() => surface.rebase('pane_gap'));
       return target;

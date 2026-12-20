@@ -78,3 +78,10 @@ export type TmuxEventType =
   | 'output';
 
 export type DeviceEventType = 'tmux-missing' | 'disconnected' | 'error' | 'reconnected';
+
+export function isCodexCommand(command?: string | null): boolean {
+  if (!command) return false;
+  const trimmed = command.trim();
+  if (!trimmed) return false;
+  return trimmed.split('/').pop() === 'codex';
+}

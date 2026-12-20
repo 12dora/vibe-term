@@ -64,7 +64,28 @@ describe('pane mouse flags', () => {
       { standard: false, button: true, all: false, sgr: true, currentCommand: 'htop' },
       42
     );
-    expect(state).toMatchObject({ known: true, tracking: 'button', sgr: true, verifiedAt: 42 });
+    expect(state).toMatchObject({
+      known: true,
+      tracking: 'button',
+      sgr: true,
+      wheelFallback: false,
+      verifiedAt: 42,
+    });
+  });
+
+  test('applying flags enables wheelFallback only for exact codex basename', () => {
+    const state = unknownMouseState();
+    const noMouse = { standard: false, button: false, all: false, sgr: false };
+    applyMouseFlags(state, { ...noMouse, currentCommand: 'codex' }, 10);
+    expect(state).toMatchObject({ known: true, tracking: 'none', wheelFallback: true });
+
+    applyMouseFlags(state, { ...noMouse, currentCommand: '/usr/local/bin/codex' }, 20);
+    expect(state.wheelFallback).toBe(true);
+
+    for (const command of ['codex-cli', 'bash', null]) {
+      applyMouseFlags(state, { ...noMouse, currentCommand: command }, 30);
+      expect(state.wheelFallback).toBe(false);
+    }
   });
 });
 
@@ -78,6 +99,14 @@ describe('mouseReportAllowed', () => {
   test.each(matrix)('tracking %s', (tracking, expected) => {
     for (const [kind, allowed] of Object.entries(expected)) {
       expect(mouseReportAllowed(known(tracking), kind as MouseReportKind, true)).toBe(allowed);
+    }
+  });
+
+  test('wheelFallback allows wheel only when tracking is none', () => {
+    const state = { ...known('none'), wheelFallback: true };
+    expect(mouseReportAllowed(state, 'wheel', true)).toBe(true);
+    for (const kind of ['press', 'release', 'hover', 'drag'] as const) {
+      expect(mouseReportAllowed(state, kind, true)).toBe(false);
     }
   });
 

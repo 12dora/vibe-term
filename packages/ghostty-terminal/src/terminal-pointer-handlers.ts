@@ -89,6 +89,9 @@ function createMouseleaveListener(context: PointerEventContext): () => void {
 
 function createWheelListener(context: PointerEventContext): (event: WheelEvent) => void {
   return (event: WheelEvent): void => {
+    if (event.defaultPrevented) {
+      return;
+    }
     context.showScrollbarTransient();
     const consumed = context.handleViewportGesture({
       source: 'wheel',

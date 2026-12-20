@@ -73,7 +73,12 @@ type Harness = {
 
 function createHarness(
   modes: ReadonlySet<number> = MOUSE_REPORTING_MODES,
-  scrollResult?: boolean
+  scrollResult?: boolean,
+  hostOverrides?: {
+    alternateWheel?: () => boolean;
+    canScrollLines?: (direction: number) => boolean;
+    isInputDisabled?: () => boolean;
+  }
 ): Harness {
   const mouseCalls: MouseEncodeOptions[] = [];
   const scrolled: number[] = [];
@@ -109,7 +114,7 @@ function createHarness(
   const host: InputBridgeHost = {
     cellDimensions: () => ({ width: CELL_WIDTH, height: CELL_HEIGHT }),
     screenBounds: () => ({ left: 0, top: 0, width: 960, height: 480 }),
-    isInputDisabled: () => false,
+    isInputDisabled: hostOverrides?.isInputDisabled ?? (() => false),
     emitData: (data: string) => {
       emitted.push(data);
     },
@@ -119,6 +124,8 @@ function createHarness(
       scrolled.push(amount);
       return scrollResult;
     },
+    alternateWheel: hostOverrides?.alternateWheel,
+    canScrollLines: hostOverrides?.canScrollLines,
     flushPendingOutput: () => {
       flushes.count += 1;
     },
@@ -746,4 +753,132 @@ describe('TerminalInputBridge 鼠标跟踪纠正（假内核）', () => {
     bridge.clearMouseTrackingModes();
     expect(bridge.mouse.primary).toBe('selection');
   });
+});
+
+describe('Mac 触控板滚动与防误输入', () => {
+  test('上报模式下斜向纵滑只报纵向按钮 4/5，不把微弱 deltaX 漏成按钮 6/7', () => {
+    const { bridge, mouseCalls, clock } = createHarness();
+
+    for (let index = 0; index < 4; index += 1) {
+      expect(bridge.handleViewportGesture(wheel(3, CELL_HEIGHT))).toBeTrue();
+    }
+    expect(bridge.handleViewportGesture(wheel(-3, -CELL_HEIGHT))).toBeTrue();
+    clock.advance(50);
+
+    expect(mouseCalls.map((call) => call.button)).toEqual([5, 5, 5, 5, 4]);
+  });
+
+  test('上报模式下斜向横滑只报横向按钮 6/7，不把微弱 deltaY 漏成按钮 4/5', () => {
+    const { bridge, mouseCalls, clock } = createHarness();
+
+    for (let index = 0; index < 5; index += 1) {
+      expect(bridge.handleViewportGesture(wheel(CELL_WIDTH, 4))).toBeTrue();
+    }
+    clock.advance(50);
+
+    expect(mouseCalls.map((call) => call.button)).toEqual([7, 7, 7, 7, 7]);
+  });
+
+  test('上报模式下亚格像素事件返回 true 防止双滚，禁用输入时返回 false 且不累积余量', () => {
+    const enabled = createHarness();
+    expect(enabled.bridge.handleViewportGesture(wheel(0, 6))).toBeTrue();
+    expect(enabled.bridge.handleViewportGesture(wheel(0, 6))).toBeTrue();
+    expect(enabled.mouseCalls.length).toBe(0);
+    expect(enabled.bridge.handleViewportGesture(wheel(0, 6))).toBeTrue();
+    expect(enabled.mouseCalls.map((call) => call.button)).toEqual([5]);
+
+    let disabled = true;
+    const readonly = createHarness(MOUSE_REPORTING_MODES, undefined, {
+      isInputDisabled: () => disabled,
+    });
+    expect(readonly.bridge.handleViewportGesture(wheel(0, 10))).toBeFalse();
+    expect(readonly.mouseCalls.length).toBe(0);
+
+    disabled = false;
+    expect(readonly.bridge.handleViewportGesture(wheel(0, 10))).toBeTrue();
+    expect(readonly.mouseCalls.length).toBe(0);
+    expect(readonly.bridge.handleViewportGesture(wheel(0, 6))).toBeTrue();
+    expect(readonly.mouseCalls.map((call) => call.button)).toEqual([5]);
+  });
+
+  test('普通 scrollback 亚格像素事件按是否可滚返回消费态，避免双滚并保留边界交还', () => {
+    let canScroll = true;
+    const { bridge, scrolled } = createHarness(new Set(), true, {
+      canScrollLines: () => canScroll,
+    });
+
+    expect(bridge.handleViewportGesture(wheel(0, 6))).toBeTrue();
+    expect(scrolled).toEqual([]);
+
+    canScroll = false;
+    expect(bridge.handleViewportGesture(wheel(0, 6))).toBeFalse();
+    expect(scrolled).toEqual([]);
+  });
+
+  test('非上报模式下 Ctrl+滚轮（触控板缩放）交还浏览器；上报模式下仍按原生修饰键上报', () => {
+    const primary = createHarness(new Set(), true, { canScrollLines: () => true });
+    expect(
+      primary.bridge.handleViewportGesture({ ...wheel(0, -CELL_HEIGHT), ctrlKey: true })
+    ).toBeFalse();
+    expect(primary.scrolled).toEqual([]);
+    expect(primary.emitted).toEqual([]);
+
+    const alt = createHarness(new Set([1049, 1007]));
+    expect(
+      alt.bridge.handleViewportGesture({ ...wheel(0, -CELL_HEIGHT), ctrlKey: true })
+    ).toBeFalse();
+    expect(alt.emitted).toEqual([]);
+
+    const reporting = createHarness();
+    expect(
+      reporting.bridge.handleViewportGesture({ ...wheel(0, -CELL_HEIGHT), ctrlKey: true })
+    ).toBeTrue();
+    expect(reporting.mouseCalls.length).toBe(1);
+    expect(reporting.mouseCalls[0]?.mods).toBeGreaterThan(0);
+  });
+
+  test('鼠标上报模式切换时清零残留亚格余量，不跨模式触发误滚或误上报', () => {
+    const { bridge, scrolled, mouseCalls, setMode } = createHarness(new Set());
+
+    // 主屏攒下 10px（未满 16px）
+    bridge.handleViewportGesture(wheel(0, 10));
+    expect(scrolled).toEqual([]);
+
+    // 进入 TUI 开启鼠标上报：旧余量必须清零，再来 6px 不得凑整触发误报
+    setMode(1000, true);
+    setMode(1006, true);
+    bridge.invalidateModeCache();
+    expect(bridge.handleViewportGesture(wheel(0, 6))).toBeTrue();
+    expect(mouseCalls.length).toBe(0);
+
+    // 退出 TUI 回到主屏：上报期攒下的 6px 同样清零，再来 10px 不得误滚 scrollback
+    setMode(1000, false);
+    bridge.invalidateModeCache();
+    bridge.handleViewportGesture(wheel(0, 10));
+    expect(scrolled).toEqual([]);
+  });
+
+  test('alt 屏无鼠标上报时斜向纵滑（含 1007）仍静默吞掉、不发输入也不滚本地视口', () => {
+    const alt = createHarness(new Set([1007, 1049]));
+
+    expect(alt.bridge.handleViewportGesture(wheel(3, -CELL_HEIGHT * 2))).toBeTrue();
+    expect(alt.bridge.handleViewportGesture(wheel(-2, 6))).toBeTrue();
+    expect(alt.emitted).toEqual([]);
+    expect(alt.scrolled).toEqual([]);
+    expect(alt.mouseCalls).toEqual([]);
+  });
+});
+
+test('备用屏只向明确支持滚轮的前台应用发送纵向 SGR，切换程序后停止', () => {
+  let enabled = true;
+  const h = createHarness(new Set([1049]), undefined, { alternateWheel: () => enabled });
+  for (let i = 0; i < 4; i++) {
+    h.bridge.handleViewportGesture(wheel(1, -4));
+    h.bridge.handleViewportGesture(wheel(1, 0));
+  }
+  enabled = false;
+  h.bridge.handleViewportGesture(wheel(0, 32));
+  h.clock.advance(50);
+  expect(h.emitted).toEqual(['\x1b[<64;1;1M']);
+  expect(h.scrolled).toEqual([]);
 });

@@ -51,6 +51,7 @@ import type {
   TerminalDisposable,
   TerminalPredictionHost,
 } from './types';
+import { horizontalWheelPixels } from './wheel-delta';
 
 const TERMINAL_ENGINE = 'ghostty-official';
 
@@ -109,6 +110,8 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
       viewportCols: () => this.cols,
       viewportRows: () => this.rows,
       scrollLines: (amount) => this.scrollLines(amount),
+      alternateWheel: options.alternateWheel,
+      canScrollLines: (direction) => this.canScrollLines(direction),
       flushPendingOutput: () => this.output.flush(),
     });
     this.renderCoordinator = new TerminalRenderCoordinator(
@@ -434,6 +437,17 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
     return true;
   }
 
+  private canScrollLines(direction: number): boolean {
+    if (this.disposed || direction === 0) {
+      return false;
+    }
+
+    this.output.flush();
+    const { total, offset, len } = this.bindings.readScrollbar(this.handles.terminal);
+    const maxOffset = Math.max(0, total - len);
+    return direction < 0 ? offset > 0 : offset < maxOffset;
+  }
+
   // 跳顶 / 跳底是一次性动作（快捷键、切 pane 后归位），不存在事件率问题，
   // 保持同步渲染：调用方紧接着就会读 buffer.active.viewportY。
   scrollToTop(): boolean {
@@ -554,33 +568,18 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
   // 桌面端：纵向滚轮仍是 scrollback（语义不变），横向滚轮 / Shift+滚轮平移 X。
   // 上报模式下横向滚轮要编码成鼠标按钮 6/7，绝不能被平移截胡。
   private consumeGestureAsPanX(gesture: GhosttyViewportGesture): boolean {
-    if (gesture.source !== 'wheel' || this.isMouseReporting()) {
+    if (gesture.source !== 'wheel' || gesture.ctrlKey || this.isMouseReporting()) {
       return false;
     }
 
-    // 纯纵向滚轮（绝大多数事件）在这里就走掉，不碰任何布局属性。
-    const deltaX = gesture.deltaX ?? 0;
-    const raw = deltaX !== 0 ? deltaX : gesture.shiftKey ? gesture.deltaY : 0;
-    if (raw === 0) {
-      return false;
-    }
-
+    const raw = horizontalWheelPixels(gesture, this.dom.cell.width, this.cols);
+    if (!raw) return false;
     const metrics = this.dom.panMetrics();
     if (!metrics || metrics.overflowX <= 0) {
       return false;
     }
 
-    return this.panBy(this.wheelDeltaToPixels(raw, gesture.deltaMode), 0).deltaX !== 0;
-  }
-
-  private wheelDeltaToPixels(delta: number, deltaMode: number | undefined): number {
-    if (deltaMode === 1) {
-      return delta * Math.max(1, this.dom.cell.width);
-    }
-    if (deltaMode === 2) {
-      return delta * Math.max(1, this.cols * Math.max(1, this.dom.cell.width));
-    }
-    return delta;
+    return this.panBy(raw, 0).deltaX !== 0;
   }
 
   paste(data: string): void {
