@@ -1,6 +1,10 @@
+import { execFileSync } from 'node:child_process';
+import { chmodSync, copyFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { type Page, expect, test } from '@playwright/test';
 import { createLocalDevice, focusTerminal } from './helpers/device';
-import { ensureCleanSession, tmux } from './helpers/tmux';
+import { E2E_TMUX_SOCKET, ensureCleanSession, tmux } from './helpers/tmux';
 
 // alt 屏应用没开鼠标上报时，滚轮/触控板不得被转成方向键（codex 等 REPL 会拿去翻输入历史），
 // 即使应用请求了 DEC 1007；开了鼠标上报的应用照常收到 SGR 滚轮报告。
@@ -133,5 +137,101 @@ test('desktop: wheel on alt screen with mouse reporting still reaches the app as
   } finally {
     if (deviceId) await request.delete(`/api/devices/${deviceId}`);
     ensureCleanSession(sessionName);
+  }
+});
+
+test('desktop: wheel on codex alt screen without mouse reporting emits SGR wheel reports at pointer coordinates', async ({
+  page,
+  request,
+}) => {
+  const sessionName = `vibeterm-e2e-wheel-codex-${Date.now()}`;
+  let deviceId: string | undefined;
+  let tempDir: string | undefined;
+
+  try {
+    tempDir = mkdtempSync(join(tmpdir(), 'vibeterm-e2e-codex-'));
+    const codexBin = join(tempDir, 'codex');
+    // shell 内置 read 依赖 tty 回显，且直接运行 /bin/sh 副本可保留 codex 进程名
+    copyFileSync('/bin/sh', codexBin);
+    chmodSync(codexBin, 0o755);
+
+    ensureCleanSession(sessionName);
+    execFileSync('tmux', [
+      '-L',
+      E2E_TMUX_SOCKET,
+      'new-session',
+      '-d',
+      '-s',
+      sessionName,
+      '-x',
+      '120',
+      '-y',
+      '40',
+      codexBin,
+      '-c',
+      "printf '\\033[?1049h'; while IFS= read -r line; do :; done",
+    ]);
+    const paneId = tmux(`display-message -p -t ${sessionName} '#{pane_id}'`);
+    const windowId = tmux(`display-message -p -t ${sessionName}:0 '#{window_id}'`);
+
+    await expect
+      .poll(
+        () => {
+          const [alt, cmd, ...mouse] = tmux(
+            `display-message -p -t ${paneId} '#{alternate_on}\t#{pane_current_command}\t#{mouse_standard_flag}\t#{mouse_button_flag}\t#{mouse_all_flag}'`
+          ).split('\t');
+          return `${alt}:${basename(cmd ?? '')}:${mouse.join(',')}`;
+        },
+        { timeout: 20_000 }
+      )
+      .toBe('1:codex:0,0,0');
+
+    deviceId = await createLocalDevice(request, sessionName);
+    await page.goto(`/devices/${deviceId}/windows/${windowId}/panes/${encodeURIComponent(paneId)}`);
+    await expect(page.locator('.xterm').first()).toBeVisible({ timeout: 20_000 });
+    await waitFeAltScreen(page);
+
+    const box = await page.locator('.xterm-screen').first().boundingBox();
+    expect(box).toBeTruthy();
+    if (!box) return;
+
+    const { cols, rows } = await page.evaluate(() => {
+      const { cols, rows } = (window as any).__vibetermE2eTerminal;
+      return { cols: cols as number, rows: rows as number };
+    });
+
+    for (const [fraction, deltaY, button] of [
+      [0.3, -40, 64],
+      [0.65, 40, 65],
+    ] as const) {
+      await page.mouse.move(box.x + box.width * fraction, box.y + box.height * fraction);
+      await page.mouse.wheel(0, deltaY);
+      await page.mouse.wheel(0, deltaY);
+
+      const expectedCol = Math.round(fraction * cols);
+      const expectedRow = Math.round(fraction * rows);
+      await expect
+        .poll(
+          () => {
+            const output = tmux(`capture-pane -p -J -t ${paneId}`);
+            return [...output.matchAll(/\^\[\[<(\d+);(\d+);(\d+)M/g)].filter(
+              (m) =>
+                Number(m[1]) === button &&
+                Math.abs(Number(m[2]) - expectedCol) <= 2 &&
+                Math.abs(Number(m[3]) - expectedRow) <= 2
+            ).length;
+          },
+          { timeout: 10_000 }
+        )
+        .toBeGreaterThanOrEqual(2);
+    }
+
+    const output = tmux(`capture-pane -p -J -t ${paneId}`);
+    expect(output).not.toMatch(/\^\[\[<6[45];1;1M/);
+    expect(output).not.toMatch(ARROW_ECHO_RE);
+  } finally {
+    if (deviceId) await request.delete(`/api/devices/${deviceId}`);
+    ensureCleanSession(sessionName);
+    if (tempDir) rmSync(tempDir, { recursive: true, force: true });
   }
 });
