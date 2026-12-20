@@ -15,7 +15,7 @@ const VEC_LEN = 4;
 const PROTOCOL_VERSION_BYTES = 2;
 const BYTES16 = 16;
 
-function utf8ByteLength(value: string): number {
+export function utf8ByteLength(value: string): number {
   for (let index = 0; index < value.length; index += 1) {
     if ((value.charCodeAt(index) ?? 0) > 0x7f) return UTF8.encode(value).byteLength;
   }

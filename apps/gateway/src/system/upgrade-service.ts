@@ -249,6 +249,14 @@ export async function readLocalUpgradeStatus(): Promise<UpgradeStatus> {
   return upgradeController.status();
 }
 
+export type ReleaseSpeedFailureCode = 'RELEASE_SLOW' | 'RELEASE_UNREACHABLE';
+
+export function isReleaseSpeedFailure<T extends { code: string }>(
+  result: T
+): result is T & { code: ReleaseSpeedFailureCode } {
+  return result.code === 'RELEASE_SLOW' || result.code === 'RELEASE_UNREACHABLE';
+}
+
 export async function startLocalUpgradeAttempt(
   version: string,
   opts?: {
@@ -290,7 +298,7 @@ export async function startLocalUpgradeAttempt(
   const started = await upgradeController.tryStart(version, opts);
   const status = upgradeController.status();
   if (!started.ok) {
-    if (started.code === 'RELEASE_SLOW' || started.code === 'RELEASE_UNREACHABLE') {
+    if (isReleaseSpeedFailure(started)) {
       return {
         ok: false,
         code: started.code,

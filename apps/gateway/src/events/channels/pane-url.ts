@@ -1,4 +1,5 @@
 import type { WebhookEvent } from '@vibeterm/shared';
+import { isHttpProtocol } from '@vibeterm/shared/net';
 
 function trimTrailingSlash(url: string): string {
   return url.endsWith('/') ? url.slice(0, -1) : url;
@@ -42,7 +43,7 @@ export function normalizeHttpUrl(input: string | null): string | null {
 
   try {
     const parsed = new URL(input);
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+    if (isHttpProtocol(parsed.protocol)) {
       return parsed.toString();
     }
     return null;

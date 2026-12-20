@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm';
 import { config } from '../config';
 import { getDb } from '../db/client';
 import { tlsConfig } from '../db/schema';
+import { parseIpv4Octets } from '../mesh/ip';
 import { DEFAULT_TLS_PORT, TLS_CONFIG_ROW_ID } from '../tls/types';
 import { PortMapError } from './types';
 
@@ -58,21 +59,8 @@ async function systemResolve(host: string): Promise<string[]> {
   return entries.map((entry) => entry.address);
 }
 
-function parseIpv4(text: string): number[] | null {
-  const parts = text.split('.');
-  if (parts.length !== 4) return null;
-  const bytes: number[] = [];
-  for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part)) return null;
-    const value = Number(part);
-    if (value > 255) return null;
-    bytes.push(value);
-  }
-  return bytes;
-}
-
 function ipv4TailWords(group: string): [number, number] | null {
-  const v4 = parseIpv4(group);
+  const v4 = parseIpv4Octets(group);
   if (!v4) return null;
   return [((v4[0] ?? 0) << 8) | (v4[1] ?? 0), ((v4[2] ?? 0) << 8) | (v4[3] ?? 0)];
 }
@@ -113,7 +101,7 @@ function parseIpv6(text: string): number[] | null {
 /** IPv4 映射地址（::ffff:a.b.c.d）按 IPv4 处理。 */
 function parseIp(address: string): ParsedIp | null {
   if (!address.includes(':')) {
-    const bytes = parseIpv4(address);
+    const bytes = parseIpv4Octets(address);
     return bytes ? { family: 4, bytes } : null;
   }
   const words = parseIpv6(address);

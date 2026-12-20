@@ -1,5 +1,5 @@
 import type { TunnelEdgeResolution, TunnelProcessState } from '@vibeterm/shared';
-import { extractLastError } from './connector-health';
+import { extractLastError, tryParseJsonLine } from './connector-health';
 import type { LogRingBuffer } from './log-buffer';
 import { type CloudflaredProvider, isRegisteredLine, parseQuickUrl } from './provider';
 import { type SpawnHandle, consumeLines } from './spawn';
@@ -19,18 +19,6 @@ const MIN_BACKOFF_MS = 1_000;
 const DEFAULT_MAX_BACKOFF_MS = 30_000;
 const UNREGISTERED_RE = /Unregistered tunnel connection/i;
 const TERMINATED_RE = /Connection terminated/i;
-
-function tryParseJsonLine(line: string): Record<string, unknown> | null {
-  const trimmed = line.trim();
-  if (!trimmed.startsWith('{')) return null;
-  try {
-    const parsed = JSON.parse(trimmed) as unknown;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    return parsed as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-}
 
 function parseConnIndex(line: string): number | null {
   const rec = tryParseJsonLine(line);

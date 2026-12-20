@@ -5,6 +5,7 @@ import { tmpdir as osTmpdir } from 'node:os';
 import { join } from 'node:path';
 import { errorMessage } from '@vibeterm/shared';
 import type { StartUninstallRequest, UninstallStatus, UpgradeState } from '@vibeterm/shared';
+import { isUpgradeBusyState } from '@vibeterm/shared/system';
 import { json } from '../api/http';
 import { MESH_VIA_SELF, getMeshRequestContext } from '../mesh/mesh-deps';
 import { requestDispatchContext } from '../mesh/types';
@@ -143,7 +144,7 @@ export class UninstallController {
       );
     }
     const upgradeState = this.deps.getUpgradeState?.() ?? upgradeController.status().state;
-    if (upgradeState === 'downloading' || upgradeState === 'executing') {
+    if (isUpgradeBusyState(upgradeState)) {
       return json({ code: 'UPGRADE_IN_PROGRESS' }, 409);
     }
     return null;

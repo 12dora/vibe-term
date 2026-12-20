@@ -1,5 +1,7 @@
 import { errorMessage } from '@vibeterm/shared';
 import type { FileErrorCode } from '@vibeterm/shared';
+import { VIBETERM_INJECTED_ENV_EXACT } from '../tmux/local-shell-path';
+import { isEmptyOrDotEntry } from './posix-path';
 
 export interface RsyncResult {
   stdout: string;
@@ -47,15 +49,13 @@ export class RsyncMissingLocalError extends Error {
   }
 }
 
-const SENSITIVE_ENV_KEYS = new Set(['DATABASE_URL', 'NODE_ENV', 'GATEWAY_PORT', 'FE_PORT']);
-
 // 子进程基础环境：保留 PATH/HOME/SSH_AUTH_SOCK 等，剔除 VIBETERM_* 与接线键，强制 LC_ALL=C
 function baseSubprocessEnv(): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (v === undefined) continue;
     if (k.startsWith('VIBETERM_')) continue;
-    if (SENSITIVE_ENV_KEYS.has(k)) continue;
+    if (VIBETERM_INJECTED_ENV_EXACT.has(k)) continue;
     out[k] = v;
   }
   out.LC_ALL = 'C';
@@ -306,7 +306,7 @@ function parseListOnlyLine(rawLine: string): RsyncEntry | null {
     const arrow = name.indexOf(' -> ');
     if (arrow >= 0) name = name.slice(0, arrow);
   }
-  if (name === '' || name === '.' || name === '..') return null;
+  if (isEmptyOrDotEntry(name)) return null;
 
   const sizeNum = Number.parseInt(m[2].replace(/,/g, ''), 10);
   const size = type === 'dir' ? null : Number.isNaN(sizeNum) ? null : sizeNum;

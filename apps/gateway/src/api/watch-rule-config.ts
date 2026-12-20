@@ -1,6 +1,11 @@
-import { errorMessage } from '@vibeterm/shared';
+import {
+  WATCH_FIRE_MODES,
+  WATCH_NO_MATCH_BEHAVIORS,
+  WATCH_TRIGGER_TYPES,
+  errorMessage,
+  isWatchRegexTriggerType,
+} from '@vibeterm/shared';
 import type { WatchFireMode, WatchNoMatchBehavior, WatchTriggerType } from '@vibeterm/shared';
-import { getLlmProviderById } from '../db/llm';
 import type { WatchRuleRecord } from '../db/watch';
 import { t } from '../i18n';
 import { compileWatchPattern } from '../watch/evaluator';
@@ -12,10 +17,7 @@ import {
   parseEnumField,
   parseIntegerField,
 } from './config-field';
-
-const TRIGGER_TYPES: readonly WatchTriggerType[] = ['match', 'unchanged', 'llm'];
-const NO_MATCH_BEHAVIORS: readonly WatchNoMatchBehavior[] = ['reset', 'ignore'];
-const FIRE_MODES: readonly WatchFireMode[] = ['once', 'repeat'];
+import { parseProviderIdField } from './llm-provider-field';
 
 export type WatchRuleExisting = Pick<
   WatchRuleRecord,
@@ -72,14 +74,6 @@ function parseNullablePrompt(raw: unknown): FieldParseResult<string | null> {
   return { ok: true, value: typeof raw === 'string' && raw.trim() ? raw : null };
 }
 
-function parseProviderIdField(raw: unknown): FieldParseResult<string | null> {
-  if (raw === null) return { ok: true, value: null };
-  if (typeof raw !== 'string' || !getLlmProviderById(raw)) {
-    return { ok: false, error: t('apiError.llmProviderNotFound') };
-  }
-  return { ok: true, value: raw };
-}
-
 function parseModelIdField(raw: unknown): FieldParseResult<string | null> {
   if (raw === null) return { ok: true, value: null };
   if (typeof raw !== 'string') return { ok: false, error: invalidRequest() };
@@ -119,11 +113,11 @@ const RULE_FIELD_SPECS: ConfigFieldSpec<unknown>[] = [
   {
     name: 'noMatchBehavior',
     parse: (raw) =>
-      parseEnumField(raw, NO_MATCH_BEHAVIORS, t('apiError.watchNoMatchBehaviorInvalid')),
+      parseEnumField(raw, WATCH_NO_MATCH_BEHAVIORS, t('apiError.watchNoMatchBehaviorInvalid')),
   },
   {
     name: 'fireMode',
-    parse: (raw) => parseEnumField(raw, FIRE_MODES, t('apiError.watchFireModeInvalid')),
+    parse: (raw) => parseEnumField(raw, WATCH_FIRE_MODES, t('apiError.watchFireModeInvalid')),
   },
   {
     name: 'cooldownSeconds',
@@ -148,7 +142,11 @@ export function parseWatchTriggerType(
   existing: WatchRuleExisting | null
 ): FieldParseResult<WatchTriggerType> {
   if (patch.triggerType !== undefined) {
-    return parseEnumField(patch.triggerType, TRIGGER_TYPES, t('apiError.watchTriggerTypeInvalid'));
+    return parseEnumField(
+      patch.triggerType,
+      WATCH_TRIGGER_TYPES,
+      t('apiError.watchTriggerTypeInvalid')
+    );
   }
   if (existing) return { ok: true, value: existing.triggerType };
   return { ok: false, error: t('apiError.watchTriggerTypeInvalid') };
@@ -194,7 +192,7 @@ function validatePatternTrigger(input: WatchRuleEffective): string | null {
 }
 
 export function validateRuleSemantics(input: WatchRuleEffective): string | null {
-  if (input.triggerType === 'match' || input.triggerType === 'unchanged') {
+  if (isWatchRegexTriggerType(input.triggerType)) {
     const error = validatePatternTrigger(input);
     if (error) return error;
   } else if (!input.conditionPrompt?.trim()) {

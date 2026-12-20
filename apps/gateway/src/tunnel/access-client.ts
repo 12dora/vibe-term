@@ -1,5 +1,6 @@
 import { errorMessage } from '@vibeterm/shared';
 import type { TunnelAccessPolicyRule } from '@vibeterm/shared';
+import { isAbortOrTimeoutError } from '@vibeterm/shared/async';
 import { findManagedBypassApps } from './access-bypass';
 import {
   ACCESS_BYPASS_PATH_PREFIXES,
@@ -547,13 +548,12 @@ function isAbortLike(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const rec = error as {
     abortLike?: boolean;
-    name?: string;
     reason?: unknown;
     cause?: unknown;
     signal?: AbortSignal;
   };
   if (rec.abortLike) return true;
-  if (rec.name === 'AbortError' || rec.name === 'TimeoutError') return true;
+  if (isAbortOrTimeoutError(error)) return true;
   if (nestedAbort(rec.reason, error) || nestedAbort(rec.cause, error)) return true;
   if (rec.signal?.aborted) return true;
   if (nestedAbort(rec.signal?.reason, error)) return true;

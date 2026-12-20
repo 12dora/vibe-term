@@ -1,4 +1,4 @@
-import type { TunnelAccessPolicyRule } from '@vibeterm/shared';
+import { type TunnelAccessPolicyRule, isTunnelAccessPolicyRuleKind } from '@vibeterm/shared';
 import { TunnelError } from './errors';
 import { normalizeTunnelHostname } from './hostname';
 
@@ -16,7 +16,7 @@ export function validateAccessRules(rules: TunnelAccessPolicyRule[]): TunnelAcce
     throw new TunnelError('invalid_request', 'at least one Access policy rule is required');
   }
   return rules.map((rule, index) => {
-    if (!rule || (rule.kind !== 'email' && rule.kind !== 'email_domain')) {
+    if (!rule || !isTunnelAccessPolicyRuleKind(rule.kind)) {
       throw new TunnelError('invalid_request', `rules[${index}] has an invalid kind`);
     }
     const value = rule.value.trim().toLowerCase();
@@ -41,7 +41,7 @@ export function parseAccessRulesJson(raw: string | null | undefined): TunnelAcce
     return parsed.flatMap((item) => {
       if (!item || typeof item !== 'object') return [];
       const rec = item as { kind?: unknown; value?: unknown };
-      if ((rec.kind === 'email' || rec.kind === 'email_domain') && typeof rec.value === 'string') {
+      if (isTunnelAccessPolicyRuleKind(rec.kind) && typeof rec.value === 'string') {
         return [{ kind: rec.kind, value: rec.value }];
       }
       return [];

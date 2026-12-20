@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import type { networkInterfaces } from 'node:os';
 import type { LanAddressCandidate, LanAddressKind } from '@vibeterm/shared';
 import { isCgnatIpv4, isFakeIpv4 } from '../mesh/address-class';
+import { isIpv4Family, isWildcardBindHost } from '../mesh/ip';
 
 type InterfaceMap = ReturnType<typeof networkInterfaces>;
 
@@ -106,10 +107,6 @@ function hasVirtualMac(mac: string | undefined): boolean {
   return VIRTUAL_MAC_PREFIXES.some((prefix) => normalized.startsWith(prefix));
 }
 
-function isIpv4Family(family: string | number | undefined): boolean {
-  return family === 'IPv4' || family === 4;
-}
-
 /**
  * 单条网卡地址的归类；返回 null 表示不进候选。
  * CGNAT 段先判：Tailscale 在 macOS 走 `utun*`、Linux 走 `tailscale0`，不能被虚拟网卡规则吃掉。
@@ -164,7 +161,7 @@ function nameBonus(candidate: LanAddressCandidate): number {
 function pinnedBindAddress(bindHost: string | null | undefined): string | null {
   if (!bindHost) return null;
   const host = bindHost.replace(/^\[|\]$/g, '');
-  if (host === '0.0.0.0' || host === '::' || host === '*') return null;
+  if (isWildcardBindHost(host)) return null;
   return /^\d{1,3}(\.\d{1,3}){3}$/.test(host) ? host : null;
 }
 
@@ -189,7 +186,7 @@ export function collectLanCandidates(
   let index = 0;
   for (const [iface, entries] of Object.entries(interfaces)) {
     for (const entry of entries ?? []) {
-      if (entry.internal || !isIpv4Family(entry.family as string | number)) continue;
+      if (entry.internal || !isIpv4Family(entry.family)) continue;
       if (pinned && entry.address !== pinned) continue;
       const kind = classifyLanCandidate({ iface, address: entry.address, mac: entry.mac });
       if (!kind) continue;

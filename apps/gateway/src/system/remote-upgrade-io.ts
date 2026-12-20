@@ -3,6 +3,7 @@
 // 单独放一处让状态机文件只剩流程。
 
 import { errorMessage, withTimeout } from '@vibeterm/shared';
+import { isUpgradeBusyState } from '@vibeterm/shared/system';
 import type { PushOutcome } from '@vibeterm/transfer';
 import { carryRequestPopProven } from '../auth/session-pop';
 import { getInstallInfo } from './install-info';
@@ -290,9 +291,7 @@ export type StagedStartKind = 'accepted' | 'in-progress' | 'timeout' | 'rejected
 
 export type StagedStartResult = { kind: StagedStartKind; detail: string };
 
-export function isUpgradeBusyState(state: string): boolean {
-  return state === 'executing' || state === 'downloading';
-}
+export { isUpgradeBusyState };
 
 /** 暂存启动回包：2xx 成功；409 且明确在升则已交出；其余留给决策树 fallback。 */
 export async function classifyStagedStartResponse(res: Response): Promise<StagedStartResult> {

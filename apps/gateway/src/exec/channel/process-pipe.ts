@@ -1,4 +1,5 @@
 import type { ExecSignal } from '@vibeterm/shared/exec-channel';
+import { isBrokenPipe } from '../child';
 import { GroupControl, type ProcessExitSource, toProcessExit } from './process-group';
 import type { ExecProcess, ExecProcessExit } from './process-types';
 
@@ -17,12 +18,6 @@ export type PipeProc = ProcessExitSource & {
 };
 
 const GONE = Symbol('gone');
-
-function isBrokenPipe(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  if ('code' in err && err.code === 'EPIPE') return true;
-  return err instanceof Error && /EPIPE|broken pipe/i.test(err.message);
-}
 
 class StdinPipe {
   private gone = false;

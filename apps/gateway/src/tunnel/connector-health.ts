@@ -188,7 +188,7 @@ export async function probeConnector(
   return connectorResult({ reachable: null, metricsAddr: null }, opts?.now);
 }
 
-function tryParseJsonLine(line: string): Record<string, unknown> | null {
+export function tryParseJsonLine(line: string): Record<string, unknown> | null {
   const trimmed = line.trim();
   if (!trimmed.startsWith('{')) return null;
   try {

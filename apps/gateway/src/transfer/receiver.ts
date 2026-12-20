@@ -14,7 +14,11 @@ import {
 } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { TransferCapability, TransferErrorCode } from '@vibeterm/shared';
+import {
+  TRANSFER_CAPABILITIES,
+  type TransferCapability,
+  type TransferErrorCode,
+} from '@vibeterm/shared';
 import type { SinkDescriptor } from '@vibeterm/transfer/node';
 import { config } from '../config';
 import { transferMaxBytesNow } from '../files/transfer-limit';
@@ -32,10 +36,7 @@ import { receiverSink } from './receiver-sink';
 
 export { SESSION_IDLE_MS, TRANSFER_CHUNK_BYTES } from './limits';
 
-export const RECEIVER_CAPABILITIES: TransferCapability[] = [
-  'transfer-v2',
-  'transfer-ranged-parallel',
-];
+export const RECEIVER_CAPABILITIES: TransferCapability[] = [...TRANSFER_CAPABILITIES];
 
 export interface ReceivingFile {
   relPath: string;

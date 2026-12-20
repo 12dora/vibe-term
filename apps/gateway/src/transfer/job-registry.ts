@@ -3,14 +3,15 @@
 // （哪怕换一张 grant）都能接着上次的偏移传。完成的任务留 30 分钟供前端回看，
 // 到点由独立的定时器淘汰，另设条数上限，别让没人来查的快照一直堆在进程里。
 
-import type {
-  TransferErrorCode,
-  TransferItemState,
-  TransferJobEvent,
-  TransferJobItem,
-  TransferJobSnapshot,
-  TransferJobState,
-  TransferPath,
+import {
+  type TransferErrorCode,
+  type TransferItemState,
+  type TransferJobEvent,
+  type TransferJobItem,
+  type TransferJobSnapshot,
+  type TransferJobState,
+  type TransferPath,
+  isTerminalTransferState,
 } from '@vibeterm/shared';
 import { ProgressTracker, throttleProgress } from '@vibeterm/transfer';
 import { MAX_FINISHED_JOBS } from './limits';
@@ -182,7 +183,7 @@ export function setJobState(
   job.snapshot.state = state;
   if (error) job.snapshot.error = error;
   if (errorDetail) job.snapshot.errorDetail = errorDetail;
-  if (state === 'done' || state === 'failed' || state === 'cancelled') {
+  if (isTerminalTransferState(state)) {
     job.snapshot.finishedAt = Date.now();
     job.snapshot.currentIndex = -1;
   }

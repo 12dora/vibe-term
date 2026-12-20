@@ -10,14 +10,16 @@ import {
   statSync,
   unlinkSync,
 } from 'node:fs';
-import type {
-  FileContentResponse,
-  FileEntryDto,
-  FileEntryType,
-  FileStatResponse,
-  ListFilesResponse,
+import {
+  type FileContentResponse,
+  type FileEntryDto,
+  type FileEntryType,
+  type FileStatResponse,
+  type ListFilesResponse,
+  isPermissionDeniedError,
 } from '@vibeterm/shared';
 import { MAX_ENTRIES, MAX_TEXT_BYTES, categorize, mimeOf } from './categorize';
+import { isDotEntry } from './posix-path';
 import { type RsyncProgress, compareListEntry } from './rsync';
 import { type FileOpResult, fail, ok } from './rsync-operation';
 
@@ -37,7 +39,7 @@ export function mapFsError(err: unknown): FileOpResult<never> {
   if (code === 'ENOENT') return fail('not_found');
   if (code === 'ENOTDIR') return fail('not_a_directory');
   if (code === 'EISDIR') return fail('is_directory');
-  if (code === 'EACCES' || code === 'EPERM') return fail('permission_denied');
+  if (isPermissionDeniedError(err)) return fail('permission_denied');
   if (code === 'ETIMEDOUT') return fail('timeout');
   if (code === 'ENAMETOOLONG') return fail('invalid');
   return fail('unknown');
@@ -91,7 +93,7 @@ function collectLocalEntries(absPath: string): FileEntryDto[] {
   const entries: FileEntryDto[] = [];
   for (const dirent of dirents) {
     const name = dirent.name;
-    if (name === '.' || name === '..') continue;
+    if (isDotEntry(name)) continue;
     const child = posixJoin(absPath, name);
     const st = tryLstat(child);
     if (!st) continue;

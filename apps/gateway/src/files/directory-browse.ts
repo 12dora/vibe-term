@@ -8,6 +8,7 @@ import { getDeviceById } from '../db';
 import { quoteShellArg } from '../tmux-client/command-builder';
 import { MAX_ENTRIES } from './categorize';
 import { mapFsError } from './local-fs';
+import { isDotEntry, isEmptyOrDotEntry } from './posix-path';
 import { classifyRsyncFailure } from './rsync';
 import {
   type DeviceRsyncHooks,
@@ -98,7 +99,7 @@ async function browseLocal(
   const entries: BrowseDirectoryEntryDto[] = [];
   for (const dirent of dirents) {
     const name = dirent.name;
-    if (name === '.' || name === '..') continue;
+    if (isDotEntry(name)) continue;
     const hidden = isHiddenName(name);
     if (hidden && !includeHidden) continue;
     const childPath = posix.join(absPath, name);
@@ -136,7 +137,7 @@ function parseSshListing(stdout: Uint8Array): {
   for (let i = 1; i + 1 < tokens.length; i += 2) {
     const type = tokens[i];
     const name = posix.basename(tokens[i + 1] ?? '');
-    if ((type !== 'd' && type !== 'l') || !name || name === '.' || name === '..') continue;
+    if ((type !== 'd' && type !== 'l') || isEmptyOrDotEntry(name)) continue;
     items.push({ type, name });
   }
   return { path: resolved, items };

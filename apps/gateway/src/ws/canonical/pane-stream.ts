@@ -1,4 +1,5 @@
 import { endsSynchronizedFrame, wsBorsh } from '@vibeterm/shared';
+import { concatChunks } from '@vibeterm/transfer';
 import {
   DEFAULT_MAX_REPLAY_BYTES_PER_PANE,
   type PaneDataSegment,
@@ -488,16 +489,4 @@ export class CanonicalPaneStream {
     }
     clearTimeout(handle as ReturnType<typeof setTimeout>);
   }
-}
-
-function concatChunks(chunks: Uint8Array[], length: number): Uint8Array {
-  const first = chunks[0];
-  if (chunks.length === 1 && first) return first;
-  const data = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    data.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return data;
 }

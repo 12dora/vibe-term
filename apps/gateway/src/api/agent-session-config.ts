@@ -1,3 +1,4 @@
+import { AGENT_WRITE_MODES } from '@vibeterm/shared';
 import type { AgentWriteMode } from '@vibeterm/shared';
 import { HOSTED_TOOL_KEYS } from '../agent/tools/hosted';
 import { type AgentSessionRecord, getAgentSettings } from '../db/agent';
@@ -10,8 +11,8 @@ import {
   parseBooleanField,
   parseEnumField,
 } from './config-field';
+import { parseProviderIdField } from './llm-provider-field';
 
-const WRITE_MODES: readonly AgentWriteMode[] = ['confirm', 'auto'];
 const MAX_STEPS_MIN = 1;
 const MAX_STEPS_MAX = 100;
 
@@ -110,14 +111,6 @@ function isCreate(ctx: AgentFieldCtx): boolean {
   return ctx.mode === 'create';
 }
 
-function parseProviderIdValue(raw: unknown): FieldParseResult<string | null> {
-  if (raw === null) return { ok: true, value: null };
-  if (typeof raw !== 'string' || !getLlmProviderById(raw)) {
-    return { ok: false, error: t('apiError.llmProviderNotFound') };
-  }
-  return { ok: true, value: raw };
-}
-
 function parseModelIdValue(raw: unknown, ctx: AgentFieldCtx): FieldParseResult<string> {
   if (raw === undefined || (raw === null && ctx.mode === 'create')) {
     const modelId = getAgentSettings().defaultModelId;
@@ -162,7 +155,7 @@ type AbsentActionFor<T> = 'omit' | 'parse' | { default: T };
 const AGENT_SESSION_FIELDS: ConfigFieldSpec<unknown, AgentFieldCtx>[] = [
   {
     name: 'providerId',
-    parse: parseProviderIdValue,
+    parse: parseProviderIdField,
     onAbsent: createDefault(null),
     nullIsAbsent: isCreate,
   },
@@ -179,7 +172,7 @@ const AGENT_SESSION_FIELDS: ConfigFieldSpec<unknown, AgentFieldCtx>[] = [
   },
   {
     name: 'writeMode',
-    parse: (raw) => parseEnumField(raw, WRITE_MODES, t('apiError.agentWriteModeInvalid')),
+    parse: (raw) => parseEnumField(raw, AGENT_WRITE_MODES, t('apiError.agentWriteModeInvalid')),
   },
   {
     name: 'useProviderWebSearch',

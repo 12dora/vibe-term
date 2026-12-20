@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  RELEASE_ASSET_PREFIXES,
   isReleaseAssetNameFor,
   legacyReleaseTarballName,
   parseSha256Sums,
@@ -56,13 +57,10 @@ export function legacyStagedManifestPath(stagedDir: string, version: string): st
   return join(stagedDir, manifestName(legacyReleaseTarballName(version)));
 }
 
-/** 清单名的前缀：改名前暂存的清单也要认出来，否则孤儿清理会当成陌生文件留着。 */
-const MANIFEST_PREFIXES = ['vibeterm-cli-', 'tmex-cli-'];
-
 /** `<pkg>-cli-<ver>.manifest.json` → 版本号；其它文件名返回 null。 */
 export function stagedManifestVersion(name: string): string | null {
   if (!name.endsWith(MANIFEST_SUFFIX)) return null;
-  const prefix = MANIFEST_PREFIXES.find((p) => name.startsWith(p));
+  const prefix = RELEASE_ASSET_PREFIXES.find((p) => name.startsWith(p));
   if (!prefix) return null;
   const version = name.slice(prefix.length, -MANIFEST_SUFFIX.length);
   return version.length > 0 ? version : null;

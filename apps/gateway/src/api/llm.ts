@@ -1,11 +1,11 @@
-import { errorMessage } from '@vibeterm/shared';
+import { LLM_PROVIDER_PROTOCOLS, errorMessage } from '@vibeterm/shared';
 import type {
   AgentLlmSettingsDto,
   CreateLlmProviderRequest,
   LlmProviderDto,
-  LlmProviderProtocol,
   SearchProviderInfoDto,
 } from '@vibeterm/shared';
+import { isHttpProtocol } from '@vibeterm/shared/net';
 import { getSearchProviders } from '../agent/tools/web';
 import { encrypt } from '../crypto';
 import { getAgentSettings, updateAgentSettings } from '../db/agent';
@@ -35,8 +35,6 @@ import {
 import { json, readJsonObjectBody } from './http';
 import { type AgentLlmSettingsDraft, parseUpdateSettingsFields } from './llm-settings-fields';
 import { type ApiRoute, route } from './route';
-
-const PROTOCOLS: readonly LlmProviderProtocol[] = ['openai-chat', 'openai-responses'];
 
 function toSearchProviderInfos(settings: AgentSettingsRecord): SearchProviderInfoDto[] {
   return getSearchProviders().map((provider) => ({
@@ -81,7 +79,7 @@ function isValidBaseUrl(value: string): boolean {
   } catch {
     return false;
   }
-  return url.protocol === 'http:' || url.protocol === 'https:';
+  return isHttpProtocol(url.protocol);
 }
 
 async function refreshModelsCache(
@@ -124,7 +122,7 @@ async function handleCreateProvider(req: Request): Promise<Response> {
   if (!name) {
     return json({ error: t('apiError.llmProviderNameRequired') }, 400);
   }
-  if (!PROTOCOLS.includes(body.protocol)) {
+  if (!LLM_PROVIDER_PROTOCOLS.includes(body.protocol)) {
     return json({ error: t('apiError.llmProviderProtocolInvalid') }, 400);
   }
   const baseUrl = typeof body.baseUrl === 'string' ? body.baseUrl.trim() : '';
@@ -171,7 +169,8 @@ const PROVIDER_UPDATE_FIELDS: ConfigFieldSpec<unknown>[] = [
   },
   {
     name: 'protocol',
-    parse: (raw) => parseEnumField(raw, PROTOCOLS, t('apiError.llmProviderProtocolInvalid')),
+    parse: (raw) =>
+      parseEnumField(raw, LLM_PROVIDER_PROTOCOLS, t('apiError.llmProviderProtocolInvalid')),
   },
   {
     name: 'baseUrl',

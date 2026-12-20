@@ -4,6 +4,7 @@ export function isTunnelPlatformSupported(
   platform: NodeJS.Platform = process.platform,
   arch: string = process.arch
 ): boolean {
+  // 霰弹豁免：cloudflared 隧道二进制支持的平台矩阵，与安装器宿主平台支持策略各自独立演进。
   return (platform === 'darwin' || platform === 'linux') && (arch === 'x64' || arch === 'arm64');
 }
 

@@ -21,6 +21,7 @@ import {
   type DeliveryStepResult,
   initialUpgradeChannel,
   initialUpgradePhase,
+  isCancelledOrHandedOff,
   jobCapabilities,
   runNodeGithubChannel,
   runUpgradeDelivery,
@@ -677,7 +678,7 @@ function markCancelled(job: Job, nowFn: () => number = Date.now): RemoteUpgradeJ
 }
 
 function fail(job: Job, error: string, nowFn: () => number = Date.now): RemoteUpgradeJobSnapshot {
-  if (job.state === 'cancelled' || job.state === 'handed-off') return snapshotOf(job);
+  if (isCancelledOrHandedOff(job.state)) return snapshotOf(job);
   job.state = 'failed';
   job.error = error;
   job.failedAt = new Date(nowFn()).toISOString();

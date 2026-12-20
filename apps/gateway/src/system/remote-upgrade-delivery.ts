@@ -279,13 +279,17 @@ export async function runNodeGithubChannel<T>(
   return concludeNodeGithubChannel(opts, result);
 }
 
+export function isCancelledOrHandedOff(state: string): boolean {
+  return state === 'cancelled' || state === 'handed-off';
+}
+
 export function stepFromSnapshot<T>(
   state: string,
   channel: RemoteUpgradeChannel,
   snapshot: T,
   error: string | null
 ): DeliveryStepResult<T> {
-  if (state === 'cancelled' || state === 'handed-off') return { kind: 'done', snapshot };
+  if (isCancelledOrHandedOff(state)) return { kind: 'done', snapshot };
   if (error && isAuthForwardError(error)) return { kind: 'done', snapshot };
   return { kind: 'fallback', detail: summarizeChannelFailure(channel, error ?? 'failed') };
 }

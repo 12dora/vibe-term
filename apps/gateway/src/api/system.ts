@@ -1,4 +1,5 @@
 import type { StartUpgradeRequest, UpgradeStatus } from '@vibeterm/shared';
+import { isGetOrHeadMethod } from '@vibeterm/shared/http';
 import { t } from '../i18n';
 import { isPeerRequest } from '../mesh/client-source';
 import { MESH_VIA_SELF, getMeshRequestContext } from '../mesh/mesh-deps';
@@ -114,7 +115,7 @@ function dispatchUpgradePackage(req: Request): Response | Promise<Response> | un
     if (isManaged()) return managedExternallyResponse();
     return handleStagePackageOpen(req);
   }
-  if (req.method === 'GET' || req.method === 'HEAD') {
+  if (isGetOrHeadMethod(req.method)) {
     if (isManaged()) return managedExternallyResponse();
     return handleStagedPackageStatusOpen(req);
   }
@@ -221,14 +222,17 @@ async function parseStartUpgradeRequest(req: Request): Promise<StartUpgradeParse
   return { version, source, sha256, requireFastSource };
 }
 
-function startUpgradeErrorResponse(result: {
-  ok: false;
-  code: string;
-  status: UpgradeStatus;
-  verdict?: 'slow' | 'unreachable';
-  elapsedMs?: number;
-  bytes?: number;
-}): Response {
+function startUpgradeErrorResponse(
+  result: {
+    ok: false;
+    code: string;
+    status: UpgradeStatus;
+    verdict?: 'slow' | 'unreachable';
+    elapsedMs?: number;
+    bytes?: number;
+  },
+  isReleaseSpeedFailure: (value: { code: string }) => boolean
+): Response {
   if (result.code === 'UPGRADE_NOT_ALLOWED') {
     return json({ error: t('apiError.upgradeNotAllowed') }, 403);
   }
@@ -241,7 +245,7 @@ function startUpgradeErrorResponse(result: {
   if (result.code === 'UPGRADE_DOWNGRADE_REFUSED') {
     return json({ code: 'UPGRADE_DOWNGRADE_REFUSED' }, 409);
   }
-  if (result.code === 'RELEASE_SLOW' || result.code === 'RELEASE_UNREACHABLE') {
+  if (isReleaseSpeedFailure(result)) {
     return json(
       {
         code: result.code,
@@ -261,14 +265,16 @@ async function handleStartUpgradeOpen(req: Request): Promise<Response> {
   if (parsed.source === 'staged' && !requestIsStagedAuthenticated(req)) {
     return stagedRequiresAuth();
   }
-  const { startLocalUpgradeAttempt } = await import('../system/upgrade-service');
+  const { isReleaseSpeedFailure, startLocalUpgradeAttempt } = await import(
+    '../system/upgrade-service'
+  );
   const result = await startLocalUpgradeAttempt(parsed.version, {
     source: parsed.source,
     sha256: parsed.sha256,
     remote: requestIsRemotelyInitiated(req),
     requireFastSource: parsed.requireFastSource,
   });
-  if (!result.ok) return startUpgradeErrorResponse(result);
+  if (!result.ok) return startUpgradeErrorResponse(result, isReleaseSpeedFailure);
   return json(result.status);
 }
 

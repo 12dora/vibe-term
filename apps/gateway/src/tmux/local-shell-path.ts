@@ -238,7 +238,7 @@ export function getLocalShellPath(): string | null {
 // - 泄露密钥（VIBETERM_MASTER_KEY 是加密所有凭证的主密钥）。
 // 绝大多数为 VIBETERM_ 前缀，少数非前缀键单列。
 // TMEX_ 是 1.x 的前缀：原地升级的安装仍在用旧 app.env，同样不能漏进 tmux。
-const VIBETERM_INJECTED_ENV_EXACT = new Set([
+export const VIBETERM_INJECTED_ENV_EXACT: ReadonlySet<string> = new Set([
   'NODE_ENV',
   'DATABASE_URL',
   'GATEWAY_PORT',

@@ -3,12 +3,13 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, posix, resolve, win32 } from 'node:path';
 import {
   type VibeTermRoles,
+  WILDCARD_IP_HOSTS,
   isVibeTermRoleName,
   normalizeLegacyRoleName,
   rolesFromName,
 } from '@vibeterm/shared';
 import { DEFAULT_PEER_PORT, parsePortRange, parseStunServersEnv } from '@vibeterm/shared/net';
-import { parseBoolEnv, parsePort } from '../../../packages/shared/src/env/parse';
+import { parseBoolEnv, parseBoolFlag, parsePort } from '../../../packages/shared/src/env/parse';
 import { resolveMemoryProfile } from './memory-profile';
 import { classifyRemoteAddress, isCgnatIpv4, isFakeIpv4 } from './mesh/address-class';
 import { parseClientIpHeader } from './mesh/client-ip-header';
@@ -113,7 +114,7 @@ export function parsePeerPort(raw: string | undefined): number {
   return parsePort(raw?.trim() || String(DEFAULT_PEER_PORT), { name: 'VIBETERM_PEER_PORT' });
 }
 
-export const DEFAULT_PEER_BIND_HOSTS = ['::', '0.0.0.0'] as const;
+export const DEFAULT_PEER_BIND_HOSTS = WILDCARD_IP_HOSTS;
 
 export function parsePeerBindHost(raw: string | undefined): string[] {
   if (!raw) {
@@ -210,9 +211,8 @@ function getOptionalEnv(key: string): string | null {
 
 function parseOnOffNullable(raw: string | undefined, envName: string): boolean | null {
   if (raw === undefined || raw.trim() === '') return null;
-  const value = raw.trim().toLowerCase();
-  if (value === '0' || value === 'false' || value === 'no' || value === 'off') return false;
-  if (value === '1' || value === 'true' || value === 'yes' || value === 'on') return true;
+  const parsed = parseBoolFlag(raw);
+  if (parsed !== undefined) return parsed;
   throw new Error(`${envName} must be 0 | 1 | true | false | yes | no | on | off`);
 }
 

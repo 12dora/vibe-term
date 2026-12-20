@@ -1,6 +1,5 @@
-import { createHash } from 'node:crypto';
 import type { Stats } from 'node:fs';
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +11,7 @@ import {
 import {
   downloadAssetRanged,
   logReleaseDownload,
+  sha256File,
 } from '../../../../packages/shared/src/release/ranged-download';
 import { parseSha256Sums, sha256Hex } from '../../../../packages/shared/src/release/verify';
 import {
@@ -37,7 +37,7 @@ export {
   resolveReleaseTarballUrl,
 } from './release-assets';
 
-export { parseSha256Sums, sha256Hex };
+export { parseSha256Sums, sha256File, sha256Hex };
 
 const TARBALL_FETCH_TIMEOUT_MS = 10 * 60 * 1000;
 /** 进度上报节流：够前端看出「还在动」，又不会把每个 64 KiB 分片都变成一次回调。 */
@@ -232,23 +232,6 @@ export function resetReleaseDownloadForTests(): void {
     entry.waiters.clear();
   }
   inflight.clear();
-}
-
-export async function sha256File(path: string): Promise<{ sha256: string; bytes: number }> {
-  const hash = createHash('sha256');
-  let bytes = 0;
-  const stream = createReadStream(path);
-  try {
-    for await (const chunk of stream) {
-      const buf = chunk as Buffer;
-      hash.update(buf);
-      bytes += buf.byteLength;
-    }
-  } catch (err) {
-    stream.destroy();
-    throw err;
-  }
-  return { sha256: hash.digest('hex'), bytes };
 }
 
 export function resolveReleaseCacheDir(installDir?: string | null): string {

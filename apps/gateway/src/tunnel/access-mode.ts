@@ -1,7 +1,11 @@
-import type { TunnelActionRequest, TunnelProcessState } from '@vibeterm/shared';
+import {
+  type TunnelActionRequest,
+  type TunnelProcessState,
+  isTunnelProcessUp,
+} from '@vibeterm/shared';
 
 export function processUp(state: TunnelProcessState): boolean {
-  return state === 'running' || state === 'degraded';
+  return isTunnelProcessUp(state);
 }
 
 const ACCESS_CONTROL_ACTIONS = [

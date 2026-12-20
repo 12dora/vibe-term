@@ -1,4 +1,5 @@
 import { wsBorsh } from '@vibeterm/shared';
+import { toUint8Array } from '../mesh/rtc/native';
 import type { Carrier, CarrierSendResult } from './carrier';
 import { carrierKindOf, logGuardEvent } from './ws-backpressure-log';
 
@@ -53,19 +54,6 @@ function frameByteLength(frame: string | BufferSource): number {
     return new TextEncoder().encode(frame).byteLength;
   }
   return frame.byteLength;
-}
-
-function toUint8Array(frame: string | BufferSource): Uint8Array {
-  if (typeof frame === 'string') {
-    return new TextEncoder().encode(frame);
-  }
-  if (frame instanceof Uint8Array) {
-    return frame;
-  }
-  if (frame instanceof ArrayBuffer) {
-    return new Uint8Array(frame);
-  }
-  return new Uint8Array(frame.buffer, frame.byteOffset, frame.byteLength);
 }
 
 type FrameStatus = CarrierSendResult | 'error' | 'unsent';

@@ -94,7 +94,7 @@ async function settle(value: unknown): Promise<void> {
   }
 }
 
-function isBrokenPipe(err: unknown): boolean {
+export function isBrokenPipe(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   if ('code' in err && err.code === 'EPIPE') return true;
   return err instanceof Error && /EPIPE|broken pipe/i.test(err.message);

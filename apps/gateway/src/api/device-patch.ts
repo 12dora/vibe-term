@@ -1,3 +1,4 @@
+import { AUTH_MODES } from '@vibeterm/shared';
 import type { AuthMode, Device } from '@vibeterm/shared';
 import { validateSshIdentityFields } from '../files/ssh-target';
 import { t } from '../i18n';
@@ -8,8 +9,6 @@ import {
   parseEnumField,
   parseIntegerField,
 } from './config-field';
-
-const AUTH_MODES: readonly AuthMode[] = ['password', 'key', 'agent', 'configRef', 'auto'];
 
 const RECONNECT_IF_CHANGED: readonly (keyof Device)[] = [
   'type',

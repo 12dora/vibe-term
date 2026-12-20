@@ -3,7 +3,9 @@ import {
   WINDOW_MEMORY_INTERVAL_MIN_SEC,
   WINDOW_MEMORY_MB_MAX,
   WINDOW_MEMORY_SETTINGS_DEFAULTS,
+  WINDOW_MEMORY_SETTINGS_KEYS,
   type WindowMemorySettings,
+  windowMemorySettingsEqual,
 } from '@vibeterm/shared';
 import { getGatewayKv, setGatewayKv } from '../db/kv';
 import { rememberAppliedOnKv, tripleFromSettings } from './applied-triples';
@@ -31,14 +33,6 @@ export type WindowMemorySettingsStore = {
   subscribe(fn: (settings: WindowMemorySettings) => void): () => void;
 };
 
-const FIELDS = [
-  'enabled',
-  'memoryHighMb',
-  'memoryMaxMb',
-  'memorySwapMaxMb',
-  'sampleIntervalSec',
-] as const;
-
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -63,7 +57,7 @@ export function parseWindowMemorySettings(input: unknown): WindowMemorySettings 
   if (!isPlainObject(input)) {
     throw new InvalidWindowMemorySettingsError('body must be an object');
   }
-  for (const field of FIELDS) {
+  for (const field of WINDOW_MEMORY_SETTINGS_KEYS) {
     if (!(field in input)) {
       throw new InvalidWindowMemorySettingsError(`missing ${field}`);
     }
@@ -89,16 +83,6 @@ export function parseWindowMemorySettings(input: unknown): WindowMemorySettings 
     );
   }
   return { enabled, memoryHighMb, memoryMaxMb, memorySwapMaxMb, sampleIntervalSec };
-}
-
-function settingsEqual(a: WindowMemorySettings, b: WindowMemorySettings): boolean {
-  return (
-    a.enabled === b.enabled &&
-    a.memoryHighMb === b.memoryHighMb &&
-    a.memoryMaxMb === b.memoryMaxMb &&
-    a.memorySwapMaxMb === b.memorySwapMaxMb &&
-    a.sampleIntervalSec === b.sampleIntervalSec
-  );
 }
 
 function rememberTriples(
@@ -160,7 +144,7 @@ export function createWindowMemorySettingsStore(
       cached = parsed;
       loadedFromKv = true;
       rememberTriples(kv, keepPrev, prev, parsed);
-      if (settingsEqual(parsed, prev)) return parsed;
+      if (windowMemorySettingsEqual(parsed, prev)) return parsed;
       for (const fn of listeners) fn(parsed);
       return parsed;
     },

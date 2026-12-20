@@ -26,7 +26,7 @@ import {
   remoteFileHandle,
   statLocalPath,
 } from './local-fs';
-import { posixBasename, posixJoin } from './posix-path';
+import { isEmptyOrDotEntry, posixBasename, posixJoin } from './posix-path';
 import { enqueueDeviceJob } from './queue';
 import {
   type RsyncEntry,
@@ -355,7 +355,7 @@ export async function readRawFile(
 
 export function sanitizeUploadName(raw: string): string | null {
   const base = raw.split('/').pop() ?? '';
-  if (base === '' || base === '.' || base === '..') return null;
+  if (isEmptyOrDotEntry(base)) return null;
   if (base.includes('/') || base.includes('\\') || base.includes('\0')) return null;
   return base;
 }

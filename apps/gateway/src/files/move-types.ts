@@ -1,6 +1,7 @@
 // 移动 / 重命名的共享类型与纯函数，local / remote 两条实现共用。
 
 import { type FileErrorCode, normalizePosixPath } from '@vibeterm/shared';
+import { isEmptyOrDotEntry } from './posix-path';
 import type { FileOpResult } from './rsync-operation';
 
 export interface MoveItem {
@@ -62,7 +63,7 @@ export function lexicalInside(
 
 /** 重命名用的单段文件名：非空、非 `.`/`..`、无 `/` `\` NUL、UTF-8 ≤ 255 字节。 */
 export function isValidSegmentName(name: string): boolean {
-  if (name === '' || name === '.' || name === '..') return false;
+  if (isEmptyOrDotEntry(name)) return false;
   if (name.includes('/') || name.includes('\\') || name.includes('\0')) return false;
   return Buffer.byteLength(name, 'utf8') <= 255;
 }

@@ -5,7 +5,11 @@ import { existsSync, rmSync } from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { legacyReleaseTarballName, releaseTarballName } from '@vibeterm/shared';
+import {
+  RELEASE_ASSET_PREFIXES,
+  legacyReleaseTarballName,
+  releaseTarballName,
+} from '@vibeterm/shared';
 import { coveredBytes } from '@vibeterm/transfer';
 import {
   PART_TTL_MS,
@@ -421,9 +425,6 @@ export type StagedEntry =
   | { kind: 'manifest' | 'sidecar'; version: string }
   | { kind: 'tarball'; version: null };
 
-/** 记录 sidecar 名由整包名派生（`.tgz` → `.json`）；旧名同样要认，否则孤儿清理会漏掉。 */
-const SIDECAR_PREFIXES = ['vibeterm-cli-', 'tmex-cli-'];
-
 function recordName(tarballName: string): string {
   return tarballName.replace(/\.tgz$/, '.json');
 }
@@ -443,7 +444,7 @@ export function classifyStagedEntry(name: string): StagedEntry {
   const manifestVersion = stagedManifestVersion(name);
   if (manifestVersion) return { kind: 'manifest', version: manifestVersion };
   if (name.endsWith('.json')) {
-    const prefix = SIDECAR_PREFIXES.find((p) => name.startsWith(p));
+    const prefix = RELEASE_ASSET_PREFIXES.find((p) => name.startsWith(p));
     const version = prefix ? name.slice(prefix.length, -'.json'.length) : '';
     return { kind: 'sidecar', version };
   }
