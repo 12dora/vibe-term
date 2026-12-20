@@ -307,12 +307,22 @@ test('mesh: remote terminal shortcut bar and sheet use entry settings', async ({
     await expect(page.getByTestId('terminal-shortcuts-editor')).toBeVisible({ timeout: 30_000 });
     const enterLabel = page.getByTestId('shortcut-editor-label-enter');
     await enterLabel.fill('ENTRY1');
+    await expect(page.getByTestId('shortcut-save')).toBeEnabled();
     await enterLabel.blur();
     const enterPayload = page.getByTestId('shortcut-editor-payload-enter');
     await enterPayload.fill(marker);
     await enterPayload.blur();
-    await page.getByTestId('shortcut-editor-row-enter').locator('button').first().focus();
-    for (const key of ['Space', 'ArrowUp', 'Space']) await page.keyboard.press(key);
+    const enterHandle = page.getByTestId('shortcut-editor-row-enter').locator('button').first();
+    await enterHandle.focus();
+    await page.keyboard.press('Space');
+    await expect(enterHandle).toHaveAttribute('aria-pressed', 'true');
+    await page.evaluate(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    await page.keyboard.press('ArrowUp');
+    await expect(page.getByTestId('shortcut-editor-row-paste')).toHaveAttribute(
+      'style',
+      /translate3d\([^,]+,\s*-?[1-9]\d*(?:\.\d+)?px,/
+    );
+    await page.keyboard.press('Space');
     const firstRow = page.getByTestId('shortcut-editor-list').locator('> div').first();
     await expect(firstRow).toHaveAttribute('data-testid', 'shortcut-editor-row-enter');
     entryShortcutsEdited = true;

@@ -1,4 +1,4 @@
-// label 输入框对齐 payload 的写法：本地草稿 + 失焦提交。
+// label 输入框受控回写草稿（输入即生效，无额外失焦提交）；payload 维持本地草稿 + 失焦提交。
 // bun test 无 DOM：mock 包住 @vibeterm/ui/input（转发真实实现）拿到输入框 props，直接调它的回调。
 
 import { describe, expect, mock, test } from 'bun:test';
@@ -64,7 +64,8 @@ const ITEMS: TerminalShortcutItem[] = [
 
 function renderList(
   onLabelChange: (id: string, label: string) => void,
-  onEditKeyboard: (id: string) => void = () => undefined
+  onEditKeyboard: (id: string) => void = () => undefined,
+  onPayloadChange: (id: string, payload: string) => void = () => undefined
 ): { inputs: CapturedInput[]; buttons: CapturedButton[] } {
   captured.length = 0;
   capturedButtons.length = 0;
@@ -74,7 +75,7 @@ function renderList(
         items={ITEMS}
         onReorder={() => undefined}
         onLabelChange={onLabelChange}
-        onPayloadChange={() => undefined}
+        onPayloadChange={onPayloadChange}
         onEditKeyboard={onEditKeyboard}
         onRemove={() => undefined}
       />
@@ -89,32 +90,67 @@ function labelInput(inputs: CapturedInput[], id: string): CapturedInput {
   return found;
 }
 
-describe('ShortcutList 的 label 输入框', () => {
-  test('每次击键只改本地草稿，不回写数据层', () => {
+function payloadInput(inputs: CapturedInput[], id: string): CapturedInput {
+  const found = inputs.find((props) => props['data-testid'] === `shortcut-editor-payload-${id}`);
+  if (!found) throw new Error(`payload input ${id} not rendered`);
+  return found;
+}
+
+describe('ShortcutList 的 label 与 payload 输入框', () => {
+  test('send 行 label 每次输入立即回写草稿，失焦不再额外提交', () => {
     const commits: Array<[string, string]> = [];
     const input = labelInput(renderList((id, label) => commits.push([id, label])).inputs, 'a');
     expect(input.value).toBe('ESC');
+    expect(input.onBlur).toBeUndefined();
     input.onChange?.({ target: { value: 'ES' } });
     input.onChange?.({ target: { value: 'E' } });
     input.onChange?.({ target: { value: 'EXIT' } });
-    expect(commits).toEqual([]);
-  });
-
-  test('失焦提交一次', () => {
-    const commits: Array<[string, string]> = [];
-    const input = labelInput(renderList((id, label) => commits.push([id, label])).inputs, 'a');
+    expect(commits).toEqual([
+      ['a', 'ES'],
+      ['a', 'E'],
+      ['a', 'EXIT'],
+    ]);
     input.onBlur?.();
-    expect(commits).toEqual([['a', 'ESC']]);
+    expect(commits).toEqual([
+      ['a', 'ES'],
+      ['a', 'E'],
+      ['a', 'EXIT'],
+    ]);
   });
 
-  test('action 行的 label 走同一套草稿', () => {
+  test('action 行 label 每次输入立即回写草稿，失焦不再额外提交', () => {
     const commits: Array<[string, string]> = [];
     const input = labelInput(renderList((id, label) => commits.push([id, label])).inputs, 'b');
     expect(input.value).toBe('');
+    expect(input.onBlur).toBeUndefined();
+    input.onChange?.({ target: { value: '键' } });
     input.onChange?.({ target: { value: '键盘' } });
+    expect(commits).toEqual([
+      ['b', '键'],
+      ['b', '键盘'],
+    ]);
+    input.onBlur?.();
+    expect(commits).toEqual([
+      ['b', '键'],
+      ['b', '键盘'],
+    ]);
+  });
+
+  test('send 行手动转义 payload 保持失焦提交', () => {
+    const commits: Array<[string, string]> = [];
+    const input = payloadInput(
+      renderList(
+        () => undefined,
+        () => undefined,
+        (id, payload) => commits.push([id, payload])
+      ).inputs,
+      'a'
+    );
+    expect(input.value).toBe('\\e');
+    input.onChange?.({ target: { value: '\\r' } });
     expect(commits).toEqual([]);
     input.onBlur?.();
-    expect(commits).toEqual([['b', '']]);
+    expect(commits).toEqual([['a', '\x1b']]);
   });
 });
 
