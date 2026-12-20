@@ -116,6 +116,15 @@ describe('describeTransferError', () => {
     expect(describeTransferError(new FileApiError(500, 'Internal failure', 'unknown'), t)).toBe(
       'common.unknown'
     );
+    expect(
+      describeTransferError(new FileApiError(500, 'proto', 'toString' as unknown as 'unknown'), t)
+    ).toBe('common.unknown');
+    expect(
+      describeTransferError(
+        new FileApiError(500, 'proto', 'constructor' as unknown as 'unknown'),
+        t
+      )
+    ).toBe('common.unknown');
     expect(describeTransferError('oops', t)).toBe('common.unknown');
     expect(describeTransferError(undefined, t)).toBe('common.unknown');
   });

@@ -1,28 +1,6 @@
-import type { FileErrorCode } from '@vibeterm/shared';
+import { type FileErrorCode, fileErrorHttpStatus } from '@vibeterm/shared';
 import { openRange } from '@vibeterm/transfer/node';
 import { json } from './http';
-
-const CODE_STATUS: Record<FileErrorCode, number> = {
-  invalid: 400,
-  outside_roots: 403,
-  not_found: 404,
-  not_a_directory: 400,
-  is_directory: 400,
-  too_large: 413,
-  binary: 415,
-  permission_denied: 403,
-  already_exists: 409,
-  device_not_found: 404,
-  root_not_found: 404,
-  root_disabled: 403,
-  root_virtual: 400,
-  connection_failed: 502,
-  auth_unsupported: 400,
-  rsync_missing_local: 502,
-  rsync_missing_remote: 502,
-  timeout: 504,
-  unknown: 500,
-};
 
 const NDJSON_HEADERS = {
   'Content-Type': 'application/x-ndjson; charset=utf-8',
@@ -30,7 +8,7 @@ const NDJSON_HEADERS = {
 };
 
 export function codeError(code: FileErrorCode, detail?: string): Response {
-  return json({ error: code, code, detail }, CODE_STATUS[code]);
+  return json({ error: code, code, detail }, fileErrorHttpStatus(code));
 }
 
 export function parseNonNegativeSafeInt(raw: string | null): number | null {

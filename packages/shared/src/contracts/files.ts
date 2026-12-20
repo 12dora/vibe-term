@@ -18,27 +18,40 @@ export type FileCategory =
 /** 目录条目种类（symlink 单列，便于前端标注；category 反映链接目标的种类） */
 export type FileEntryType = 'dir' | 'file' | 'symlink' | 'other';
 
-/** 文件访问错误码（前后端共享，前端据此渲染节点错误态 / 触发安装流程） */
-export type FileErrorCode =
-  | 'invalid'
-  | 'outside_roots'
-  | 'not_found'
-  | 'not_a_directory'
-  | 'is_directory'
-  | 'too_large'
-  | 'binary'
-  | 'permission_denied'
-  | 'already_exists'
-  | 'device_not_found'
-  | 'root_not_found'
-  | 'root_disabled'
-  | 'root_virtual'
-  | 'connection_failed'
-  | 'auth_unsupported'
-  | 'rsync_missing_local'
-  | 'rsync_missing_remote'
-  | 'timeout'
-  | 'unknown';
+/** 文件访问错误码与 HTTP 状态码映射（前后端共享，前端据此渲染节点错误态 / 触发安装流程） */
+export const FILE_ERROR_HTTP_STATUS = {
+  invalid: 400,
+  outside_roots: 403,
+  not_found: 404,
+  not_a_directory: 400,
+  is_directory: 400,
+  too_large: 413,
+  binary: 415,
+  permission_denied: 403,
+  already_exists: 409,
+  device_not_found: 404,
+  root_not_found: 404,
+  root_disabled: 403,
+  root_virtual: 400,
+  connection_failed: 502,
+  auth_unsupported: 400,
+  rsync_missing_local: 502,
+  rsync_missing_remote: 502,
+  timeout: 504,
+  unknown: 500,
+} as const satisfies Record<string, number>;
+
+export type FileErrorCode = keyof typeof FILE_ERROR_HTTP_STATUS;
+
+export function isFileErrorCode(value: unknown): value is FileErrorCode {
+  return (
+    typeof value === 'string' && Object.prototype.hasOwnProperty.call(FILE_ERROR_HTTP_STATUS, value)
+  );
+}
+
+export function fileErrorHttpStatus(code: unknown): number {
+  return isFileErrorCode(code) ? FILE_ERROR_HTTP_STATUS[code] : FILE_ERROR_HTTP_STATUS.unknown;
+}
 
 /** 白名单根目录（绑定到具体设备） */
 export interface FileRootDto {

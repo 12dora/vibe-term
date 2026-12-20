@@ -6,6 +6,7 @@ import {
   TransferInterruptedError,
   isFileRouteUnsupported,
 } from '@vibeterm/api-client';
+import { type FileErrorCode, isFileErrorCode } from '@vibeterm/shared';
 import type { TFunction } from 'i18next';
 import { fileOpErrorKey } from './ops';
 
@@ -18,26 +19,13 @@ export class SaveFileError extends Error {
 }
 
 /**
- * 下载 / 上传里有意义的文件错误码。`too_large`（预览专用文案）与 `binary` 不在其中：
- * 传输场景下它们要么另有专属文案，要么不该出现。
+ * 传输场景不沿用 `fileOpErrorKey` 通用文案的错误码：
+ * `too_large` 走传输专属文案，`binary` 属预览专用，`unknown` 统一归入 `common.unknown`。
  */
-const FILE_OP_CODES: ReadonlySet<string> = new Set([
-  'invalid',
-  'outside_roots',
-  'not_found',
-  'not_a_directory',
-  'is_directory',
-  'permission_denied',
-  'already_exists',
-  'device_not_found',
-  'root_not_found',
-  'root_disabled',
-  'root_virtual',
-  'connection_failed',
-  'auth_unsupported',
-  'rsync_missing_local',
-  'rsync_missing_remote',
-  'timeout',
+const EXCLUDED_TRANSFER_FILE_CODES: ReadonlySet<FileErrorCode> = new Set([
+  'too_large',
+  'binary',
+  'unknown',
 ]);
 
 // 转发层错误码（api-client 只在包内引用 NODE_LOGIN_REQUIRED，未导出）
@@ -55,7 +43,10 @@ function describeApiError(error: FileApiError, t: TFunction): string | null {
   if (code === 'invalid' && error.detail === SOURCE_CHANGED_DETAIL) {
     return t('files.transfer.error.source_changed');
   }
-  if (isFileRouteUnsupported(error) || (code !== undefined && FILE_OP_CODES.has(code))) {
+  if (
+    isFileRouteUnsupported(error) ||
+    (isFileErrorCode(code) && !EXCLUDED_TRANSFER_FILE_CODES.has(code))
+  ) {
     return t(fileOpErrorKey(error));
   }
   return null;

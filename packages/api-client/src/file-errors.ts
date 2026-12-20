@@ -1,6 +1,6 @@
 // 文件 API 的错误类型与响应解析，供 REST 端点与两段式传输共用。
 
-import type { FileErrorCode } from '@vibeterm/shared';
+import { type FileErrorCode, fileErrorHttpStatus } from '@vibeterm/shared';
 
 export class FileApiError extends Error {
   status: number;
@@ -57,31 +57,8 @@ export async function guardNetwork<T>(
   }
 }
 
-/** 与网关 `file-http.ts` 的 `CODE_STATUS` 保持一致：NDJSON error 事件没有 HTTP 状态，按码还原。 */
-const CODE_STATUS: Record<FileErrorCode, number> = {
-  invalid: 400,
-  outside_roots: 403,
-  not_found: 404,
-  not_a_directory: 400,
-  is_directory: 400,
-  too_large: 413,
-  binary: 415,
-  permission_denied: 403,
-  already_exists: 409,
-  device_not_found: 404,
-  root_not_found: 404,
-  root_disabled: 403,
-  root_virtual: 400,
-  connection_failed: 502,
-  auth_unsupported: 400,
-  rsync_missing_local: 502,
-  rsync_missing_remote: 502,
-  timeout: 504,
-  unknown: 500,
-};
-
 export function httpStatusForCode(code: FileErrorCode | undefined): number {
-  return (code && CODE_STATUS[code]) || 500;
+  return fileErrorHttpStatus(code);
 }
 
 /** NDJSON 流里的 `{type:'error', code, detail}` 事件 → 与 HTTP 错误包同形的 `FileApiError`。 */

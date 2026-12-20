@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { parseRangeHeader } from './file-http';
+import type { FileErrorCode } from '@vibeterm/shared';
+import { codeError, parseRangeHeader } from './file-http';
 
 describe('parseRangeHeader', () => {
   test('无 Range 表示整文件', () => {
@@ -38,5 +39,20 @@ describe('parseRangeHeader', () => {
 
   test('end 超出文件尾时截到 size', () => {
     expect(parseRangeHeader('bytes=0-999', 5)).toEqual({ start: 0, end: 5 });
+  });
+});
+
+describe('codeError', () => {
+  test('已知错误码返回对应 HTTP 状态码与 JSON 载荷', async () => {
+    const res = codeError('not_found', 'missing');
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'not_found', code: 'not_found', detail: 'missing' });
+  });
+
+  test('意外键与 Object.prototype 键安全回落 500', () => {
+    for (const bad of ['unexpected', 'toString', 'constructor', '__proto__']) {
+      const res = codeError(bad as unknown as FileErrorCode);
+      expect(res.status).toBe(500);
+    }
   });
 });
