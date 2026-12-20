@@ -22,7 +22,6 @@
     "./uplink": "./src/uplink/codec.ts",
     "./messaging": "./src/messaging/index.ts",
     "./exec-channel": "./src/exec-channel/index.ts",
-    "./http/gzip": "./src/http/gzip.ts",
     "./http": "./src/http/read-body.ts",
     "./http/mesh-headers": "./src/http/mesh-headers.ts",
     "./net": "./src/net/index.ts",

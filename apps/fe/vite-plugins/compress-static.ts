@@ -1,8 +1,8 @@
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { brotliCompressSync, constants as zlibConstants } from 'node:zlib';
-import { gzipBytes as gzipSidecarBytes } from '@vibeterm/shared/http/gzip';
 import type { Plugin } from 'vite';
+import { gzipBytes as gzipSidecarBytes } from '../../../packages/shared/src/http/gzip';
 
 export { gzipSidecarBytes };
 

@@ -1,11 +1,18 @@
 {
   "compilerOptions": {
+    "target": "ES2020",
     "composite": true,
+    "rootDir": "../..",
     "skipLibCheck": true,
     "module": "ESNext",
     "moduleResolution": "bundler",
     "allowSyntheticDefaultImports": true
   },
-  "include": ["vite.config.ts", "vite-plugins/**/*.ts"],
+  "include": [
+    "vite.config.ts",
+    "vite-plugins/**/*.ts",
+    "src/sw/precache-manifest.ts",
+    "../../packages/shared/src/http/gzip.ts"
+  ],
   "exclude": ["vite-plugins/**/*.test.ts"]
 }
