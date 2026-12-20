@@ -1,3 +1,4 @@
+import { isRelayAttachRole } from '../../../shared/src/relay';
 import {
   type RelayStatusResponse,
   type RelayTenantSession,
@@ -21,7 +22,7 @@ import {
 import { withAuth } from './with-auth';
 
 function formatRelayRole(role: RelayStatusResponse['relays'][number]['role']): string {
-  return role === 'primary' || role === 'secondary' ? role : '-';
+  return isRelayAttachRole(role) ? role : '-';
 }
 
 type TurnMembersTally = { ok: number; total: number };

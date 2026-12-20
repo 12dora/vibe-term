@@ -1,6 +1,8 @@
 import {
+  type VibeTermRelayRoleName,
   type VibeTermRoleName,
   type VibeTermRoles,
+  isRelayRoleName,
   isStandaloneRoles,
   isVibeTermRoleName,
   normalizeLegacyRoleName,
@@ -8,8 +10,8 @@ import {
   rolesFromName,
 } from '../../../../packages/shared/src/roles';
 
-export type { VibeTermRoleName, VibeTermRoles };
-export { isStandaloneRoles, roleNameFromFlags, rolesFromName };
+export type { VibeTermRelayRoleName, VibeTermRoleName, VibeTermRoles };
+export { isRelayRoleName, isStandaloneRoles, roleNameFromFlags, rolesFromName };
 export { DEFAULT_PEER_PORT } from '../../../shared/src/net';
 
 /** 纯 `relay` 不承载网关应用面（`/api/*`、`/ws`、exec、`/n/*`、前端）：本机没有用户存储，也没有鉴权面。 */

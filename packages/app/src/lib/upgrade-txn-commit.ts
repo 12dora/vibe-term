@@ -8,7 +8,7 @@ import { writeInstallMeta } from './install';
 import { createInstallLayout } from './install-layout';
 import { detectInstallSource } from './install-source';
 import { readJsonFile } from './json-file';
-import { refreshServiceMeta } from './service-manager-meta';
+import { isServiceMode, refreshServiceMeta } from './service-manager-meta';
 import { restoreDbTrio } from './upgrade-db';
 import { finishCommittedCleanup, removeTxnDirs, safeRemoveDir } from './upgrade-gc';
 import type { HealthCheckFn } from './upgrade-health';
@@ -80,7 +80,7 @@ async function persistUpgradeMeta(input: {
   meta.bunPath = input.bunPath;
   // 迁移把目录搬走后，meta 必须指向自己所在的目录：网页卸载 / 外部工具都按它找安装。
   meta.installDir = input.installDir;
-  if (input.serviceMode === 'none' || input.serviceMode === 'managed') {
+  if (isServiceMode(input.serviceMode)) {
     meta.serviceMode = input.serviceMode;
   }
   // 服务名只在健康检查通过后才落盘（迁移把默认 tmex 改成 vibeterm）。

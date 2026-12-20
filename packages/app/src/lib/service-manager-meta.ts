@@ -1,4 +1,4 @@
-import type { InstallMeta } from '../types';
+import type { InstallMeta, ServiceMode } from '../types';
 import { type ServiceManagerKind, detectServiceManager } from './platform';
 import { openrcControlReady } from './service-openrc';
 
@@ -31,6 +31,10 @@ export async function refreshServiceMeta(
   const ready = deps.controlReady ?? ((name: string) => openrcControlReady(name));
   const openrcSudoers = await ready(meta.serviceName).catch(() => false);
   return { serviceManager, openrcSudoers };
+}
+
+export function isServiceMode(value: unknown): value is ServiceMode {
+  return value === 'none' || value === 'managed';
 }
 
 /** install-meta 记录的托管管理器优先于现场探测；`none` / 缺省交给探测。 */

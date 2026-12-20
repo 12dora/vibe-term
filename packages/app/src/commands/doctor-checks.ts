@@ -1,5 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { isAbortOrTimeoutError } from '../../../shared/src/async/abort';
 import { parseStunServersEnv } from '../../../shared/src/net/stun-defaults';
 import { formatHttpEndpoint, rewriteWildcardBindHost } from '../../../shared/src/network';
 import { t } from '../i18n';
@@ -318,9 +319,7 @@ function sleepMs(ms: number): Promise<void> {
 }
 
 export function isHealthzTimeoutError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const name = (err as { name?: unknown }).name;
-  return name === 'TimeoutError' || name === 'AbortError';
+  return isAbortOrTimeoutError(err);
 }
 
 export async function probeHealthz(

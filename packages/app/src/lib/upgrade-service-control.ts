@@ -9,7 +9,7 @@ import {
   installService,
   stopService,
 } from './service';
-import { recordedManagerDeps } from './service-manager-meta';
+import { isServiceMode, recordedManagerDeps } from './service-manager-meta';
 import type { ServiceDeps } from './service-types';
 import {
   type ServiceReleaseProbes,
@@ -23,7 +23,7 @@ import {
 import { STOP_TIMEOUT_MS } from './upgrade-txn';
 
 export function resolveServiceMode(meta: InstallMeta, noServiceFlag?: boolean): ServiceMode {
-  if (meta.serviceMode === 'none' || meta.serviceMode === 'managed') return meta.serviceMode;
+  if (isServiceMode(meta.serviceMode)) return meta.serviceMode;
   return noServiceFlag ? 'none' : 'managed';
 }
 

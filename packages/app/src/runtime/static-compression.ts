@@ -1,7 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { type Stats, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { extname } from 'node:path';
-import { brotliCompressSync, gzipSync, constants as zlibConstants } from 'node:zlib';
+import { brotliCompressSync, constants as zlibConstants } from 'node:zlib';
+import { gzipBytes } from '../../../../packages/shared/src/http/gzip';
+
+export { gzipBytes };
 
 export type ContentEncoding = 'br' | 'gzip';
 
@@ -19,10 +22,6 @@ export const COMPRESSIBLE_EXTENSIONS = new Set([
 ]);
 
 export const DEFAULT_COMPRESSION_CACHE_BYTES = 8 * 1024 * 1024;
-
-const GZIP_MTIME_OFFSET = 4;
-const GZIP_OS_OFFSET = 9;
-const GZIP_OS_UNKNOWN = 255;
 
 export function isCompressiblePath(filePath: string): boolean {
   return COMPRESSIBLE_EXTENSIONS.has(extname(filePath).toLowerCase());
@@ -63,16 +62,6 @@ export function negotiateEncoding(header: string | null): ContentEncoding | null
   if (encodingAllowed(q, 'br')) return 'br';
   if (encodingAllowed(q, 'gzip')) return 'gzip';
   return null;
-}
-
-export function gzipBytes(raw: Uint8Array): Uint8Array {
-  const out = gzipSync(raw, { level: 9 });
-  out[GZIP_MTIME_OFFSET] = 0;
-  out[GZIP_MTIME_OFFSET + 1] = 0;
-  out[GZIP_MTIME_OFFSET + 2] = 0;
-  out[GZIP_MTIME_OFFSET + 3] = 0;
-  out[GZIP_OS_OFFSET] = GZIP_OS_UNKNOWN;
-  return out;
 }
 
 export function brotliBytes(raw: Uint8Array, quality: number): Uint8Array {

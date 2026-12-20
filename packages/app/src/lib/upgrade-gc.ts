@@ -1,6 +1,7 @@
 import { readdir, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathExists } from './fs-utils';
+import { VERSIONED_ARTIFACT_DIRS } from './install-layout';
 import { currentLinkPath, readCurrentVersion, versionDirPath } from './upgrade-switch';
 
 async function resolvedCurrentDir(installDir: string): Promise<string | null> {
@@ -42,13 +43,11 @@ export async function removeTxnDirs(installDir: string, txnId: string): Promise<
   await rm(join(installDir, 'backups', txnId), { recursive: true, force: true }).catch(() => null);
 }
 
-const LEGACY_TOP_LEVEL = ['cli', 'runtime', 'resources', 'native'] as const;
-
 export async function removeLegacyTopLevelDirs(installDir: string): Promise<void> {
   const current = await readCurrentVersion(installDir);
   if (!current) return;
   const currentResolved = resolve(versionDirPath(installDir, current));
-  for (const name of LEGACY_TOP_LEVEL) {
+  for (const name of VERSIONED_ARTIFACT_DIRS) {
     const path = join(installDir, name);
     if (!(await pathExists(path))) continue;
     if (resolve(path) === currentResolved) continue;

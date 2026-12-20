@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { formatHttpEndpoint } from '../../../shared/src/network';
+import { formatHttpEndpoint, isWildcardIpHost } from '../../../shared/src/network';
 import { t } from '../i18n';
 import type { ServiceMode } from '../types';
 import { readEnvFile } from './env-file';
@@ -108,7 +108,7 @@ export async function liveHealthUrl(installDir: string): Promise<string | null> 
   if (!env) return null;
   const port = String(env.GATEWAY_PORT || '9883');
   const host = String(env.VIBETERM_BIND_HOST || '127.0.0.1');
-  const bind = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+  const bind = isWildcardIpHost(host) ? '127.0.0.1' : host;
   return formatHttpEndpoint(bind, port, '/healthz');
 }
 

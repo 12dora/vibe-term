@@ -1,7 +1,10 @@
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
-import { brotliCompressSync, gzipSync, constants as zlibConstants } from 'node:zlib';
+import { brotliCompressSync, constants as zlibConstants } from 'node:zlib';
+import { gzipBytes as gzipSidecarBytes } from '@vibeterm/shared/http/gzip';
 import type { Plugin } from 'vite';
+
+export { gzipSidecarBytes };
 
 // 与运行时 packages/app/src/runtime/static-compression.ts 对齐；.map 会被
 // bundle-resources.sh 删掉，构建期不为其产 sidecar，避免留下孤儿 .map.gz/.br。
@@ -17,10 +20,6 @@ const COMPRESSIBLE = new Set([
   '.webmanifest',
 ]);
 
-const GZIP_MTIME_OFFSET = 4;
-const GZIP_OS_OFFSET = 9;
-const GZIP_OS_UNKNOWN = 255;
-
 function walkFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -28,16 +27,6 @@ function walkFiles(dir: string): string[] {
     if (entry.isDirectory()) out.push(...walkFiles(full));
     else if (entry.isFile()) out.push(full);
   }
-  return out;
-}
-
-export function gzipSidecarBytes(raw: Uint8Array): Uint8Array {
-  const out = gzipSync(raw, { level: 9 });
-  out[GZIP_MTIME_OFFSET] = 0;
-  out[GZIP_MTIME_OFFSET + 1] = 0;
-  out[GZIP_MTIME_OFFSET + 2] = 0;
-  out[GZIP_MTIME_OFFSET + 3] = 0;
-  out[GZIP_OS_OFFSET] = GZIP_OS_UNKNOWN;
   return out;
 }
 

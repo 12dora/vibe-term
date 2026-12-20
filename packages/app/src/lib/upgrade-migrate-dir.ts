@@ -16,6 +16,7 @@ import { DEFAULT_SERVICE_NAME, legacyInstallDir, newInstallDir } from '../consta
 import { t } from '../i18n';
 import { readEnvFile, stringifyEnv, writeEnvFile } from './env-file';
 import { ensureDir, pathExists, writeText } from './fs-utils';
+import { DB_SUFFIXES } from './upgrade-db';
 
 /** 改名前的默认服务名 */
 export const LEGACY_SERVICE_NAME = 'tmex';
@@ -32,7 +33,6 @@ const LEGACY_LOGS: ReadonlyArray<readonly [string, string]> = [
 
 const LEGACY_DB_BASENAME = 'tmex.db';
 const DB_BASENAME = 'vibeterm.db';
-const DB_SUFFIXES = ['', '-wal', '-shm'] as const;
 
 export interface DirMigrationPlan {
   fromDir: string;

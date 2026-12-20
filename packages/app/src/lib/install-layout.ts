@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { RELEASE_PACKAGE_NAMES } from '../../../shared/src/version';
 import { t } from '../i18n';
 import { pathExists, readText } from './fs-utils';
 
@@ -52,6 +53,8 @@ export async function assertRuntimeBundle(runtimeDirPath: string): Promise<void>
     throw new Error(t('errors.layout.runtimeMissing', { path: chunksDir }));
   }
 }
+
+export const VERSIONED_ARTIFACT_DIRS = ['cli', 'runtime', 'resources', 'native'] as const;
 
 function versionedPaths(root: string) {
   return {
@@ -115,9 +118,6 @@ export function createInstallLayout(installDir: string): InstallLayout {
 }
 
 /** 改名后 CLI 包名 / bin 名都变了；旧名必须继续认，否则从旧 tarball 驱动的 apply 找不到包根。 */
-const PACKAGE_NAMES = ['vibeterm-cli', 'vibeterm', 'tmex-cli', 'tmex'];
-const PACKAGE_BIN_NAMES = ['vibeterm', 'vibeterm-cli', 'tmex', 'tmex-cli'];
-
 async function locatePackageRoot(startDir: string): Promise<string> {
   let current = startDir;
 
@@ -141,9 +141,9 @@ async function locatePackageRoot(startDir: string): Promise<string> {
             ? (parsed.bin as Record<string, unknown>)
             : null;
         const hasCliBin =
-          bin !== null && PACKAGE_BIN_NAMES.some((key) => typeof bin[key] === 'string');
+          bin !== null && RELEASE_PACKAGE_NAMES.some((key) => typeof bin[key] === 'string');
 
-        if (PACKAGE_NAMES.includes(name) && hasCliBin) {
+        if (RELEASE_PACKAGE_NAMES.some((pkgName) => pkgName === name) && hasCliBin) {
           return current;
         }
       }

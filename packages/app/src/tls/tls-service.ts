@@ -7,6 +7,11 @@ import type {
   TlsMode,
   TlsPrivateMaterial,
 } from '../../../../apps/gateway/src/tls/types';
+import {
+  type TlsNoListenerMode,
+  isBuiltinListenerTlsMode,
+  isNoListenerTlsMode,
+} from '../../../shared/src/net/tls';
 import { withEnvLock } from '../lib/env-mutation';
 import { errorMessage } from '../lib/error-message';
 import type { FetchLike } from '../lib/fetch-like';
@@ -199,7 +204,7 @@ export class TlsService {
     await this.mutex.run(async () => {
       await this.load();
       const row = await this.opts.store.get();
-      await (row.mode === 'selfsigned' || row.mode === 'acme'
+      await (isBuiltinListenerTlsMode(row.mode)
         ? this.applyListener()
         : this.withListenerApply(() => this.opts.listener.apply(null)));
       if (row.mode !== 'acme') return;
@@ -330,7 +335,7 @@ export class TlsService {
   async renew(): Promise<TlsStatus> {
     return this.mutex.run(async () => {
       const row = await this.opts.store.get();
-      if (row.mode === 'none' || row.mode === 'external') {
+      if (isNoListenerTlsMode(row.mode)) {
         throw new TlsApiError('not_applicable', 409, 'renew is not applicable in this TLS mode');
       }
       if (row.mode === 'selfsigned') {
@@ -425,7 +430,7 @@ export class TlsService {
     return this.status();
   }
 
-  private async stopTls(mode: 'none' | 'external'): Promise<void> {
+  private async stopTls(mode: TlsNoListenerMode): Promise<void> {
     await this.upsert({ mode });
     this.scheduler.stop();
     await this.withListenerApply(() => this.opts.listener.apply(null));

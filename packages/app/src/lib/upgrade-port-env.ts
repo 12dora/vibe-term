@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { isDisabledPortValue } from '../../../shared/src/env/parse';
 import {
   DEFAULT_RTC_PORT_RANGE,
   DEFAULT_TURN_PORT,
@@ -75,11 +76,6 @@ function trimmed(value: string | undefined): string {
   return value?.trim() ?? '';
 }
 
-function isOffOrZero(value: string | undefined): boolean {
-  const text = trimmed(value).toLowerCase();
-  return text === '0' || text === 'off';
-}
-
 function portRoleOf(values: Record<string, string>): PortRole {
   const raw = trimmed(values.VIBETERM_ROLES)
     .split(',')
@@ -109,7 +105,7 @@ function plannedRtcRange(values: Record<string, string>, role: PortRole): string
 
 function plannedTurnPort(values: Record<string, string>): string | undefined {
   if (!rolesIncludeRelay(values.VIBETERM_ROLES ?? '')) return undefined;
-  if (isOffOrZero(values.VIBETERM_TURN_PORT)) return undefined;
+  if (isDisabledPortValue(values.VIBETERM_TURN_PORT)) return undefined;
   if (
     isBlank(values.VIBETERM_TURN_PORT) ||
     equalsLegacy(values.VIBETERM_TURN_PORT, String(LEGACY_TURN_PORT))
@@ -121,7 +117,7 @@ function plannedTurnPort(values: Record<string, string>): string | undefined {
 
 function plannedTurnRelayRange(values: Record<string, string>): string | undefined {
   if (!rolesIncludeRelay(values.VIBETERM_ROLES ?? '')) return undefined;
-  if (isOffOrZero(values.VIBETERM_TURN_RELAY_PORT_RANGE)) return undefined;
+  if (isDisabledPortValue(values.VIBETERM_TURN_RELAY_PORT_RANGE)) return undefined;
   const legacy = formatPortRangeValue(LEGACY_TURN_RELAY_PORT_RANGE);
   if (
     isBlank(values.VIBETERM_TURN_RELAY_PORT_RANGE) ||

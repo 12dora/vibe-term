@@ -1,8 +1,7 @@
-import { parsePort } from '../../../shared/src/env/parse';
+import { isDisabledPortValue, parsePort } from '../../../shared/src/env/parse';
 import {
   DEFAULT_GATEWAY_PORT,
   DEFAULT_PEER_PORT,
-  DEFAULT_PUBLIC_HTTPS_PORT,
   DEFAULT_TURN_PORT,
   DEFAULT_TURN_RELAY_PORT_RANGE,
   type PortPlanLive,
@@ -13,26 +12,14 @@ import {
   formatPortList,
   isLoopbackHostname,
   parsePortRange,
-  parseProbeTarget,
+  parsePublicHttpsPort,
   portPlanForRole,
 } from '../../../shared/src/net';
 import { isVibeTermRoleName, normalizeLegacyRoleName } from '../../../shared/src/roles';
 
 export type PortPlanEnv = Record<string, string | undefined>;
 
-/** 公网 URL 里的端口；https 未写端口时为 443。解析失败返回 null。 */
-export function parsePublicHttpsPort(url: string | null | undefined): number | null {
-  const raw = url?.trim();
-  if (!raw) return null;
-  try {
-    const target = parseProbeTarget(raw);
-    if (target.explicitPort !== null) return target.explicitPort;
-    if (target.protocol === 'https:') return DEFAULT_PUBLIC_HTTPS_PORT;
-    return target.port;
-  } catch {
-    return null;
-  }
-}
+export { parsePublicHttpsPort };
 
 export function isGatewayExposed(bindHost: string | undefined): boolean {
   const host = bindHost?.trim();
@@ -47,8 +34,7 @@ export function portRoleFromEnv(env: PortPlanEnv): PortRole {
 
 function parseTurnPortLive(raw: string | undefined): number {
   if (raw === undefined || raw.trim() === '') return DEFAULT_TURN_PORT;
-  const value = raw.trim().toLowerCase();
-  if (value === 'off' || value === '0') return 0;
+  if (isDisabledPortValue(raw)) return 0;
   return parsePort(raw, { fallback: DEFAULT_TURN_PORT });
 }
 

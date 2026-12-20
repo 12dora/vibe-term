@@ -6,12 +6,15 @@ import type { InstallMeta, ServiceManagerKind } from '../types';
 import type { ShimDirs } from './cli-shim';
 import { copyDirectory, pathExists } from './fs-utils';
 import { writeRunScript } from './install';
-import { createLegacyLayout, createVersionLayout, hasCurrentLayout } from './install-layout';
+import {
+  VERSIONED_ARTIFACT_DIRS,
+  createLegacyLayout,
+  createVersionLayout,
+  hasCurrentLayout,
+} from './install-layout';
 import { readJsonFile } from './json-file';
 import { LEGACY_SERVICE_NAME, isLegacyLabelVersion } from './upgrade-migrate-dir';
 import { readCurrentVersion, switchCurrent } from './upgrade-switch';
-
-const LEGACY_DIRS = ['cli', 'runtime', 'resources', 'native'] as const;
 
 export async function readRepairInstallMeta(
   installDir: string,
@@ -113,7 +116,7 @@ export async function convertLegacyLayout(
 
   const dest = createVersionLayout(installDir, fromVersion);
   const src = createLegacyLayout(installDir);
-  for (const name of LEGACY_DIRS) {
+  for (const name of VERSIONED_ARTIFACT_DIRS) {
     const from = join(src.installDir, name);
     const to = join(dest.installDir, 'versions', fromVersion, name);
     if (await pathExists(from)) {

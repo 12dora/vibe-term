@@ -2,7 +2,7 @@ import type { InstallMeta } from '../types';
 import { writeInstallMeta } from './install';
 import { createInstallLayout } from './install-layout';
 import { readJsonFile } from './json-file';
-import { refreshServiceMeta } from './service-manager-meta';
+import { isServiceMode, refreshServiceMeta } from './service-manager-meta';
 import { readRepairInstallMeta } from './upgrade-legacy';
 
 export type RepairMetaOptions = {
@@ -24,14 +24,14 @@ export async function resolveRepairMeta(
     typeof raw?.serviceName === 'string' && raw.serviceName.trim()
       ? raw.serviceName
       : options.repairServiceName?.trim();
-  const serviceMode =
-    raw?.serviceMode === 'none' || raw?.serviceMode === 'managed'
-      ? raw.serviceMode
-      : options.repairNoService
-        ? 'none'
-        : serviceName
-          ? 'managed'
-          : null;
+  const rawServiceMode = raw?.serviceMode;
+  const serviceMode = isServiceMode(rawServiceMode)
+    ? rawServiceMode
+    : options.repairNoService
+      ? 'none'
+      : serviceName
+        ? 'managed'
+        : null;
   if (!serviceMode || (serviceMode === 'managed' && !serviceName)) {
     throw new Error(
       'install-meta.json service identity is unavailable. Retry upgrade --repair with ' +

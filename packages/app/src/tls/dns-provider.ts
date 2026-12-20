@@ -1,6 +1,11 @@
+import {
+  TLS_DNS_PROVIDERS,
+  type TlsDnsProviderId,
+  isTlsDnsProviderId,
+} from '../../../shared/src/net/tls';
 import type { CloudflareDnsClient } from './cloudflare-dns';
 
-export type DnsProviderId = 'cloudflare' | 'dnspod';
+export type DnsProviderId = TlsDnsProviderId;
 
 export type CloudflareDnsCredentials = { token: string };
 export type DnspodDnsCredentials = { id: string; token: string };
@@ -15,12 +20,10 @@ export interface DnsProvider {
   getNameServers?(creds: DnsCredentials, zone: string): Promise<string[]>;
 }
 
-export const DNS_PROVIDER_IDS = ['cloudflare', 'dnspod'] as const;
+export const DNS_PROVIDER_IDS = TLS_DNS_PROVIDERS;
 
 export function asDnsProviderId(value: unknown): DnsProviderId | null {
-  return typeof value === 'string' && (DNS_PROVIDER_IDS as readonly string[]).includes(value)
-    ? (value as DnsProviderId)
-    : null;
+  return isTlsDnsProviderId(value) ? value : null;
 }
 
 export function isDnspodCredentials(creds: DnsCredentials): creds is DnspodDnsCredentials {

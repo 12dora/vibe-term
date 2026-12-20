@@ -39,7 +39,7 @@ import {
 import { detectInstallSource } from '../lib/install-source';
 import { type ServiceManagerKind, detectServiceManagerDetail } from '../lib/platform';
 import { promptConfirm, promptText } from '../lib/prompt';
-import { DEFAULT_PEER_PORT, parseVibeTermRoleName } from '../lib/roles';
+import { DEFAULT_PEER_PORT, isRelayRoleName, parseVibeTermRoleName } from '../lib/roles';
 import { installService, serviceHint } from '../lib/service';
 import { openrcControlReady } from '../lib/service-openrc';
 import { checkTmuxVersion } from '../lib/tmux';
@@ -207,7 +207,7 @@ async function buildUplinkConfig(
     avoid: [gatewayPort, DEFAULT_TLS_PORT],
     deps,
   });
-  if (role !== 'relay' && role !== 'relay,node') {
+  if (!isRelayRoleName(role)) {
     return { role, relayPublicUrl: '', peerPort };
   }
   const publicPort = await resolvePublicHttpsPort(parsed, nonInteractive, deps.ask, [
@@ -454,7 +454,7 @@ function printInitSummary(
   if (shim.pathHint) {
     console.log(`- ${shim.pathHint}`);
   }
-  if (config.role === 'relay' || config.role === 'relay,node') {
+  if (isRelayRoleName(config.role)) {
     console.log(
       `- relay admin token: VIBETERM_RELAY_ADMIN_TOKEN in ${join(config.installDir, 'app.env')}`
     );

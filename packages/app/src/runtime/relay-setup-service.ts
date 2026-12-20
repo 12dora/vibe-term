@@ -6,6 +6,7 @@ import {
 } from '../../../../apps/gateway/src/relay/relay-password';
 import { RelayJoinTokenError, normalizeRelayUrl } from '../../../../packages/shared/src/relay';
 import { generateRelayAdminToken } from '../lib/install';
+import { type VibeTermRelayRoleName, isRelayRoleName } from '../lib/roles';
 import { fingerprintPublicKey } from '../lib/totp-uri';
 import {
   DIRECT_ENABLED_KEY,
@@ -24,7 +25,7 @@ import {
   withSetupTransition,
 } from './setup-shared';
 
-export type SetupRelayRole = 'relay' | 'relay,node';
+export type SetupRelayRole = VibeTermRelayRoleName;
 
 export type BecomeRelayInput = {
   role: SetupRelayRole;
@@ -47,7 +48,7 @@ export type BecomeRelayResult = {
 };
 
 function assertRelayRole(value: unknown): SetupRelayRole {
-  if (value === 'relay' || value === 'relay,node') return value;
+  if (isRelayRoleName(value)) return value;
   throw new SetupError('invalid_role', "role must be 'relay' or 'relay,node'", 400);
 }
 

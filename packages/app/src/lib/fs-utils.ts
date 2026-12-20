@@ -13,6 +13,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { isPermissionDeniedError } from '../../../shared/src/errors';
 
 export async function pathExists(path: string): Promise<boolean> {
   try {
@@ -58,11 +59,6 @@ function chmodFileNoFollow(path: string, mode: number): void {
   }
 }
 
-function isPermDenied(error: unknown): boolean {
-  const code = (error as NodeJS.ErrnoException).code;
-  return code === 'EPERM' || code === 'EACCES';
-}
-
 export type HardenDirOps = {
   lstat(path: string): Promise<{ isSymbolicLink(): boolean; isDirectory(): boolean; uid: number }>;
   stat(path: string): Promise<{ isDirectory(): boolean; uid: number }>;
@@ -96,7 +92,7 @@ export async function ensurePrivateDir(
       await ops.mkdir(path, { recursive: true, mode: 0o700 });
       return;
     }
-    if (isPermDenied(error)) {
+    if (isPermissionDeniedError(error)) {
       ops.warn(`skipping chmod of ${path}: permission denied`);
       return;
     }
@@ -140,7 +136,7 @@ async function chmodExistingPrivateDir(
     }
     ops.chmodDir(path, 0o700);
   } catch (error) {
-    if (isPermDenied(error)) {
+    if (isPermissionDeniedError(error)) {
       ops.warn(`skipping chmod of ${path}: permission denied`);
       return;
     }

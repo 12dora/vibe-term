@@ -12,6 +12,7 @@ import {
   encodeKeyLogRecord,
   signKeyLogRecordWithRoot,
 } from '../../../shared/src/auth';
+import { type RelayAttachRole, isRelayAttachRole } from '../../../shared/src/relay';
 import {
   RelayApiError,
   type RelayIo,
@@ -43,7 +44,7 @@ export type RelayStatusRelay = {
   priority: number;
   online: boolean;
   attached: boolean;
-  role: 'primary' | 'secondary' | null;
+  role: RelayAttachRole | null;
   rttMs: number | null;
   peersOnline: number | null;
   turn: { url: string; probeOk: boolean | null } | null;
@@ -305,14 +306,13 @@ function relayTurnFromJson(value: unknown): RelayStatusRelay['turn'] {
 
 function relayRowFromJson(value: unknown): RelayStatusRelay {
   const raw = (value ?? {}) as Record<string, unknown>;
-  const role = raw.role;
   return {
     url: asText(raw.url),
     tenantId: typeof raw.tenantId === 'string' ? raw.tenantId : '',
     priority: asNumber(raw.priority),
     online: raw.online === true,
     attached: raw.attached === true,
-    role: role === 'primary' || role === 'secondary' ? role : null,
+    role: isRelayAttachRole(raw.role) ? raw.role : null,
     rttMs: typeof raw.rttMs === 'number' ? raw.rttMs : null,
     peersOnline: typeof raw.peersOnline === 'number' ? raw.peersOnline : null,
     turn: relayTurnFromJson(raw.turn),
