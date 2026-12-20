@@ -113,6 +113,7 @@ interface Harness {
 
 function createHarness(options: {
   reporting: boolean;
+  alternateMouseScroll?: boolean;
   pressSucceeds?: boolean;
   /** 省略 = 未开启平移视口（Terminal 的 viewportPan 为 false），终端不暴露 panMetrics/panBy */
   pan?: Partial<PanState>;
@@ -129,6 +130,7 @@ function createHarness(options: {
 }): Harness {
   const calls: string[] = [];
   let reporting = options.reporting;
+  const alternateMouseScroll = options.alternateMouseScroll ?? false;
   const pressSucceeds = options.pressSucceeds ?? true;
   const pan: PanState | null = options.pan
     ? { scrollLeft: 0, scrollTop: 0, overflowX: 0, overflowY: 0, ...options.pan }
@@ -143,6 +145,7 @@ function createHarness(options: {
       return true;
     },
     isMouseReporting: () => reporting,
+    isAlternateMouseScrollEnabled: () => alternateMouseScroll,
     sendTouchMouseEvent: ({ action, clientX, clientY }) => {
       if (action === 'press' && !pressSucceeds) {
         calls.push(`press-rejected(${clientX},${clientY})`);
@@ -1072,5 +1075,78 @@ describe('平移视口手势', () => {
 
     expect(machine.currentState()).toBe('bypass');
     expect(calls).toEqual([]);
+  });
+});
+
+describe('备用屏滚轮回退（alternateMouseScroll）', () => {
+  test('右缘 36px 热区允许滚动，但真正命中滚动条元素仍交还原生', () => {
+    const { machine, calls } = createHarness({
+      reporting: false,
+      alternateMouseScroll: true,
+      container: hotzoneContainer(),
+    });
+    machine.handleTouchStart(asTouchEvent(touchEvent([touch(1, 190, 200)])));
+    expect(machine.currentState()).toBe('scroll');
+
+    const move = touchEvent([touch(1, 190, 160)]);
+    machine.handleTouchMove(asTouchEvent(move));
+    expect(calls).toEqual(['viewportGesture(40,190,160)']);
+    expect(move.defaultPrevented).toBe(true);
+    expect(machine.currentState()).toBe('scroll');
+
+    const scrollbar = new FakeElement(['.scrollbar']);
+    machine.handleTouchEnd(asTouchEvent(touchEvent([], [touch(1, 190, 160)])));
+    calls.length = 0;
+    machine.handleTouchStart(asTouchEvent(touchEvent([touch(2, 190, 200)], undefined, scrollbar)));
+    expect(machine.currentState()).toBe('bypass');
+    expect(calls).toEqual([]);
+  });
+
+  test('滚动中途加入第二指切入 wheel 重锚，首指抬起不跳滚且沿剩余手指坐标继续', () => {
+    const { machine, calls } = createHarness({
+      reporting: false,
+      alternateMouseScroll: true,
+    });
+    machine.handleTouchStart(asTouchEvent(touchEvent([touch(1, 100, 200)])));
+    machine.handleTouchMove(asTouchEvent(touchEvent([touch(1, 100, 160)])));
+    expect(calls).toEqual(['viewportGesture(40,100,160)']);
+    calls.length = 0;
+
+    machine.handleTouchStart(asTouchEvent(touchEvent([touch(1, 100, 160), touch(2, 180, 320)])));
+    expect(machine.currentState()).toBe('wheel');
+
+    machine.handleTouchEnd(asTouchEvent(touchEvent([touch(2, 180, 320)], [touch(1, 100, 160)])));
+    expect(machine.currentState()).toBe('wheel');
+    expect(calls).toEqual([]);
+
+    const move = touchEvent([touch(2, 180, 280)]);
+    machine.handleTouchMove(asTouchEvent(move));
+    expect(calls).toEqual(['viewportGesture(40,180,280)']);
+    expect(move.defaultPrevented).toBe(true);
+
+    machine.handleTouchEnd(asTouchEvent(touchEvent([], [touch(2, 180, 280)])));
+    expect(machine.currentState()).toBe('idle');
+    expect(calls.some((call) => call.startsWith('press') || call.startsWith('release'))).toBe(
+      false
+    );
+  });
+
+  test('不进入 pending 态，轻点保持普通画布语义且不发原生鼠标点击', () => {
+    const surface = new FakeElement(['.xterm']);
+    const container = new FakeElement([], {
+      '.xterm-screen': new FakeElement([], {}, { left: 0, right: 200, top: 0, bottom: 400 }),
+    });
+    const { machine, calls } = createHarness({
+      reporting: false,
+      alternateMouseScroll: true,
+      cursorRow: 5,
+      container,
+    });
+    machine.handleTouchStart(asTouchEvent(touchEvent([touch(1, 100, 110)], undefined, surface)));
+    expect(machine.currentState()).toBe('scroll');
+
+    machine.handleTouchEnd(asTouchEvent(touchEvent([], [touch(1, 100, 110)], surface)));
+    expect(calls).toEqual(['noteTouchHandled', 'focus']);
+    expect(machine.currentState()).toBe('idle');
   });
 });

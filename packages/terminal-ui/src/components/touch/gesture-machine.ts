@@ -49,6 +49,7 @@ export class MobileTouchGestureMachine {
   private touchStartX = 0;
   private touchStartY = 0;
   private reporting = false;
+  private alternateMouseScroll = false;
   /** 本次手势已不再是轻点（越过位移容差 / 真的滚动或平移过 / 出现过第二指）；抬指时据此放弃轻点语义 */
   private tapCancelled = false;
 
@@ -85,6 +86,7 @@ export class MobileTouchGestureMachine {
     this.state = 'idle';
     this.touchId = null;
     this.reporting = false;
+    this.alternateMouseScroll = false;
     this.tapCancelled = false;
     this.scroll.resetAccumulator();
     this.pan.reset();
@@ -146,7 +148,7 @@ export class MobileTouchGestureMachine {
   // - 平移视口生效时：视口上挂了 touch-action:none，交还原生等于一条既不平移也不
   //   滚动的死带。
   private bypasses(clientX: number, clientY: number, eventTarget: EventTarget | null): boolean {
-    if (this.reporting || this.panViewportActive()) {
+    if (this.reporting || this.alternateMouseScroll || this.panViewportActive()) {
       return hitsScrollbarElement(clientX, clientY, eventTarget, this.elementFromPoint);
     }
     return shouldBypassCustomScroll(
@@ -177,6 +179,7 @@ export class MobileTouchGestureMachine {
 
       const terminal = this.resolveTerminal();
       this.reporting = Boolean(terminal?.isMouseReporting?.());
+      this.alternateMouseScroll = Boolean(terminal?.isAlternateMouseScrollEnabled?.());
 
       if (this.bypasses(touch.clientX, touch.clientY, event.target)) {
         this.state = 'bypass';
@@ -198,7 +201,10 @@ export class MobileTouchGestureMachine {
 
     // 第二指加入：tap 待定（pending）→ 双指滚轮；
     // wheel 中触点数变化 → 只重锚质心，不产生 delta
-    if (this.state === 'pending') {
+    if (
+      this.state === 'pending' ||
+      (this.alternateMouseScroll && (this.state === 'scroll' || this.state === 'pan'))
+    ) {
       this.state = 'wheel';
       this.scroll.beginWheel(event.touches);
       return;
@@ -394,6 +400,10 @@ export class MobileTouchGestureMachine {
   }
 
   readonly handleTouchCancel = (event: TouchEvent): void => {
+    if (this.state === 'wheel' && event.touches.length > 0) {
+      this.scroll.anchorWheel(event.touches);
+      return;
+    }
     if (this.state === 'select') {
       const terminal = this.resolveTerminal();
       this.selection.end(terminal);

@@ -495,6 +495,10 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
     return !this.disposed && !this.disableStdin && this.input.routingState().mouseReporting;
   }
 
+  isAlternateMouseScrollEnabled(): boolean {
+    return !this.disposed && this.input.isAlternateMouseClickEnabled();
+  }
+
   // 触摸手势 → 鼠标上报（button 恒为左键，mods=0）。返回 false = 模式已关/编码失败，
   // 调用方（useMobileTouch 状态机）据此中止手势。触摸按钮状态由调用方独占维护，
   // 不写 pressedMouseButtons/mouseDragActive（二者被 clearSelectionState 与真实鼠标共享）。

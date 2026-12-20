@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { type Page, expect, test } from '@playwright/test';
+import { type APIRequestContext, type Page, expect, test } from '@playwright/test';
 import { createLocalDevice, focusTerminal } from './helpers/device';
 import { E2E_TMUX_SOCKET, ensureCleanSession, tmux } from './helpers/tmux';
 
@@ -12,6 +12,7 @@ import { E2E_TMUX_SOCKET, ensureCleanSession, tmux } from './helpers/tmux';
 
 const ARROW_ECHO_RE = /\^\[[[O][AB]/;
 const SGR_WHEEL_ECHO_RE = /\^\[\[<6[45];\d+;\d+M/;
+const SGR_ORIGIN_WHEEL_ECHO_RE = /\^\[\[<6[45];1;1M/;
 const WHEEL_MARKER = 'WHEEL_DONE_MARKER';
 
 function createProbeSession(
@@ -140,11 +141,27 @@ test('desktop: wheel on alt screen with mouse reporting still reaches the app as
   }
 });
 
-test('desktop: wheel on codex alt screen without mouse reporting emits SGR wheel reports at pointer coordinates', async ({
-  page,
-  request,
-}) => {
-  const sessionName = `vibeterm-e2e-wheel-codex-${Date.now()}`;
+function parseSgrReports(paneId: string): Array<{ button: number; col: number; row: number }> {
+  const output = tmux(`capture-pane -p -J -t ${paneId}`);
+  return [...output.matchAll(/\^\[\[<(\d+);(\d+);(\d+)M/g)].map((m) => ({
+    button: Number(m[1]),
+    col: Number(m[2]),
+    row: Number(m[3]),
+  }));
+}
+
+async function withCodexProbe(
+  page: Page,
+  request: APIRequestContext,
+  sessionPrefix: string,
+  run: (ctx: {
+    paneId: string;
+    box: { x: number; y: number; width: number; height: number };
+    cols: number;
+    rows: number;
+  }) => Promise<void>
+): Promise<void> {
+  const sessionName = `${sessionPrefix}-${Date.now()}`;
   let deviceId: string | undefined;
   let tempDir: string | undefined;
 
@@ -200,38 +217,112 @@ test('desktop: wheel on codex alt screen without mouse reporting emits SGR wheel
       return { cols: cols as number, rows: rows as number };
     });
 
-    for (const [fraction, deltaY, button] of [
-      [0.3, -40, 64],
-      [0.65, 40, 65],
-    ] as const) {
-      await page.mouse.move(box.x + box.width * fraction, box.y + box.height * fraction);
-      await page.mouse.wheel(0, deltaY);
-      await page.mouse.wheel(0, deltaY);
-
-      const expectedCol = Math.round(fraction * cols);
-      const expectedRow = Math.round(fraction * rows);
-      await expect
-        .poll(
-          () => {
-            const output = tmux(`capture-pane -p -J -t ${paneId}`);
-            return [...output.matchAll(/\^\[\[<(\d+);(\d+);(\d+)M/g)].filter(
-              (m) =>
-                Number(m[1]) === button &&
-                Math.abs(Number(m[2]) - expectedCol) <= 2 &&
-                Math.abs(Number(m[3]) - expectedRow) <= 2
-            ).length;
-          },
-          { timeout: 10_000 }
-        )
-        .toBeGreaterThanOrEqual(2);
-    }
+    await run({ paneId, box, cols, rows });
 
     const output = tmux(`capture-pane -p -J -t ${paneId}`);
-    expect(output).not.toMatch(/\^\[\[<6[45];1;1M/);
+    expect(output).not.toMatch(SGR_ORIGIN_WHEEL_ECHO_RE);
     expect(output).not.toMatch(ARROW_ECHO_RE);
   } finally {
     if (deviceId) await request.delete(`/api/devices/${deviceId}`);
     ensureCleanSession(sessionName);
     if (tempDir) rmSync(tempDir, { recursive: true, force: true });
   }
+}
+
+test('desktop: wheel on codex alt screen without mouse reporting emits SGR wheel reports at pointer coordinates', async ({
+  page,
+  request,
+}) => {
+  await withCodexProbe(
+    page,
+    request,
+    'vibeterm-e2e-wheel-codex',
+    async ({ paneId, box, cols, rows }) => {
+      for (const [fraction, deltaY, button] of [
+        [0.3, -40, 64],
+        [0.65, 40, 65],
+      ] as const) {
+        await page.mouse.move(box.x + box.width * fraction, box.y + box.height * fraction);
+        await page.mouse.wheel(0, deltaY);
+        await page.mouse.wheel(0, deltaY);
+
+        const expectedCol = Math.round(fraction * cols);
+        const expectedRow = Math.round(fraction * rows);
+        await expect
+          .poll(
+            () =>
+              parseSgrReports(paneId).filter(
+                (r) =>
+                  r.button === button &&
+                  Math.abs(r.col - expectedCol) <= 2 &&
+                  Math.abs(r.row - expectedRow) <= 2
+              ).length,
+            { timeout: 10_000 }
+          )
+          .toBeGreaterThanOrEqual(2);
+      }
+    }
+  );
+});
+
+test.describe('mobile: codex alt screen touch scroll', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('mobile: touch swipe on codex alt screen without mouse reporting emits 64/65 SGR at non-origin coordinates', async ({
+    page,
+    request,
+  }) => {
+    await withCodexProbe(
+      page,
+      request,
+      'vibeterm-e2e-touch-codex',
+      async ({ paneId, box, cols, rows }) => {
+        const cdp = await page.context().newCDPSession(page);
+        for (const [xFraction, yFrom, yTo, button] of [
+          [0.4, 0.25, 0.65, 64],
+          [0.94, 0.7, 0.3, 65],
+        ] as const) {
+          const x = box.x + box.width * xFraction;
+          const startY = box.y + box.height * yFrom;
+          const endY = box.y + box.height * yTo;
+          const steps = 8;
+          for (let step = 0; step <= steps; step += 1) {
+            await cdp.send('Input.dispatchTouchEvent', {
+              type: step === 0 ? 'touchStart' : 'touchMove',
+              touchPoints: [{ x, y: startY + ((endY - startY) * step) / steps }],
+            });
+          }
+          await cdp.send('Input.dispatchTouchEvent', {
+            type: 'touchEnd',
+            touchPoints: [],
+          });
+
+          const expectedCol = Math.round(xFraction * cols);
+          const minRow = Math.max(2, Math.floor(Math.min(yFrom, yTo) * rows) - 1);
+          const maxRow = Math.ceil(Math.max(yFrom, yTo) * rows) + 1;
+          await expect
+            .poll(
+              () =>
+                new Set(
+                  parseSgrReports(paneId)
+                    .filter(
+                      (r) =>
+                        r.button === button &&
+                        r.col > 1 &&
+                        r.row > 1 &&
+                        Math.abs(r.col - expectedCol) <= 2 &&
+                        r.row >= minRow &&
+                        r.row <= maxRow
+                    )
+                    .map((r) => r.row)
+                ).size,
+              { timeout: 10_000 }
+            )
+            .toBeGreaterThanOrEqual(2);
+        }
+
+        expect(tmux(`capture-pane -p -J -t ${paneId}`)).not.toMatch(/\^\[\[<0;\d+;\d+[Mm]/);
+      }
+    );
+  });
 });

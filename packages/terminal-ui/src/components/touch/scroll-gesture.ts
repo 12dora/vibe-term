@@ -46,6 +46,9 @@ interface VelocitySample {
 
 interface FlingContext {
   resolveTerminal: ResolveTerminal;
+  terminal: TerminalScroller;
+  mouseReporting: boolean;
+  alternateMouseScroll: boolean;
   clientX: number;
   clientY: number;
 }
@@ -129,9 +132,16 @@ export class TouchScrollGesture {
     this.wheelCentroidY = touchCentroidY(touches);
   }
 
+  private clearFlingState(): void {
+    this.samples = [];
+    this.lastScrollContext = null;
+    this.scrolledDuringGesture = false;
+  }
+
   beginWheel(touches: TouchPointList): void {
     this.cancelFling();
     this.pendingPixelDelta = 0;
+    this.clearFlingState();
     this.anchorWheel(touches);
   }
 
@@ -147,7 +157,7 @@ export class TouchScrollGesture {
     this.lastScrollContext = null;
     if (!context || !this.scrolledDuringGesture) return;
     this.scrolledDuringGesture = false;
-    if (this.prefersReducedMotion()) return;
+    if (this.prefersReducedMotion() || !this.flingTargetMatches(context)) return;
 
     const velocity = flingVelocityPerFrame(samples, this.now());
     if (Math.abs(velocity) < FLING_MIN_START_VELOCITY_PX) return;
@@ -178,10 +188,35 @@ export class TouchScrollGesture {
     this.flingHandle = handle;
   }
 
+  private captureFlingContext(
+    resolveTerminal: ResolveTerminal,
+    terminal: TerminalScroller,
+    clientX: number,
+    clientY: number
+  ): FlingContext {
+    return {
+      resolveTerminal,
+      terminal,
+      mouseReporting: Boolean(terminal.isMouseReporting?.()),
+      alternateMouseScroll: Boolean(terminal.isAlternateMouseScrollEnabled?.()),
+      clientX,
+      clientY,
+    };
+  }
+
+  private flingTargetMatches(context: FlingContext): boolean {
+    const terminal = context.resolveTerminal();
+    return (
+      terminal !== null &&
+      terminal === context.terminal &&
+      Boolean(terminal.isMouseReporting?.()) === context.mouseReporting &&
+      Boolean(terminal.isAlternateMouseScrollEnabled?.()) === context.alternateMouseScroll
+    );
+  }
+
   private stepFling(): void {
     const context = this.flingContext;
-    if (!context) return;
-    if (!context.resolveTerminal()) {
+    if (!context || !this.flingTargetMatches(context)) {
       this.cancelFling();
       return;
     }
@@ -205,8 +240,8 @@ export class TouchScrollGesture {
     this.scheduleFlingFrame();
   }
 
-  // 累积像素 → 整行喂给 handleViewportGesture（上报模式下由终端编码为滚轮 64/65，
-  // 非上报模式走本地滚动、alt 屏吞掉——touch 分支的 gestureToLines 无亚行累积，必须传整行像素）
+  // 累积像素 → 整行喂给 handleViewportGesture（上报模式下由终端编码为滚轮 64/65；非上报模式
+  // 主屏走本地滚动，alt 屏按 alternateMouse 走滚轮回退或吞掉——touch 分支无亚行累积，须传整行像素）
   private feedViewportGesture(
     terminal: TerminalScroller,
     deltaY: number,
@@ -281,12 +316,21 @@ export class TouchScrollGesture {
     if (!terminal) {
       return this.scrollDomFallback(deltaY);
     }
-    this.lastScrollContext = { resolveTerminal, clientX, clientY };
     const outcome =
       typeof terminal.handleViewportGesture === 'function'
         ? this.feedViewportGesture(terminal, deltaY, clientX, clientY)
         : this.scrollLinesDirect(terminal, deltaY);
-    if (outcome.didScroll) this.scrolledDuringGesture = true;
+    if (outcome.didScroll) {
+      this.scrolledDuringGesture = true;
+      this.lastScrollContext = this.captureFlingContext(
+        resolveTerminal,
+        terminal,
+        clientX,
+        clientY
+      );
+    } else if (outcome.boundaryReached) {
+      this.clearFlingState();
+    }
     return outcome;
   }
 

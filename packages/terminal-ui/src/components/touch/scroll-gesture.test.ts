@@ -165,6 +165,19 @@ function alwaysScrollingTerminal(): { terminal: TerminalScroller; amounts: numbe
   return { terminal, amounts };
 }
 
+function viewportTerminal(accept: boolean, isAlt?: () => boolean) {
+  const fed: number[] = [];
+  const terminal: TerminalScroller = {
+    scrollLines: () => accept,
+    isAlternateMouseScrollEnabled: isAlt,
+    handleViewportGesture: ({ deltaY }) => {
+      fed.push(deltaY);
+      return accept;
+    },
+  };
+  return { terminal, fed };
+}
+
 interface FlingHarness {
   gesture: TouchScrollGesture;
   frames: FakeFrames;
@@ -175,7 +188,10 @@ interface FlingHarness {
   swipeUp: (steps: number, pxPerStep: number, msPerStep: number) => void;
 }
 
-function createFlingHarness(prefersReducedMotion = false): FlingHarness {
+function createFlingHarness(
+  prefersReducedMotion = false,
+  resolveTerminal?: () => TerminalScroller | null
+): FlingHarness {
   const frames = fakeFrames();
   const clock = fakeClock();
   const { terminal, amounts } = alwaysScrollingTerminal();
@@ -184,7 +200,7 @@ function createFlingHarness(prefersReducedMotion = false): FlingHarness {
     now: clock.now,
     prefersReducedMotion: () => prefersReducedMotion,
   });
-  const resolve = () => terminal;
+  const resolve = resolveTerminal ?? (() => terminal);
 
   return {
     gesture,
@@ -389,6 +405,58 @@ describe('TouchScrollGesture 的抬指惯性', () => {
     gesture.endGesture();
 
     expect(amounts.length).toBe(duringGesture);
+  });
+
+  test('被拒绝的触摸滚动（handleViewportGesture 返回 false）不产生惯性', () => {
+    const { terminal, fed } = viewportTerminal(false);
+    const { gesture, frames, swipeUp } = createFlingHarness(false, () => terminal);
+    swipeUp(6, 40, 16);
+    expect(fed.length).toBeGreaterThan(0);
+    gesture.endGesture();
+    expect(frames.pending()).toBe(0);
+  });
+
+  test('先滚过、抬指前撞边被拒绝时不产生惯性', () => {
+    let accept = true;
+    const terminal: TerminalScroller = {
+      scrollLines: () => accept,
+      handleViewportGesture: () => accept,
+    };
+    const { gesture, frames, clock, swipeUp } = createFlingHarness(false, () => terminal);
+    swipeUp(6, 40, 16);
+
+    accept = false;
+    clock.advance(16);
+    const delta = gesture.takeVerticalDelta(320);
+    const outcome = gesture.applyVerticalDelta(() => terminal, delta, 10, 320);
+    expect(outcome?.boundaryReached).toBe(true);
+
+    gesture.endGesture();
+    expect(frames.pending()).toBe(0);
+  });
+
+  test.each([
+    ['启用备用屏滚轮', false, false],
+    ['关闭备用屏滚轮', true, false],
+    ['切换终端实例', true, true],
+  ] as const)('惯性中%s时当帧取消惯性，不再触发滚动', (_label, initialAlt, switchTerminal) => {
+    let alternate = initialAlt;
+    const isAlt = () => alternate;
+    const first = viewportTerminal(true, isAlt);
+    const second = viewportTerminal(true, isAlt);
+    let active = first.terminal;
+    const { gesture, frames, swipeUp } = createFlingHarness(false, () => active);
+    swipeUp(6, 40, 16);
+    gesture.endGesture();
+    expect(frames.pending()).toBe(1);
+
+    const beforeSwitch = first.fed.length;
+    if (switchTerminal) active = second.terminal;
+    else alternate = !initialAlt;
+    frames.runFrame();
+    expect(frames.pending()).toBe(0);
+    expect(first.fed.length).toBe(beforeSwitch);
+    expect(second.fed).toEqual([]);
   });
 });
 

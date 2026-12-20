@@ -362,7 +362,7 @@ describe('TerminalInputBridge 滚轮上报的合并窗口', () => {
         clientX: 40,
         clientY: 30,
       })
-    ).toBeTrue();
+    ).toBeFalse();
     expect(alt.emitted).toEqual([]);
     expect(alt.scrolled).toEqual([]);
     expect(alt.mouseCalls).toEqual([]);
@@ -899,33 +899,42 @@ test('备用屏只向明确支持滚轮的前台应用发送纵向 SGR，切换�
 });
 
 describe('备用屏滚轮坐标（alternateMouse）', () => {
-  test('不同位置重复上下滚轮与多行上报均携带真实 1-based 坐标并受视口行数上限约束', () => {
-    const h = createHarness(new Set([1049]), undefined, { alternateMouse: () => true });
+  for (const source of ['wheel', 'touch'] as const) {
+    test(`不同位置重复上下滚轮与多行上报均携带真实 1-based 坐标并受视口行数上限约束（${source}）`, () => {
+      const h = createHarness(new Set([1049]), undefined, { alternateMouse: () => true });
 
-    expect(
-      h.bridge.handleViewportGesture(wheel(0, -CELL_HEIGHT, { clientX: 90, clientY: 80 }))
-    ).toBeTrue();
-    h.clock.advance(20);
-    expect(
-      h.bridge.handleViewportGesture(wheel(0, -CELL_HEIGHT * 3, { clientX: 275, clientY: 195 }))
-    ).toBeTrue();
-    h.clock.advance(20);
-    expect(
-      h.bridge.handleViewportGesture(wheel(0, CELL_HEIGHT, { clientX: 450, clientY: 320 }))
-    ).toBeTrue();
-    h.clock.advance(20);
-    expect(
-      h.bridge.handleViewportGesture(wheel(0, CELL_HEIGHT * 40, { clientX: 90, clientY: 80 }))
-    ).toBeTrue();
+      expect(
+        h.bridge.handleViewportGesture(wheel(0, -CELL_HEIGHT, { source, clientX: 90, clientY: 80 }))
+      ).toBeTrue();
+      h.clock.advance(20);
+      expect(
+        h.bridge.handleViewportGesture(
+          wheel(0, -CELL_HEIGHT * 3, { source, clientX: 275, clientY: 195 })
+        )
+      ).toBeTrue();
+      h.clock.advance(20);
+      expect(
+        h.bridge.handleViewportGesture(
+          wheel(0, CELL_HEIGHT, { source, clientX: 450, clientY: 320 })
+        )
+      ).toBeTrue();
+      h.clock.advance(20);
+      expect(
+        h.bridge.handleViewportGesture(
+          wheel(0, CELL_HEIGHT * 40, { source, clientX: 90, clientY: 80 })
+        )
+      ).toBeTrue();
 
-    expect(h.emitted).toEqual([
-      '\x1b[<64;11;6M',
-      '\x1b[<64;31;13M'.repeat(3),
-      '\x1b[<65;51;21M',
-      '\x1b[<65;11;6M'.repeat(24),
-    ]);
-    expect(h.scrolled).toEqual([]);
-  });
+      expect(h.emitted).toEqual([
+        '\x1b[<64;11;6M',
+        '\x1b[<64;31;13M'.repeat(3),
+        '\x1b[<65;51;21M',
+        '\x1b[<65;11;6M'.repeat(24),
+      ]);
+      expect(h.scrolled).toEqual([]);
+      expect(h.mouseCalls).toEqual([]);
+    });
+  }
 
   test('按屏幕偏移、小数 cell 尺寸、视口夹取与亚格累积生成与备用屏单击一致的坐标', () => {
     const h = createHarness(new Set([1049]), undefined, {
@@ -969,6 +978,9 @@ describe('备用屏滚轮坐标（alternateMouse）', () => {
       { clientX: 100, clientY: 425 },
     ]) {
       expect(bounds.bridge.handleViewportGesture(wheel(0, -CELL_HEIGHT, point))).toBeTrue();
+      expect(
+        bounds.bridge.handleViewportGesture(wheel(0, -CELL_HEIGHT, { source: 'touch', ...point }))
+      ).toBeFalse();
     }
     expect(
       bounds.bridge.handleViewportGesture(wheel(0, -10, { clientX: 200, clientY: 100 }))
@@ -981,6 +993,7 @@ describe('备用屏滚轮坐标（alternateMouse）', () => {
       screenBounds: () => null,
     });
     expect(noBounds.bridge.handleViewportGesture(wheel(0, -CELL_HEIGHT))).toBeTrue();
+    expect(noBounds.bridge.handleViewportGesture(touch(-CELL_HEIGHT))).toBeFalse();
     expect(noBounds.emitted).toEqual([]);
 
     const badCell = createHarness(new Set([1049]), undefined, {
@@ -988,6 +1001,7 @@ describe('备用屏滚轮坐标（alternateMouse）', () => {
       cellDimensions: () => ({ width: 0, height: CELL_HEIGHT }),
     });
     expect(badCell.bridge.handleViewportGesture(wheel(0, -CELL_HEIGHT))).toBeTrue();
+    expect(badCell.bridge.handleViewportGesture(touch(-CELL_HEIGHT))).toBeFalse();
     expect(badCell.emitted).toEqual([]);
 
     const disabled = createHarness(new Set([1049]), undefined, {
@@ -995,6 +1009,7 @@ describe('备用屏滚轮坐标（alternateMouse）', () => {
       isInputDisabled: () => true,
     });
     expect(disabled.bridge.handleViewportGesture(wheel(0, -CELL_HEIGHT))).toBeTrue();
+    expect(disabled.bridge.handleViewportGesture(touch(-CELL_HEIGHT))).toBeFalse();
     expect(disabled.emitted).toEqual([]);
 
     const shell = createHarness(new Set(), undefined, { alternateMouse: () => true });

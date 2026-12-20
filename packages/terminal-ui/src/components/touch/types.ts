@@ -28,6 +28,7 @@ export interface TerminalScroller {
   updateTouchSelection?: (clientX: number, clientY: number) => void;
   endTouchSelection?: () => void;
   isMouseReporting?: () => boolean;
+  isAlternateMouseScrollEnabled?: () => boolean;
   sendTouchMouseEvent?: (event: {
     action: 'press' | 'motion' | 'release';
     clientX: number;

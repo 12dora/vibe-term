@@ -405,12 +405,12 @@ export class TerminalInputBridge {
   // 备用屏没有本地历史。只有明确支持的应用才发滚轮，不合成方向键。
   private alternateScroll(gesture: GhosttyViewportGesture, deltaY: number): boolean {
     const cell =
-      gesture.source === 'wheel' && !this.host.isInputDisabled() && this.host.alternateMouse?.()
+      !this.host.isInputDisabled() && this.host.alternateMouse?.()
         ? alternateMouseCell(this.host, gesture)
         : null;
     if (!cell) {
       this.wheel.y.pixels = 0;
-      return true;
+      return gesture.source === 'wheel';
     }
     const lines = this.gestureToLines(gesture, deltaY);
     if (lines) this.mouseReports.push(alternateWheelReport(lines, this.host.viewportRows(), cell));
