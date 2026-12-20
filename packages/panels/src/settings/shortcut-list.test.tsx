@@ -16,15 +16,33 @@ type CapturedInput = {
   onBlur?: () => void;
 };
 
+type CapturedButton = {
+  'data-testid'?: string;
+  'aria-label'?: string;
+  onClick?: () => void;
+};
+
 const realInput = (await import('@vibeterm/ui/input')) as unknown as Record<string, unknown>;
 const RealInput = realInput.Input as ComponentType<CapturedInput>;
 const captured: CapturedInput[] = [];
+
+const realButton = (await import('@vibeterm/ui/button')) as unknown as Record<string, unknown>;
+const RealButton = realButton.Button as ComponentType<CapturedButton>;
+const capturedButtons: CapturedButton[] = [];
 
 mock.module('@vibeterm/ui/input', () => ({
   ...realInput,
   Input: (props: CapturedInput) => {
     captured.push(props);
     return <RealInput {...props} />;
+  },
+}));
+
+mock.module('@vibeterm/ui/button', () => ({
+  ...realButton,
+  Button: (props: CapturedButton) => {
+    capturedButtons.push(props);
+    return <RealButton {...props} />;
   },
 }));
 
@@ -44,8 +62,12 @@ const ITEMS: TerminalShortcutItem[] = [
   { id: 'b', type: 'action', action: 'toggleKeyboard', label: '' },
 ];
 
-function renderList(onLabelChange: (id: string, label: string) => void): CapturedInput[] {
+function renderList(
+  onLabelChange: (id: string, label: string) => void,
+  onEditKeyboard: (id: string) => void = () => undefined
+): { inputs: CapturedInput[]; buttons: CapturedButton[] } {
   captured.length = 0;
+  capturedButtons.length = 0;
   renderToStaticMarkup(
     <I18nextProvider i18n={i18n}>
       <ShortcutList
@@ -53,11 +75,12 @@ function renderList(onLabelChange: (id: string, label: string) => void): Capture
         onReorder={() => undefined}
         onLabelChange={onLabelChange}
         onPayloadChange={() => undefined}
+        onEditKeyboard={onEditKeyboard}
         onRemove={() => undefined}
       />
     </I18nextProvider>
   );
-  return captured.slice();
+  return { inputs: captured.slice(), buttons: capturedButtons.slice() };
 }
 
 function labelInput(inputs: CapturedInput[], id: string): CapturedInput {
@@ -69,10 +92,7 @@ function labelInput(inputs: CapturedInput[], id: string): CapturedInput {
 describe('ShortcutList 的 label 输入框', () => {
   test('每次击键只改本地草稿，不回写数据层', () => {
     const commits: Array<[string, string]> = [];
-    const input = labelInput(
-      renderList((id, label) => commits.push([id, label])),
-      'a'
-    );
+    const input = labelInput(renderList((id, label) => commits.push([id, label])).inputs, 'a');
     expect(input.value).toBe('ESC');
     input.onChange?.({ target: { value: 'ES' } });
     input.onChange?.({ target: { value: 'E' } });
@@ -82,24 +102,42 @@ describe('ShortcutList 的 label 输入框', () => {
 
   test('失焦提交一次', () => {
     const commits: Array<[string, string]> = [];
-    const input = labelInput(
-      renderList((id, label) => commits.push([id, label])),
-      'a'
-    );
+    const input = labelInput(renderList((id, label) => commits.push([id, label])).inputs, 'a');
     input.onBlur?.();
     expect(commits).toEqual([['a', 'ESC']]);
   });
 
   test('action 行的 label 走同一套草稿', () => {
     const commits: Array<[string, string]> = [];
-    const input = labelInput(
-      renderList((id, label) => commits.push([id, label])),
-      'b'
-    );
+    const input = labelInput(renderList((id, label) => commits.push([id, label])).inputs, 'b');
     expect(input.value).toBe('');
     input.onChange?.({ target: { value: '键盘' } });
     expect(commits).toEqual([]);
     input.onBlur?.();
     expect(commits).toEqual([['b', '']]);
+  });
+});
+
+describe('ShortcutList 的虚拟键盘编辑入口', () => {
+  test('仅 send 行渲染可访问的键盘编辑按钮并保留手动 payload 输入框', () => {
+    const editedIds: string[] = [];
+    const { inputs, buttons } = renderList(
+      () => undefined,
+      (id) => editedIds.push(id)
+    );
+
+    expect(inputs.some((props) => props['data-testid'] === 'shortcut-editor-payload-a')).toBe(true);
+
+    const sendEditBtn = buttons.find(
+      (props) => props['data-testid'] === 'shortcut-keyboard-edit-a'
+    );
+    expect(sendEditBtn).toBeDefined();
+    expect(sendEditBtn?.['aria-label']).toBe(i18n.t('settings.terminal.shortcuts.keyboard.edit'));
+    sendEditBtn?.onClick?.();
+    expect(editedIds).toEqual(['a']);
+
+    expect(buttons.some((props) => props['data-testid'] === 'shortcut-keyboard-edit-b')).toBe(
+      false
+    );
   });
 });

@@ -1,14 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { TerminalShortcutItem } from '@vibeterm/shared';
+import { DEFAULT_TERMINAL_SHORTCUTS, type TerminalShortcutItem } from '@vibeterm/shared';
 
 import {
   appendActionShortcut,
   appendSendShortcut,
+  applyShortcutKeyboardConfirm,
   defaultShortcutDraft,
+  isAutomaticShortcutLabel,
   isShortcutDraftDirty,
   removeShortcut,
   reorderShortcuts,
+  replaceSendShortcut,
   sameShortcutItems,
   setShortcutLabel,
   setShortcutPayload,
@@ -212,5 +215,128 @@ describe('shouldAdoptServerShortcuts', () => {
     const baseline = { items: removeShortcut(baseItems, 'c'), useIcons: false };
     const draft = { items: setShortcutLabel(baseline.items, 'a', 'Esc'), useIcons: false };
     expect(shouldAdoptServerShortcuts(server, baseline, draft)).toBe(false);
+  });
+
+  test('选择器打开期间暂缓采纳，取消后采纳远端更新，确认编辑后保留本地脏草稿', () => {
+    const baseline = { items: baseItems, useIcons: false };
+    const remoteDeleted = { items: removeShortcut(baseItems, 'b'), useIcons: false };
+
+    expect(shouldAdoptServerShortcuts(remoteDeleted, baseline, baseline, true)).toBe(false);
+    expect(shouldAdoptServerShortcuts(remoteDeleted, baseline, baseline, false)).toBe(true);
+
+    const edited = {
+      items: applyShortcutKeyboardConfirm(
+        baseline.items,
+        { mode: 'edit', id: 'b' },
+        { label: 'CTRL-Z', payload: '\x1a' }
+      ),
+      useIcons: false,
+    };
+    expect(shouldAdoptServerShortcuts(remoteDeleted, baseline, edited, false)).toBe(false);
+  });
+});
+
+describe('isAutomaticShortcutLabel', () => {
+  test('所有内置默认 send 项（含 SHIFT-TAB）均为标准自动标签', () => {
+    for (const item of DEFAULT_TERMINAL_SHORTCUTS) {
+      if (item.type !== 'send') continue;
+      expect(isAutomaticShortcutLabel(item.label, item.payload)).toBe(true);
+    }
+  });
+
+  test('识别 keyEventToTerminalSequence 产出的标准标签与空/回退标签', () => {
+    expect(isAutomaticShortcutLabel('CTRL-Z', '\x1a')).toBe(true);
+    expect(isAutomaticShortcutLabel('ALT-B', '\x1bb')).toBe(true);
+    expect(isAutomaticShortcutLabel('ALT-X', '\x1bX')).toBe(true);
+    expect(isAutomaticShortcutLabel('ALT--', '\x1b-')).toBe(true);
+    expect(isAutomaticShortcutLabel('CTRL-→', '\x1b[1;5C')).toBe(true);
+    expect(isAutomaticShortcutLabel('CTRL-SHIFT-↑', '\x1b[1;6A')).toBe(true);
+    expect(isAutomaticShortcutLabel('SHIFT-Tab', '\x1b[Z')).toBe(true);
+    expect(isAutomaticShortcutLabel('PgUp', '\x1b[5~')).toBe(true);
+    expect(isAutomaticShortcutLabel('F5', '\x1b[15~')).toBe(true);
+    expect(isAutomaticShortcutLabel('CTRL-[', '\x1b')).toBe(true);
+    expect(isAutomaticShortcutLabel('Space', ' ')).toBe(true);
+    expect(isAutomaticShortcutLabel('a', 'a')).toBe(true);
+    expect(isAutomaticShortcutLabel('', '\x03')).toBe(true);
+    expect(isAutomaticShortcutLabel('   ', '\x03')).toBe(true);
+  });
+
+  test('自定义标签与不匹配的标签不被视为自动标签', () => {
+    expect(isAutomaticShortcutLabel('中断', '\x03')).toBe(false);
+    expect(isAutomaticShortcutLabel('Kill', '\x03')).toBe(false);
+    expect(isAutomaticShortcutLabel('Esc', '\x1b')).toBe(false);
+    expect(isAutomaticShortcutLabel('Ctrl-C', '\x03')).toBe(false);
+    expect(isAutomaticShortcutLabel('Run', 'npm test\r')).toBe(false);
+    expect(isAutomaticShortcutLabel('ls', 'ls')).toBe(false);
+    expect(isAutomaticShortcutLabel('CTRL-C', '\x04')).toBe(false);
+  });
+});
+
+describe('replaceSendShortcut', () => {
+  test('原位替换 payload，保留 id 与顺序；标准自动标签同步更新', () => {
+    const items: TerminalShortcutItem[] = [
+      send('first', 'ESC', '\x1b'),
+      send('shift-tab', 'SHIFT-TAB', '\x1b[Z'),
+      send('last', 'TAB', '\t'),
+    ];
+    const next = replaceSendShortcut(items, 'shift-tab', { label: 'CTRL-Z', payload: '\x1a' });
+    expect(next.map((item) => item.id)).toEqual(['first', 'shift-tab', 'last']);
+    expect(next[1]).toEqual({ id: 'shift-tab', type: 'send', label: 'CTRL-Z', payload: '\x1a' });
+    expect(next[0]).toBe(items[0]);
+    expect(next[2]).toBe(items[2]);
+  });
+
+  test('自定义标签（含与 payload 相同的多字符标签）在替换 payload 时保持不变', () => {
+    const items: TerminalShortcutItem[] = [
+      send('a', '中断', '\x03'),
+      send('b', 'ls', 'ls'),
+      send('c', 'Esc', '\x1b'),
+    ];
+    const next = replaceSendShortcut(items, 'a', { label: 'CTRL-Z', payload: '\x1a' });
+    expect(next[0]).toEqual({ id: 'a', type: 'send', label: '中断', payload: '\x1a' });
+    expect(next[1]).toBe(items[1]);
+    expect(next[2]).toBe(items[2]);
+
+    const nextCustom = replaceSendShortcut(items, 'b', { label: 'CTRL-Z', payload: '\x1a' });
+    expect(nextCustom[1]).toEqual({ id: 'b', type: 'send', label: 'ls', payload: '\x1a' });
+  });
+
+  test('不修改 action 行，也不接受空 payload', () => {
+    const items: TerminalShortcutItem[] = [
+      { id: 'act', type: 'action', action: 'paste', label: '' },
+      send('a', 'ESC', '\x1b'),
+    ];
+    expect(replaceSendShortcut(items, 'act', { label: 'CTRL-C', payload: '\x03' })[0]).toBe(
+      items[0]
+    );
+    expect(replaceSendShortcut(items, 'a', { label: 'X', payload: '' })).toBe(items);
+  });
+});
+
+describe('applyShortcutKeyboardConfirm', () => {
+  test('add 模式追加新 send 项，edit 模式原位更新，并使草稿进入 dirty', () => {
+    const baseline = { items: baseItems, useIcons: false };
+
+    const added = applyShortcutKeyboardConfirm(
+      baseItems,
+      { mode: 'add' },
+      { label: 'CTRL-Z', payload: '\x1a' },
+      () => 'new-1'
+    );
+    expect(added).toHaveLength(4);
+    expect(added[3]).toEqual({ id: 'new-1', type: 'send', label: 'CTRL-Z', payload: '\x1a' });
+    expect(isShortcutDraftDirty({ items: added, useIcons: false }, baseline)).toBe(true);
+
+    const edited = applyShortcutKeyboardConfirm(
+      added,
+      { mode: 'edit', id: 'b' },
+      { label: 'ALT-B', payload: '\x1bb' }
+    );
+    expect(edited.map((item) => item.id)).toEqual(['a', 'b', 'c', 'new-1']);
+    expect(edited[1]).toEqual({ id: 'b', type: 'send', label: 'ALT-B', payload: '\x1bb' });
+
+    expect(
+      applyShortcutKeyboardConfirm(baseItems, null, { label: 'CTRL-Z', payload: '\x1a' })
+    ).toBe(baseItems);
   });
 });

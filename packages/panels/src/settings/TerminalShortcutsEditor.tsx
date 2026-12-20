@@ -3,6 +3,7 @@ import { RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { ShortcutAddPanel } from './shortcut-add-panel';
+import { ShortcutKeyboard } from './shortcut-keyboard';
 import { ShortcutList } from './shortcut-list';
 import { ShortcutIconsToggle, ShortcutPreview } from './shortcut-preview';
 import {
@@ -72,18 +73,31 @@ export function TerminalShortcutsEditor(props: TerminalShortcutsEditorProps = {}
   }
 
   return (
-    <div className="space-y-5" data-testid="terminal-shortcuts-editor">
+    <div className="space-y-5" data-testid="terminal-shortcuts-editor" inert={model.isSaving}>
       <ShortcutPreview items={model.items} useIcons={model.useIcons} />
       <ShortcutIconsToggle useIcons={model.useIcons} onChange={model.setUseIcons} />
       <ShortcutList
         items={model.items}
         onLabelChange={model.updateLabel}
         onPayloadChange={model.updatePayload}
+        onEditKeyboard={model.keyboardPicker.openEdit}
         onRemove={model.removeItem}
         onReorder={model.reorder}
       />
-      <ShortcutAddPanel form={model.addForm} onAddAction={model.addAction} />
+      <ShortcutAddPanel
+        form={model.addForm}
+        onAddAction={model.addAction}
+        onOpenKeyboard={model.keyboardPicker.openAdd}
+      />
       <ShortcutsFooter model={model} />
+      {model.keyboardPicker.open && (
+        <ShortcutKeyboard
+          open={model.keyboardPicker.open}
+          editing={model.keyboardPicker.editing}
+          onOpenChange={model.keyboardPicker.onOpenChange}
+          onConfirm={model.keyboardPicker.onConfirm}
+        />
+      )}
     </div>
   );
 }

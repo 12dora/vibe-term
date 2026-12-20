@@ -15,7 +15,11 @@ import {
   type UpdateTerminalShortcutSettingsRequest,
 } from '@vibeterm/shared';
 import { useRuntime } from '@vibeterm/stores/react';
-import { keyEventToTerminalSequence, parseEscapeSequence } from '@vibeterm/terminal-ui';
+import {
+  type CapturedShortcut,
+  keyEventToTerminalSequence,
+  parseEscapeSequence,
+} from '@vibeterm/terminal-ui';
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
@@ -27,6 +31,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { SETTINGS_STALE_MS } from './settings-query';
+import { ARROW_ROW, BOTTOM_ACTION_ROW, PAGE_ROWS } from './shortcut-keyboard-model';
 
 export interface ShortcutDraftSnapshot {
   items: TerminalShortcutItem[];
@@ -76,9 +81,11 @@ export function isShortcutDraftDirty(
 export function shouldAdoptServerShortcuts(
   server: ShortcutDraftSnapshot,
   baseline: ShortcutDraftSnapshot | null,
-  draft: ShortcutDraftSnapshot
+  draft: ShortcutDraftSnapshot,
+  deferAdopt = false
 ): boolean {
   if (!baseline) return true;
+  if (deferAdopt) return false;
   if (!isShortcutDraftDirty(server, baseline)) return false;
   return !isShortcutDraftDirty(draft, baseline);
 }
@@ -136,6 +143,85 @@ export function appendActionShortcut(
   return [...items, { id, type: 'action', action, label: '' }];
 }
 
+export type ShortcutKeyboardTarget = { mode: 'add' } | { mode: 'edit'; id: string };
+
+let encoderLabelToKey: Map<string, string> | null = null;
+
+function getEncoderLabelToKey(): Map<string, string> {
+  if (encoderLabelToKey) return encoderLabelToKey;
+  const map = new Map<string, string>();
+  for (const row of [...Object.values(PAGE_ROWS).flat(), ARROW_ROW, BOTTOM_ACTION_ROW]) {
+    for (const { rawKey } of row.keys) {
+      const base = keyEventToTerminalSequence({ key: rawKey });
+      if (base && !map.has(base.label)) map.set(base.label, rawKey);
+    }
+  }
+  encoderLabelToKey = map;
+  return map;
+}
+
+export function isAutomaticShortcutLabel(label: string, payload: string | undefined): boolean {
+  if (!label.trim()) return true;
+  if (!payload) return false;
+  if (
+    (label === payload && label.length === 1) ||
+    DEFAULT_TERMINAL_SHORTCUTS.some(
+      (item) => item.type === 'send' && item.label === label && item.payload === payload
+    )
+  ) {
+    return true;
+  }
+
+  const match = /^(CTRL-)?(ALT-)?(CMD-)?(SHIFT-)?(.+)$/.exec(label);
+  const base = match?.[5];
+  if (!match || !base) return false;
+
+  const mapped = getEncoderLabelToKey().get(base);
+  const keys = new Set<string>(mapped !== undefined ? [mapped] : []);
+  if (base.length === 1) {
+    keys.add(base).add(base.toLowerCase()).add(base.toUpperCase());
+  }
+  const mods = {
+    ctrlKey: Boolean(match[1]),
+    altKey: Boolean(match[2]),
+    metaKey: Boolean(match[3]),
+    shiftKey: Boolean(match[4]),
+  };
+  return [...keys].some((key) => {
+    const seq = keyEventToTerminalSequence({ key, ...mods });
+    return seq !== null && seq.label === label && seq.payload === payload;
+  });
+}
+
+export function replaceSendShortcut(
+  items: TerminalShortcutItem[],
+  id: string,
+  shortcut: CapturedShortcut
+): TerminalShortcutItem[] {
+  if (!shortcut.payload) return items;
+  return items.map((item) => {
+    if (item.id !== id || item.type !== 'send') return item;
+    const nextLabel = isAutomaticShortcutLabel(item.label, item.payload)
+      ? shortcut.label || shortcut.payload
+      : item.label;
+    if (nextLabel === item.label && shortcut.payload === item.payload) return item;
+    return { ...item, label: nextLabel, payload: shortcut.payload };
+  });
+}
+
+export function applyShortcutKeyboardConfirm(
+  items: TerminalShortcutItem[],
+  target: ShortcutKeyboardTarget | null,
+  shortcut: CapturedShortcut,
+  createId: () => string = newShortcutId
+): TerminalShortcutItem[] {
+  if (!target || !shortcut.payload) return items;
+  if (target.mode === 'add') {
+    return appendSendShortcut(items, shortcut.label, shortcut.payload, createId());
+  }
+  return replaceSendShortcut(items, target.id, shortcut);
+}
+
 export function defaultShortcutDraft(): ShortcutDraftSnapshot {
   return { items: DEFAULT_TERMINAL_SHORTCUTS.map((item) => ({ ...item })), useIcons: false };
 }
@@ -167,6 +253,15 @@ export interface ShortcutAddFormModel {
   addManual: () => void;
 }
 
+export interface ShortcutKeyboardPickerModel {
+  open: boolean;
+  editing: boolean;
+  openAdd: () => void;
+  openEdit: (id: string) => void;
+  onOpenChange: (open: boolean) => void;
+  onConfirm: (shortcut: CapturedShortcut) => void;
+}
+
 export interface TerminalShortcutsEditorModel {
   /** 基线已建立（首次数据到手）；错误/加载占位只在未就绪时展示。 */
   ready: boolean;
@@ -186,6 +281,7 @@ export interface TerminalShortcutsEditorModel {
   reorder: (activeId: string, overId: string) => void;
   addAction: (action: TerminalShortcutAction) => void;
   addForm: ShortcutAddFormModel;
+  keyboardPicker: ShortcutKeyboardPickerModel;
 }
 
 interface ShortcutDraftState extends ShortcutDraftSnapshot {
@@ -196,7 +292,10 @@ interface ShortcutDraftState extends ShortcutDraftSnapshot {
   adopt: (next: ShortcutDraftSnapshot) => void;
 }
 
-function useShortcutDraft(data: TerminalShortcutSettings | undefined): ShortcutDraftState {
+function useShortcutDraft(
+  data: TerminalShortcutSettings | undefined,
+  deferAdopt: boolean
+): ShortcutDraftState {
   const [items, setItems] = useState<TerminalShortcutItem[]>([]);
   const [useIcons, setUseIcons] = useState(false);
   const [baseline, setBaseline] = useState<ShortcutDraftSnapshot | null>(null);
@@ -211,14 +310,14 @@ function useShortcutDraft(data: TerminalShortcutSettings | undefined): ShortcutD
   const draftRef = useRef<ShortcutDraftSnapshot>({ items, useIcons });
   draftRef.current = { items, useIcons };
 
-  // 初始化，以及当用户未编辑时跟随服务器最新值（其它端保存触发的后台 refetch）。
+  // 初始化，以及当用户未编辑且未打开选择器时跟随服务器最新值（其它端保存触发的后台 refetch）。
   useEffect(() => {
     if (!data) return;
     const server: ShortcutDraftSnapshot = { items: data.items, useIcons: data.useIcons };
-    if (shouldAdoptServerShortcuts(server, baseline, draftRef.current)) {
+    if (shouldAdoptServerShortcuts(server, baseline, draftRef.current, deferAdopt)) {
       adopt(server);
     }
-  }, [data, baseline, adopt]);
+  }, [data, baseline, adopt, deferAdopt]);
 
   const dirty = useMemo(
     () => isShortcutDraftDirty({ items, useIcons }, baseline),
@@ -325,7 +424,12 @@ export function useTerminalShortcutsEditor({
     staleTime: SETTINGS_STALE_MS,
   });
 
-  const { items, setItems, useIcons, setUseIcons, baseline, dirty, adopt } = useShortcutDraft(data);
+  const [keyboardTarget, setKeyboardTarget] = useState<ShortcutKeyboardTarget | null>(null);
+  const pickerOpen = keyboardTarget !== null;
+  const { items, setItems, useIcons, setUseIcons, baseline, dirty, adopt } = useShortcutDraft(
+    data,
+    pickerOpen
+  );
   const mutation = useShortcutSaveMutation({
     draft: { items, useIcons },
     adopt,
@@ -334,12 +438,9 @@ export function useTerminalShortcutsEditor({
     saveShortcuts,
   });
 
-  const addSend = useCallback(
-    (label: string, payload: string) =>
-      setItems((prev) => appendSendShortcut(prev, label, payload, newShortcutId())),
-    [setItems]
+  const addForm = useShortcutAddForm((label, payload) =>
+    setItems((prev) => appendSendShortcut(prev, label, payload, newShortcutId()))
   );
-  const addForm = useShortcutAddForm(addSend);
 
   return {
     ready: baseline !== null,
@@ -356,14 +457,32 @@ export function useTerminalShortcutsEditor({
     save: () => mutation.mutate(),
     reset: () => {
       const next = defaultShortcutDraft();
+      setKeyboardTarget(null);
       setItems(() => next.items);
       setUseIcons(next.useIcons);
     },
     updateLabel: (id, label) => setItems((prev) => setShortcutLabel(prev, id, label)),
     updatePayload: (id, payload) => setItems((prev) => setShortcutPayload(prev, id, payload)),
-    removeItem: (id) => setItems((prev) => removeShortcut(prev, id)),
+    removeItem: (id) => {
+      setKeyboardTarget((prev) => (prev?.mode === 'edit' && prev.id === id ? null : prev));
+      setItems((prev) => removeShortcut(prev, id));
+    },
     reorder: (activeId, overId) => setItems((prev) => reorderShortcuts(prev, activeId, overId)),
     addAction: (action) => setItems((prev) => appendActionShortcut(prev, action, newShortcutId())),
     addForm,
+    keyboardPicker: {
+      open: pickerOpen,
+      editing: keyboardTarget?.mode === 'edit',
+      openAdd: () => setKeyboardTarget({ mode: 'add' }),
+      openEdit: (id) => setKeyboardTarget({ mode: 'edit', id }),
+      onOpenChange: (open) => {
+        if (!open) setKeyboardTarget(null);
+      },
+      onConfirm: (shortcut) => {
+        if (!keyboardTarget) return;
+        setKeyboardTarget(null);
+        setItems((prev) => applyShortcutKeyboardConfirm(prev, keyboardTarget, shortcut));
+      },
+    },
   };
 }

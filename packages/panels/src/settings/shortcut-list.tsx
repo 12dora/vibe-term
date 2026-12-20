@@ -20,7 +20,7 @@ import { escapeForDisplay, parseEscapeSequence } from '@vibeterm/terminal-ui';
 import { cn } from '@vibeterm/ui';
 import { Button } from '@vibeterm/ui/button';
 import { Input } from '@vibeterm/ui/input';
-import { GripVertical, Trash2 } from 'lucide-react';
+import { CodeXml, GripVertical, Keyboard, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -29,6 +29,7 @@ import { actionIcon } from './shortcut-action-meta';
 interface ShortcutRowHandlers {
   onLabelChange: (id: string, label: string) => void;
   onPayloadChange: (id: string, payload: string) => void;
+  onEditKeyboard: (id: string) => void;
   onRemove: (id: string) => void;
 }
 
@@ -104,25 +105,28 @@ function SendRowFields({
   item,
   onLabelChange,
   onPayloadChange,
+  onEditKeyboard,
 }: {
   item: TerminalShortcutItem;
   onLabelChange: (id: string, label: string) => void;
   onPayloadChange: (id: string, payload: string) => void;
+  onEditKeyboard: (id: string) => void;
 }) {
   const { t } = useTranslation();
   // payload 行内编辑用本地草稿（展示转义串），失焦时解析回原始序列，避免每次输入抖动
   const [payloadDraft, setPayloadDraft] = useState(() => escapeForDisplay(item.payload ?? ''));
+  const [showPayload, setShowPayload] = useState(false);
   useEffect(() => {
     setPayloadDraft(escapeForDisplay(item.payload ?? ''));
   }, [item.payload]);
 
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-2">
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 sm:flex-nowrap sm:gap-2">
       <LabelInput
         item={item}
         onLabelChange={onLabelChange}
         placeholder={t('settings.terminal.shortcuts.labelPlaceholder')}
-        className="h-9 w-24 font-mono"
+        className="h-9 min-w-0 flex-1 px-2 font-mono sm:w-24 sm:flex-none sm:px-2.5"
       />
       <Input
         value={payloadDraft}
@@ -130,9 +134,36 @@ function SendRowFields({
         onBlur={() => onPayloadChange(item.id, parseEscapeSequence(payloadDraft))}
         placeholder={t('settings.terminal.shortcuts.payloadPlaceholder')}
         spellCheck={false}
-        className="h-9 min-w-0 flex-1 font-mono text-xs"
+        className={cn(
+          'h-9 min-w-0 px-2 font-mono text-xs sm:block sm:flex-1 sm:px-2.5',
+          showPayload ? 'order-last basis-full sm:order-none' : 'hidden'
+        )}
         data-testid={`shortcut-editor-payload-${item.id}`}
       />
+      <Button
+        type="button"
+        variant={showPayload ? 'secondary' : 'ghost'}
+        size="icon-sm"
+        className="shrink-0 sm:hidden"
+        onClick={() => setShowPayload((prev) => !prev)}
+        aria-expanded={showPayload}
+        aria-label={t('settings.terminal.shortcuts.advanced')}
+        title={t('settings.terminal.shortcuts.advanced')}
+      >
+        <CodeXml className="h-4 w-4" />
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="icon-lg"
+        className="shrink-0"
+        onClick={() => onEditKeyboard(item.id)}
+        aria-label={t('settings.terminal.shortcuts.keyboard.edit')}
+        title={t('settings.terminal.shortcuts.keyboard.edit')}
+        data-testid={`shortcut-keyboard-edit-${item.id}`}
+      >
+        <Keyboard className="h-4 w-4" />
+      </Button>
     </div>
   );
 }
@@ -141,6 +172,7 @@ function SortableShortcutRow({
   item,
   onLabelChange,
   onPayloadChange,
+  onEditKeyboard,
   onRemove,
 }: ShortcutRowHandlers & { item: TerminalShortcutItem }) {
   const { t } = useTranslation();
@@ -160,7 +192,7 @@ function SortableShortcutRow({
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
-        'flex items-center gap-2 rounded-lg border border-border bg-background p-2.5',
+        'flex items-center gap-1.5 rounded-lg border border-border bg-background p-2 sm:gap-2 sm:p-2.5',
         isDragging && 'opacity-60 shadow-sm'
       )}
       data-testid={`shortcut-editor-row-${item.id}`}
@@ -183,6 +215,7 @@ function SortableShortcutRow({
           item={item}
           onLabelChange={onLabelChange}
           onPayloadChange={onPayloadChange}
+          onEditKeyboard={onEditKeyboard}
         />
       )}
 
