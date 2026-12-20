@@ -1,19 +1,21 @@
-# 2.25.0
+# 2.25.1
 
 _2026-12-20_
 
 ## English
 
-### New Features
+### Fixes
 
-- Add or change terminal shortcuts on your phone or tablet with an on-screen keyboard. Tap Ctrl, Alt, or Shift, then choose a key and preview the combination.
-- All four arrow keys stay visible as you switch between letters, symbols, and function keys.
+- Swipe up or down to scroll Codex on a touchscreen, including near the right edge.
+- Terminal shortcuts now follow you across nodes when you connect through the same gateway. Changes to keys, labels and order appear in the bottom bar after you save.
+- The Save button stays in view while you edit shortcuts on a small screen.
 
 ---
 
 ## 中文
 
-### 新增
+### 修复
 
-- 手机和平板可以用屏幕键盘添加或修改终端快捷键。点选 Ctrl、Alt 或 Shift，再选按键，即可预览组合。
-- 四个方向键始终可见，切换到字母、符号或功能键时都能直接使用。
+- 在触屏设备上可以上下滑动浏览 Codex 对话，靠近右边缘也能滚动。
+- 通过同一入口访问不同节点时，终端共用一套快捷键。修改按键、名称或顺序并保存后，底栏立即更新。
+- 手机上编辑快捷键时，「保存」按钮保持可见。
