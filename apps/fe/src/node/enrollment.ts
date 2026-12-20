@@ -19,6 +19,7 @@ import {
   hexToBytes,
   verifyNodeCertificate,
 } from '@vibeterm/shared/auth';
+import { isTrustedPublicUrl } from '@vibeterm/shared/net';
 import { migrateStorageKey } from '@vibeterm/stores';
 
 export const PENDING_STORAGE_KEY = 'vibeterm.enrollment.pending';
@@ -447,27 +448,7 @@ export interface CreatedEnrollment {
   publicUrl: string | null;
 }
 
-/**
- * 对外地址是否可以拼进要让用户粘贴执行的命令。
- *
- * 只认 https（本机回环允许 http，与 secure context 的判定一致），且不带用户名/密码。
- * 返回的值不是可信输入：`https://relay.example; touch /tmp/pwn` 这种畸形值一旦拼进命令，
- * 用户粘贴即执行。这里先判 URL 合法，再由 `shellQuote()` 兜底。
- */
-export function isTrustedPublicUrl(value: string | null | undefined): boolean {
-  if (!value) return false;
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return false;
-  }
-  if (url.username || url.password) return false;
-  if (url.protocol === 'https:') return true;
-  if (url.protocol !== 'http:') return false;
-  const host = url.hostname.toLowerCase();
-  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1';
-}
+export { isTrustedPublicUrl };
 
 const JOIN_TOKEN_ENV = 'VIBETERM_RELAY_JOIN_TOKEN';
 

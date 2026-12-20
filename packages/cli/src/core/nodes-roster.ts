@@ -2,6 +2,7 @@
 
 import { SELF_NODE_ID } from '@vibeterm/api-client/node-url';
 import type { MeshNode } from '@vibeterm/shared';
+import { isTrustedPublicUrl } from '@vibeterm/shared/net';
 import { fetchAuthMode } from './auth';
 import type { CliContext } from './context';
 import { CliError, NotFoundError } from './errors';
@@ -86,20 +87,7 @@ export async function findAdminNode(ctx: CliContext, ref: string): Promise<Admin
   throw new NotFoundError(`unknown node: ${ref}`, 'run: vibeterm nodes ls');
 }
 
-export function isTrustedPublicUrl(value: string | null | undefined): boolean {
-  if (!value) return false;
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return false;
-  }
-  if (url.username || url.password) return false;
-  if (url.protocol === 'https:') return true;
-  if (url.protocol !== 'http:') return false;
-  const host = url.hostname.toLowerCase();
-  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1';
-}
+export { isTrustedPublicUrl };
 
 const JOIN_TOKEN_ENV = 'VIBETERM_RELAY_JOIN_TOKEN';
 

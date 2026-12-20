@@ -1,4 +1,5 @@
 import { hostFromUrl } from '@vibeterm/shared/auth';
+import { isLoopbackHostname } from '@vibeterm/shared/net';
 import { parseVibeTermRoles, resolveGatewayPort } from '../config';
 
 export type RelayDialContext = {
@@ -6,8 +7,6 @@ export type RelayDialContext = {
   relayPublicUrl: string | null | undefined;
   gatewayPort: number;
 };
-
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
 export function relayDialContextFromRuntime(input: {
   roles: { relay?: boolean };
@@ -44,7 +43,7 @@ export function relayDialContextFromEnv(env: NodeJS.ProcessEnv = process.env): R
 
 export function isLoopbackRelayDial(url: string): boolean {
   try {
-    return LOOPBACK_HOSTS.has(new URL(url).hostname);
+    return isLoopbackHostname(new URL(url).hostname);
   } catch {
     return false;
   }

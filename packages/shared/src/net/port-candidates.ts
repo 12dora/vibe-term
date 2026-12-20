@@ -30,6 +30,25 @@ export function isLoopbackHostname(hostname: string): boolean {
   return LOOPBACK_HOSTS.has(hostname.trim().toLowerCase());
 }
 
+/**
+ * 对外地址是否可以拼进要让用户粘贴执行的命令。
+ *
+ * 只认 https（本机回环允许 http，与 secure context 的判定一致），且不带用户名/密码。
+ */
+export function isTrustedPublicUrl(value: string | null | undefined): boolean {
+  if (!value) return false;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.username || url.password) return false;
+  if (url.protocol === 'https:') return true;
+  if (url.protocol !== 'http:') return false;
+  return isLoopbackHostname(url.hostname);
+}
+
 export type ProbeKind = 'relay';
 
 export interface ProbeTarget {

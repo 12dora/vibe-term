@@ -1,5 +1,6 @@
 import { bytesToHex, decodeBase64url, encodeBase64url, hexToBytes } from '../auth/encoding';
 import { canonicalPublicUrl } from '../auth/public-url';
+import { isLoopbackHostname } from '../net/port-candidates';
 
 export const RELAY_JOIN_TOKEN_PREFIX = 'r3.';
 /** `enroll_sk 32 ‖ root_pk 32 ‖ head_hash 32 ‖ K_log 32`，地址表之前的定长头部。 */
@@ -45,11 +46,6 @@ export type RelayJoinToken = {
   caFingerprint?: string;
 };
 
-function isLoopbackHost(hostname: string): boolean {
-  const host = hostname.toLowerCase();
-  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1';
-}
-
 /** 只认 https；回环地址允许 http（本机与测试）。 */
 export function normalizeRelayUrl(raw: string): string {
   if (typeof raw !== 'string' || raw.length === 0) {
@@ -69,7 +65,7 @@ export function normalizeRelayUrl(raw: string): string {
   }
   const url = new URL(canonical);
   if (url.protocol === 'https:') return canonical;
-  if (url.protocol === 'http:' && isLoopbackHost(url.hostname)) return canonical;
+  if (url.protocol === 'http:' && isLoopbackHostname(url.hostname)) return canonical;
   throw new RelayJoinTokenError('relay url must be https (http allowed for loopback only)');
 }
 

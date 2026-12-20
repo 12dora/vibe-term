@@ -58,11 +58,7 @@
       ]
     },
     "apps/fe/src/node/enrollment.ts": {
-      "shotgun-clone": [
-        1
-      ],
       "shotgun-valueset": [
-        1,
         1
       ]
     },
@@ -192,11 +188,6 @@
     "apps/fe/src/pages/settings/nodes/relay/relay-row-model.ts": {
       "shotgun-valueset": [
         1,
-        1
-      ]
-    },
-    "apps/fe/src/pages/settings/nodes/setup/validation.ts": {
-      "shotgun-valueset": [
         1
       ]
     },
@@ -483,11 +474,6 @@
       ]
     },
     "apps/gateway/src/mesh/relay-dial-breaker.ts": {
-      "shotgun-valueset": [
-        1
-      ]
-    },
-    "apps/gateway/src/mesh/relay-dial.ts": {
       "shotgun-valueset": [
         1
       ]
@@ -951,11 +937,7 @@
       ]
     },
     "packages/cli/src/core/nodes-roster.ts": {
-      "shotgun-clone": [
-        1
-      ],
       "shotgun-valueset": [
-        1,
         1
       ]
     },
@@ -1161,11 +1143,6 @@
         1
       ]
     },
-    "packages/shared/src/net/port-candidates.ts": {
-      "shotgun-valueset": [
-        1
-      ]
-    },
     "packages/shared/src/net/port-plan.ts": {
       "shotgun-valueset": [
         1
@@ -1182,11 +1159,6 @@
       ]
     },
     "packages/shared/src/relay/blobs.ts": {
-      "shotgun-valueset": [
-        1
-      ]
-    },
-    "packages/shared/src/relay/join-token.ts": {
       "shotgun-valueset": [
         1
       ]

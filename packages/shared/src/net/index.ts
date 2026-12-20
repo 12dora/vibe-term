@@ -7,6 +7,7 @@ export {
   SUGGESTED_HIGH_PORTS,
   candidateUrls,
   isLoopbackHostname,
+  isTrustedPublicUrl,
   parseProbeTarget,
   pickSuggestedPort,
   pickSuggestedPortAvoiding,
