@@ -579,7 +579,16 @@ export const I18N_RESOURCES = {
             "scrollToBottom": "Scroll terminal to bottom"
           },
           "loadFailed": "Failed to load shortcuts",
-          "retry": "Retry"
+          "retry": "Retry",
+          "keyboard": {
+            "title": "Key combination",
+            "reset": "Clear",
+            "placeholder": "Select a key",
+            "unsupported": "Combination not supported",
+            "apply": "Apply",
+            "open": "Select key",
+            "edit": "Change key"
+          }
         }
       },
       "remoteAccess": {
@@ -4804,7 +4813,16 @@ export const I18N_RESOURCES = {
             "scrollToBottom": "终端回到最下方"
           },
           "loadFailed": "加载快捷键失败",
-          "retry": "重试"
+          "retry": "重试",
+          "keyboard": {
+            "title": "组合键",
+            "reset": "清空",
+            "placeholder": "选择按键",
+            "unsupported": "暂不支持此组合",
+            "apply": "应用",
+            "open": "选择按键",
+            "edit": "更改按键"
+          }
         }
       },
       "remoteAccess": {
@@ -9009,7 +9027,16 @@ export const I18N_RESOURCES = {
             "scrollToBottom": "ターミナルを最下部へ"
           },
           "loadFailed": "ショートカットの読み込みに失敗しました",
-          "retry": "再試行"
+          "retry": "再試行",
+          "keyboard": {
+            "title": "キーの組み合わせ",
+            "reset": "クリア",
+            "placeholder": "キーを選択",
+            "unsupported": "この組み合わせは未対応です",
+            "apply": "適用",
+            "open": "キーを選択",
+            "edit": "キーを変更"
+          }
         }
       },
       "remoteAccess": {

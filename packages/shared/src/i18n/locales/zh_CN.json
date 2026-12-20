@@ -567,7 +567,16 @@
             "scrollToBottom": "终端回到最下方"
           },
           "loadFailed": "加载快捷键失败",
-          "retry": "重试"
+          "retry": "重试",
+          "keyboard": {
+            "title": "组合键",
+            "reset": "清空",
+            "placeholder": "选择按键",
+            "unsupported": "暂不支持此组合",
+            "apply": "应用",
+            "open": "选择按键",
+            "edit": "更改按键"
+          }
         }
       },
       "remoteAccess": {

@@ -349,7 +349,16 @@
             "scrollToBottom": "Scroll terminal to bottom"
           },
           "loadFailed": "Failed to load shortcuts",
-          "retry": "Retry"
+          "retry": "Retry",
+          "keyboard": {
+            "title": "Key combination",
+            "reset": "Clear",
+            "placeholder": "Select a key",
+            "unsupported": "Combination not supported",
+            "apply": "Apply",
+            "open": "Select key",
+            "edit": "Change key"
+          }
         }
       },
       "remoteAccess": {
