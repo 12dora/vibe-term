@@ -107,7 +107,6 @@ function launchVimWithMouse(paneId: string): void {
 const OPENCODE_ALT_SCREEN_TIMEOUT_MS = 40_000;
 
 function launchOpencode(paneId: string): void {
-  tmux(`send-keys -t ${paneId} C-c`);
   tmux(`send-keys -t ${paneId} -l 'export OPENCODE_DISABLE_AUTOUPDATE=1; clear'`);
   tmux(`send-keys -t ${paneId} C-m`);
   tmux(`send-keys -t ${paneId} -l 'opencode --pure .'`);
