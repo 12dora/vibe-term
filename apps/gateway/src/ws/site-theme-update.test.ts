@@ -1,9 +1,13 @@
-import { beforeAll, describe, expect, test } from 'bun:test';
-import { wsBorsh } from '@vibeterm/shared';
+import { afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import {
+  CLIENT_CAPABILITY_HELLO_SCREEN_INTENT_V1,
+  CLIENT_CAPABILITY_HELLO_THEME_V1,
+  wsBorsh,
+} from '@vibeterm/shared';
 import { ensureSiteSettingsInitialized, getSiteSettings, updateSiteSettings } from '../db';
 import { runMigrations } from '../db/migrate';
 import { WebSocketServer } from './index';
-import { createBorshTestWs, setupConnectionEntry } from './test-helpers';
+import { type BorshTestWs, createBorshTestWs, setupConnectionEntry } from './test-helpers';
 
 beforeAll(() => {
   runMigrations();
@@ -143,5 +147,141 @@ describe('WebSocketServer site theme update', () => {
       expect(style).toContain('fg=');
       expect(style).toContain('bg=');
     }
+  });
+});
+
+const HELLO_THEME_KINDS = [wsBorsh.KIND_HELLO_S2C, wsBorsh.KIND_SITE_THEME_UPDATE];
+const SHARE_SCOPE = { shareId: 'sh1', deviceId: 'device-a', windowId: '@1' };
+
+function sendHello(
+  server: WebSocketServer,
+  ws: BorshTestWs,
+  opts: {
+    clientImpl?: string;
+    clientVersion?: string;
+    withIntent?: boolean;
+    withThemeCap?: boolean;
+  } = {}
+) {
+  const screenIntent = opts.withIntent
+    ? {
+        requestId: new Uint8Array(16).fill(0x21),
+        deviceId: 'device-a',
+        windowId: null,
+        paneId: '%1',
+        byteLimit: 4096,
+      }
+    : null;
+  const clientCapabilities: string[] = [];
+  if (opts.withThemeCap !== false) clientCapabilities.push(CLIENT_CAPABILITY_HELLO_THEME_V1);
+  if (screenIntent) clientCapabilities.push(CLIENT_CAPABILITY_HELLO_SCREEN_INTENT_V1);
+  const payload = wsBorsh.encodeHelloC2S({
+    clientImpl: opts.clientImpl ?? 'vibeterm-fe',
+    clientVersion: opts.clientVersion ?? '2.3.0',
+    maxFrameBytes: wsBorsh.DEFAULT_MAX_FRAME_BYTES,
+    supportsCompression: false,
+    supportsDiffSnapshot: false,
+    clientCapabilities,
+    screenIntent,
+  });
+  return server.handleBorshMessage(ws, wsBorsh.KIND_HELLO_C2S, 1, payload);
+}
+
+const decodeKinds = (sent: Uint8Array[]) => sent.map((f) => wsBorsh.decodeEnvelope(f).kind);
+
+describe('WebSocketServer HELLO initial site theme sync', () => {
+  const cleanup: Array<() => void> = [];
+  afterEach(() => {
+    for (const fn of cleanup.splice(0)) fn();
+  });
+  const openWs = (server: WebSocketServer, ws = createBorshTestWs(), share = false) => {
+    server.handleOpen(ws, share ? { shareScope: SHARE_SCOPE } : undefined);
+    cleanup.push(() => server.closeSession(ws, 1000, 'cleanup'));
+    return ws;
+  };
+
+  test('sends unicast SITE_THEME_UPDATE right after HELLO_S2C and before screen intent', async () => {
+    const server = new WebSocketServer();
+    server.currentTheme = 'light';
+    const [existingWs, reconnectingWs] = [openWs(server), openWs(server)];
+    const kindsBeforeIntent: number[] = [];
+    server.getOrCreateCanonicalSession(reconnectingWs).applyHelloScreenIntent = async () => {
+      kindsBeforeIntent.push(...decodeKinds(reconnectingWs.sent));
+    };
+    await sendHello(server, reconnectingWs, { withIntent: true });
+    expect(kindsBeforeIntent).toEqual(HELLO_THEME_KINDS);
+    expect(decodeKinds(reconnectingWs.sent)).toEqual(HELLO_THEME_KINDS);
+    const decoded = lastSiteThemeUpdateS2C(reconnectingWs.sent);
+    expect(decoded.theme).toBe(wsBorsh.SITE_THEME_LIGHT);
+    expect(decoded.serverTimestamp).toBeGreaterThan(0n);
+    expect(existingWs.sent).toHaveLength(0);
+  });
+
+  test('sends latest theme with monotonic timestamp without disturbing existing clients', async () => {
+    const server = new WebSocketServer();
+    const wsA = openWs(server);
+    server.handleSiteThemeUpdate(wsA, { theme: wsBorsh.SITE_THEME_LIGHT });
+    server.handleSiteThemeUpdate(wsA, { theme: wsBorsh.SITE_THEME_DARK });
+    const tsDark = lastSiteThemeUpdateS2C(wsA.sent).serverTimestamp;
+    const wsACountBeforeHello = wsA.sent.length;
+    const wsB = openWs(server);
+    await sendHello(server, wsB);
+    expect(decodeKinds(wsB.sent)).toEqual(HELLO_THEME_KINDS);
+    const decoded = lastSiteThemeUpdateS2C(wsB.sent);
+    expect(decoded.theme).toBe(wsBorsh.SITE_THEME_DARK);
+    expect(decoded.serverTimestamp).toBeGreaterThan(tsDark);
+    expect(wsA.sent).toHaveLength(wsACountBeforeHello);
+  });
+
+  test('skips unadvertised older client without hello-theme-v1 capability', async () => {
+    const server = new WebSocketServer();
+    server.currentTheme = 'light';
+    const ws = openWs(server);
+    await sendHello(server, ws, { withThemeCap: false });
+    expect(decodeKinds(ws.sent)).toEqual([wsBorsh.KIND_HELLO_S2C]);
+  });
+
+  test('skips uninitialized theme, share, CLI, and non-vibeterm-fe sessions', async () => {
+    const server = new WebSocketServer();
+    const cases: Array<['light' | null, string?, boolean?]> = [
+      [null],
+      ['light', 'vibeterm-fe', true],
+      ['light', 'vibeterm-cli'],
+      ['light', 'tmex-fe'],
+      ['light', 'vibex-companion'],
+    ];
+    for (const [theme, clientImpl, share] of cases) {
+      server.currentTheme = theme;
+      const ws = openWs(server, createBorshTestWs(), share);
+      await sendHello(server, ws, { clientImpl });
+      expect(decodeKinds(ws.sent)).toEqual([wsBorsh.KIND_HELLO_S2C]);
+    }
+  });
+
+  test('skips rejected and closed sessions', async () => {
+    const server = new WebSocketServer();
+    server.currentTheme = 'light';
+    const [oldWs, malformedWs, closedBeforeWs] = [openWs(server), openWs(server), openWs(server)];
+    const closedDuringWs: BorshTestWs = openWs(
+      server,
+      createBorshTestWs({
+        send(bytes) {
+          this.sent.push(bytes);
+          if (wsBorsh.decodeEnvelope(bytes).kind === wsBorsh.KIND_HELLO_S2C)
+            server.closeSession(closedDuringWs, 1006, 'closed');
+        },
+      })
+    );
+    await sendHello(server, oldWs, { clientVersion: '1.1.22' });
+    expect(decodeKinds(oldWs.sent)).toEqual([wsBorsh.KIND_ERROR]);
+    expect(oldWs.closed).toBe(true);
+    await server.handleBorshMessage(malformedWs, wsBorsh.KIND_HELLO_C2S, 1, new Uint8Array([0xff]));
+    expect(decodeKinds(malformedWs.sent)).toEqual([wsBorsh.KIND_ERROR]);
+    server.closeSession(closedBeforeWs, 1000, 'closed');
+    await sendHello(server, closedBeforeWs);
+    server.sendCurrentSiteTheme(closedBeforeWs);
+    expect(closedBeforeWs.sent).toHaveLength(0);
+    await sendHello(server, closedDuringWs);
+    expect(decodeKinds(closedDuringWs.sent)).toEqual([wsBorsh.KIND_HELLO_S2C]);
   });
 });

@@ -14,6 +14,12 @@ VibeTerm 支持多端同时连接同一 gateway（桌面 + 手机 + 平板）。
 2. 服务端校验 → `Date.now()` 分配 serverTimestamp → 写 SiteSettings DB → 更新内存 currentTheme → 触发 tmux window-style 更新 + TUI 主题通知注入（[mode 2031](./tui-theme-notify.md)）→ 广播 S2C 给所有已连接 ws clients（含发送方）
 3. 客户端收 S2C → 调 `useSiteStore.setThemeFromS2C()` → **不回送 C2S**（避免循环）
 
+### 连接与恢复
+
+声明 `hello-theme-v1` 能力的浏览器完成 HELLO 握手后，网关向这条连接补发当前外观。断网期间错过的变更由这次同步补齐。分享连接不接收站点主题。补发只读当前状态，不写库、不通知其他连接，也不重复设置 tmux 窗口样式。
+
+主题消息只能更新外观。首次加载仍需读取完整站点设置。若读取期间收到新外观，保留它并应用响应中的其他设置。
+
 ### last-writer-wins
 
 服务器串行处理 WS 消息，`serverTimestamp` 严格递增（同毫秒内并发时 +1ns 保证唯一）。最后到达的请求胜出，覆盖 DB 和内存状态。

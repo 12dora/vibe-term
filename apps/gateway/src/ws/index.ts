@@ -748,6 +748,10 @@ export class WebSocketServer
     this.theme.handleSiteThemeUpdate(ws, decoded);
   }
 
+  sendCurrentSiteTheme(ws: GatewaySession): void {
+    this.theme.sendCurrentSiteTheme(ws);
+  }
+
   broadcastSettingsUpdate(namespace: SettingsNamespace): void {
     this.theme.broadcastSettingsUpdate(namespace);
   }

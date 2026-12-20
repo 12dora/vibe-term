@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   CLIENT_CAPABILITY_HELLO_SCREEN_INTENT_V1,
+  CLIENT_CAPABILITY_HELLO_THEME_V1,
   GATEWAY_CAPABILITY_CANONICAL_SCREEN_INTENT_V1,
   GATEWAY_CAPABILITY_CANONICAL_STATE_V1_1,
   GATEWAY_CAPABILITY_HELLO_SCREEN_INTENT_V1,
@@ -66,6 +67,7 @@ describe('HELLO_C2S 携带 screenIntent', () => {
     socket.open();
     const hello = decodeHelloC2S(socket.sent[0] as Uint8Array);
     expect(hello.clientCapabilities).toContain(CLIENT_CAPABILITY_HELLO_SCREEN_INTENT_V1);
+    expect(hello.clientCapabilities).toContain(CLIENT_CAPABILITY_HELLO_THEME_V1);
     expect(hello.screenIntent).toBeNull();
     const legacy = wsBorsh.schema.HelloC2SSchema.deserialize(
       wsBorsh.decodeEnvelope(socket.sent[0] as Uint8Array).payload

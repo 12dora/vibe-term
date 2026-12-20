@@ -52,6 +52,7 @@ export class ThemeSettingsBroadcaster {
     const themeName: ThemeMode = decoded.theme === wsBorsh.SITE_THEME_LIGHT ? 'light' : 'dark';
 
     updateSiteSettings({ theme: themeName });
+    this.currentTheme = themeName;
     this.scheduleTmuxThemeApply(themeName);
     this.broadcastSiteThemeUpdateS2C(themeName);
     this.broadcastSettingsUpdate('theme');
@@ -77,24 +78,49 @@ export class ThemeSettingsBroadcaster {
     })();
   }
 
-  broadcastSiteThemeUpdateS2C(theme: ThemeMode): void {
+  private nextThemeTimestamp(): bigint {
     const now = BigInt(Date.now());
     if (now <= this.lastThemeTimestamp) {
       this.lastThemeTimestamp += 1n;
     } else {
       this.lastThemeTimestamp = now;
     }
-    const effectiveTimestamp = this.lastThemeTimestamp;
+    return this.lastThemeTimestamp;
+  }
 
+  private encodeSiteThemeUpdateS2C(theme: ThemeMode): Uint8Array {
     const themeCode = theme === 'light' ? wsBorsh.SITE_THEME_LIGHT : wsBorsh.SITE_THEME_DARK;
-    const payloadBytes = wsBorsh.encodePayload(wsBorsh.schema.SiteThemeUpdateS2CSchema, {
+    return wsBorsh.encodePayload(wsBorsh.schema.SiteThemeUpdateS2CSchema, {
       theme: themeCode,
-      serverTimestamp: effectiveTimestamp,
+      serverTimestamp: this.nextThemeTimestamp(),
     });
+  }
+
+  broadcastSiteThemeUpdateS2C(theme: ThemeMode): void {
+    const payloadBytes = this.encodeSiteThemeUpdateS2C(theme);
     for (const client of this.host.connectedClients) {
       if (client.shareScope) continue;
       this.host.sendEnvelope(client, wsBorsh.KIND_SITE_THEME_UPDATE, payloadBytes);
     }
+  }
+
+  sendCurrentSiteTheme(session: GatewaySession): void {
+    if (
+      session.closed ||
+      !session.borshState.negotiated ||
+      session.shareScope ||
+      session.borshState.clientImpl !== 'vibeterm-fe'
+    ) {
+      return;
+    }
+    if (this.currentTheme !== 'dark' && this.currentTheme !== 'light') {
+      return;
+    }
+    this.host.sendEnvelope(
+      session,
+      wsBorsh.KIND_SITE_THEME_UPDATE,
+      this.encodeSiteThemeUpdateS2C(this.currentTheme)
+    );
   }
 
   broadcastSettingsUpdate(namespace: SettingsNamespace): void {

@@ -1,5 +1,6 @@
 import {
   CLIENT_CAPABILITY_HELLO_SCREEN_INTENT_V1,
+  CLIENT_CAPABILITY_HELLO_THEME_V1,
   GATEWAY_CAPABILITY_HELLO_SCREEN_INTENT_V1,
   wsBorsh,
 } from '@vibeterm/shared';
@@ -22,6 +23,7 @@ export interface HelloNegotiateHost {
   sendEnvelope(ws: GatewaySession, kind: number, payload: Uint8Array): void;
   closeSession(ws: GatewaySession, code: number, reason: string): void;
   getOrCreateCanonicalSession(ws: GatewaySession): CanonicalFeedSession;
+  sendCurrentSiteTheme?(ws: GatewaySession): void;
 }
 
 function helloS2CPayload(ws: GatewaySession, acceptedHelloIntent: boolean): Uint8Array {
@@ -35,6 +37,18 @@ function helloS2CPayload(ws: GatewaySession, acceptedHelloIntent: boolean): Uint
     heartbeatIntervalMs: 15000,
     capabilities,
   });
+}
+
+function sendHelloResponse(
+  host: HelloNegotiateHost,
+  ws: GatewaySession,
+  hello: wsBorsh.HelloC2S,
+  acceptHelloIntent: boolean
+): void {
+  host.sendEnvelope(ws, wsBorsh.KIND_HELLO_S2C, helloS2CPayload(ws, acceptHelloIntent));
+  if (wsBorsh.helloC2SHasCapability(hello, CLIENT_CAPABILITY_HELLO_THEME_V1)) {
+    host.sendCurrentSiteTheme?.(ws);
+  }
 }
 
 export async function negotiateHello(
@@ -83,7 +97,7 @@ export async function negotiateHello(
     hello.screenIntent &&
       wsBorsh.helloC2SHasCapability(hello, CLIENT_CAPABILITY_HELLO_SCREEN_INTENT_V1)
   );
-  host.sendEnvelope(ws, wsBorsh.KIND_HELLO_S2C, helloS2CPayload(ws, acceptHelloIntent));
+  sendHelloResponse(host, ws, hello, acceptHelloIntent);
   if (!acceptHelloIntent || !hello.screenIntent) return;
   await host.getOrCreateCanonicalSession(ws).applyHelloScreenIntent(hello.screenIntent);
 }

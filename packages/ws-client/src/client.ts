@@ -3,6 +3,7 @@
 
 import {
   CLIENT_CAPABILITY_HELLO_SCREEN_INTENT_V1,
+  CLIENT_CAPABILITY_HELLO_THEME_V1,
   GATEWAY_CAPABILITY_CANONICAL_STATE_V1_1,
   wsBorsh,
 } from '@vibeterm/shared';
@@ -494,9 +495,7 @@ export class BorshWebSocketClient {
     // 重连后是全新会话，epoch 从 0 重来。
     this.carriers.endSession();
 
-    if (this.state === 'CLOSED') {
-      return;
-    }
+    if (this.state === 'CLOSED') return;
 
     if (this.protocolFatal) {
       this.setState('CLOSED');
@@ -527,11 +526,13 @@ export class BorshWebSocketClient {
       maxFrameBytes: this.options.maxFrameBytes,
       supportsCompression: false,
       supportsDiffSnapshot: false,
-      clientCapabilities: [CLIENT_CAPABILITY_HELLO_SCREEN_INTENT_V1],
+      clientCapabilities: [
+        CLIENT_CAPABILITY_HELLO_SCREEN_INTENT_V1,
+        CLIENT_CAPABILITY_HELLO_THEME_V1,
+      ],
       screenIntent: this.helloScreenIntentProvider?.() ?? null,
     });
-    const seq = this.nextSeq();
-    this.sendRaw(wsBorsh.encodeEnvelope(wsBorsh.KIND_HELLO_C2S, payload, seq));
+    this.sendRaw(wsBorsh.encodeEnvelope(wsBorsh.KIND_HELLO_C2S, payload, this.nextSeq()));
     this.setState('HELLO_NEGOTIATING');
   }
 
@@ -800,8 +801,6 @@ export class BorshWebSocketClient {
 let globalClient: BorshWebSocketClient | null = null;
 
 export function getBorshClient(): BorshWebSocketClient {
-  if (!globalClient) {
-    globalClient = new BorshWebSocketClient();
-  }
+  if (!globalClient) globalClient = new BorshWebSocketClient();
   return globalClient;
 }
