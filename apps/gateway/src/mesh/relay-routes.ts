@@ -49,6 +49,7 @@ import {
   normalizeUrlOrNull,
   parseEnrollmentBody,
   parseStoredJson,
+  projectEnrollmentStatus,
   readProof,
 } from './relay-routes-input';
 import type { RelaySecrets } from './relay-secrets';
@@ -511,28 +512,9 @@ export class RelayRoutes {
     const token = this.deps.userStore.getEnrollmentTokenById(id);
     if (!token || token.userId !== userId) return jsonError('NOT_FOUND', 404);
     const stored = parseStoredJson(token.authorizationJson);
-    const redeemed = token.usedAt !== null;
     const nodeId = (typeof stored?.node_id === 'string' ? stored.node_id : null) ?? token.nodeId;
     const admitted = nodeId ? this.deps.userStore.getCert(nodeId) : null;
-    const alreadyAdmitted = admitted?.revokedLogSeq === null;
-    return jsonBody({
-      status: redeemed ? 'redeemed' : 'pending',
-      enroll_pk: encodeBase64url(token.enrollPublicKey),
-      alreadyAdmitted,
-      ...(nodeId ? { nodeId } : {}),
-      ...(redeemed
-        ? {
-            certificate:
-              alreadyAdmitted && admitted
-                ? encodeBase64url(admitted.certificateBytes)
-                : (stored?.certificate_b64 as string | undefined),
-            cert_sig:
-              alreadyAdmitted && admitted
-                ? encodeBase64url(admitted.certSig)
-                : (stored?.cert_sig_b64 as string | undefined),
-          }
-        : {}),
-    });
+    return jsonBody(projectEnrollmentStatus({ token, stored, nodeId, admitted, now: this.now() }));
   }
 
   private async verifyAuthorization(

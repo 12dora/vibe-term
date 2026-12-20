@@ -445,6 +445,38 @@ describe('relay redeem', () => {
     );
   });
 
+  test('rejects an expired enrollment at lookup, redeem, and store consume before sweep', async () => {
+    const relay = await boot();
+    const tenant = await relay.createTenant();
+    const first = tenant.addNode();
+    const client = await tenant.connect(first);
+    await client.inbox.takeOf('auth.ok');
+    const second = tenant.addNode();
+    await tenant.createEnrollment(second, client);
+
+    const before = await tenant.lookupEnrollment(second);
+    expect(before.status).toBe(200);
+    const beforeBody = (await before.json()) as { exp: number; now: number };
+    expect(beforeBody.now).toBe(relay.now());
+    expect(beforeBody.exp).toBeGreaterThan(beforeBody.now);
+
+    relay.advance(beforeBody.exp - beforeBody.now);
+    const expiredLookup = await tenant.lookupEnrollment(second);
+    expect(expiredLookup.status).toBe(400);
+    expect(errorCode(await expiredLookup.json())).toBe('RELAY_ENROLLMENT_EXPIRED');
+
+    const expiredRedeem = await tenant.redeem(second);
+    expect(expiredRedeem.status).toBe(400);
+    expect(errorCode(await expiredRedeem.json())).toBe('RELAY_ENROLLMENT_EXPIRED');
+    expect(relay.runtime.tenants.getNode(tenant.id, second.nodeId)).toBeNull();
+
+    const stored = relay.runtime.tenants.getEnrollmentByEnrollPk(second.enroll.publicKey);
+    expect(stored).not.toBeNull();
+    expect(
+      relay.runtime.tenants.consumeEnrollment(stored?.id ?? '', second.nodeId, relay.now())
+    ).toBe(false);
+  });
+
   test('enforces the node-count quota at redeem', async () => {
     const relay = await boot();
     const tenant = await relay.createTenant();

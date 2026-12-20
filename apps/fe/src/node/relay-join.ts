@@ -14,7 +14,12 @@
 import type { RecordSigner } from '@/auth/key-log-actions';
 import { enrollmentSignerFrom } from '@/auth/key-log-actions';
 import type { RelayJoinMaterial, RelayTenantApi } from '@vibeterm/api-client/relay/tenant-api';
-import { createEnrollment, decodeBase64url, encodeBase64url } from '@vibeterm/shared/auth';
+import {
+  ENROLLMENT_TTL_MS,
+  createEnrollment,
+  decodeBase64url,
+  encodeBase64url,
+} from '@vibeterm/shared/auth';
 import { encodeRelayJoinToken, preferRelayFirst } from '@vibeterm/shared/relay';
 import type { CreatedEnrollment, PendingEnrollment } from './enrollment';
 import { addPendingEnrollment } from './enrollment';
@@ -78,7 +83,7 @@ export async function createEnrollmentOnRelay(
     const enrollPk = encodeBase64url(enrollment.enrollPk);
     const authorizationBytes = encodeBase64url(enrollment.authorizationBytes);
     const authorizationSig = encodeBase64url(enrollment.authorizationSig);
-    const ttl = input.ttlMs ?? 10 * 60 * 1000;
+    const ttl = input.ttlMs ?? ENROLLMENT_TTL_MS;
     const exp = now + ttl;
     const created = await input.channel.createEnrollment({
       enroll_pk: enrollPk,

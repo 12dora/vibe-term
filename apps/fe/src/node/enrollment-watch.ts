@@ -10,7 +10,11 @@
 //
 // 本文件只留**纯判定**：驱动这两条路径的唯一回路在 `enrollment-engine.ts`（宿主级单例）。
 
-import type { CertificateCandidate, PendingEnrollment } from './enrollment';
+import type {
+  CertificateCandidate,
+  InvalidEnrollmentReason,
+  PendingEnrollment,
+} from './enrollment';
 import { findPendingForCertificate } from './enrollment';
 import type { EnrollmentApi } from './enrollment-api';
 
@@ -24,7 +28,7 @@ export type CertificateOutcome =
       certificateBytes: Uint8Array;
       certSig: Uint8Array;
     }
-  | { kind: 'invalid'; pending: PendingEnrollment; reason: 'bad_cert_sig' | 'expired' }
+  | { kind: 'invalid'; pending: PendingEnrollment; reason: InvalidEnrollmentReason }
   | { kind: 'unknown' };
 
 /**
@@ -47,10 +51,7 @@ export function offerCertificate(
       certSig: found.match.certSig,
     };
   }
-  if (found.match.reason === 'bad_cert_sig' || found.match.reason === 'expired') {
-    return { kind: 'invalid', pending: found.pending, reason: found.match.reason };
-  }
-  return { kind: 'unknown' };
+  return { kind: 'invalid', pending: found.pending, reason: found.match.reason };
 }
 
 /**
@@ -69,12 +70,15 @@ export function outcomesForCandidates(
 /** 逐条 pending 向 enrollment 通道查 redeem 结果，返回已 redeem 的证书候选。 */
 export async function collectRedeemedCertificates(
   enrollmentApi: EnrollmentApi,
-  pendings: PendingEnrollment[]
+  pendings: PendingEnrollment[],
+  onExpired?: (pending: PendingEnrollment) => void
 ): Promise<CertificateCandidate[]> {
   const rows = await Promise.all(
     pendings.map(async (pending) => {
       try {
         const status = await enrollmentApi.getEnrollment(pending.hubEnrollmentId);
+        if (status.status === 'expired' && status.enroll_pk === pending.enrollPk)
+          onExpired?.(pending);
         if (status.status !== 'redeemed' || !status.certificate || !status.cert_sig) return null;
         return { certificate: status.certificate, certSig: status.cert_sig };
       } catch {

@@ -1,8 +1,9 @@
 // `/api/mesh/relay/*` 的入参解析与上游错误码提取：纯函数，与路由类分开放，
 // 免得 `relay-routes.ts` 继续朝 600 行门禁上顶。
 
-import { decodeAuthorization, decodeBase64url } from '@vibeterm/shared/auth';
+import { decodeAuthorization, decodeBase64url, encodeBase64url } from '@vibeterm/shared/auth';
 import { normalizeRelayUrl } from '@vibeterm/shared/relay';
+import type { EnrollmentTokenRecord, NodeCertRecord } from '../auth/user-store';
 import { isTrustedLocalClient } from './client-source';
 
 export type ParsedEnrollment = {
@@ -40,6 +41,53 @@ export function parseStoredJson(raw: string): Record<string, unknown> | null {
   } catch {
     return null;
   }
+}
+
+function enrollmentCertFields(
+  stored: Record<string, unknown> | null,
+  admitted: NodeCertRecord | null,
+  alreadyAdmitted: boolean
+): { certificate: string | undefined; cert_sig: string | undefined } {
+  if (alreadyAdmitted && admitted) {
+    return {
+      certificate: encodeBase64url(admitted.certificateBytes),
+      cert_sig: encodeBase64url(admitted.certSig),
+    };
+  }
+  return {
+    certificate: stored?.certificate_b64 as string | undefined,
+    cert_sig: stored?.cert_sig_b64 as string | undefined,
+  };
+}
+
+export function projectEnrollmentStatus(input: {
+  token: EnrollmentTokenRecord;
+  stored: Record<string, unknown> | null;
+  nodeId: string | null;
+  admitted: NodeCertRecord | null;
+  now: number;
+}): Record<string, unknown> {
+  const { token, stored, nodeId, admitted, now } = input;
+  // 有效期内重复加入沿用现有成员证书。过期后只有本次授权签出的证书才算批准。
+  const alreadyAdmitted =
+    admitted?.revokedLogSeq === null &&
+    admitted.userId === token.userId &&
+    (token.expiresAt > now ||
+      stored?.authorization_b64 === encodeBase64url(admitted.authorizationBytes));
+  const base = {
+    enroll_pk: encodeBase64url(token.enrollPublicKey),
+    ...(nodeId ? { nodeId } : {}),
+  };
+  if (!alreadyAdmitted && token.expiresAt <= now) {
+    return { ...base, status: 'expired', alreadyAdmitted: false };
+  }
+  const redeemed = token.usedAt !== null;
+  return {
+    ...base,
+    status: redeemed ? 'redeemed' : 'pending',
+    alreadyAdmitted,
+    ...(redeemed ? enrollmentCertFields(stored, admitted, alreadyAdmitted) : {}),
+  };
 }
 
 /**

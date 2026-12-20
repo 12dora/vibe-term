@@ -310,11 +310,7 @@ export function authenticateRelayTenant(
   return tenant;
 }
 
-/**
- * 按 enroll_pk 取回中继保存的 authorization 字节。
- * 加入方必须在造证书前读出租户 uid（`applyAdmitNode` 要求 cert.uid == authorization.uid），
- * 而 r3 join 串里没有 uid，redeem 又是一次性的，所以单独开这条只读路由（同租户令牌鉴权）。
- */
+/** 加入方在造证书前读取租户 uid 和中继时钟下的剩余有效期。 */
 export function handleRelayEnrollmentLookup(
   deps: RelayPublicRoutesDeps,
   req: Request,
@@ -333,7 +329,11 @@ export function handleRelayEnrollmentLookup(
   if (!enrollment || enrollment.tenantId !== tenant.id) {
     return relayError(RelayErrorCode.notFound, 404);
   }
+  const now = deps.now();
+  if (enrollment.usedAt === null && enrollment.expiresAt <= now)
+    return relayError(RelayErrorCode.enrollmentExpired, 400);
   return relayJson({
+    now,
     authorization: encodeBase64url(enrollment.authorizationBytes),
     authorization_sig: encodeBase64url(enrollment.authorizationSig),
     exp: enrollment.expiresAt,

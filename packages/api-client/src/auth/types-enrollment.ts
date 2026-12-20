@@ -1,6 +1,6 @@
 /** `GET /api/mesh/relay/enrollments/:id`：redeem 后带证书。 */
 export interface EnrollmentStatus {
-  status: 'pending' | 'redeemed';
+  status: 'pending' | 'redeemed' | 'expired';
   enroll_pk: string;
   /** base64url(borsh(Certificate))；`status==='redeemed'` 时存在。 */
   certificate?: string;

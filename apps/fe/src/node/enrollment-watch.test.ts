@@ -74,6 +74,18 @@ describe('collectRedeemedCertificates', () => {
     expect(outcome.kind).toBe('admit');
   });
 
+  test('过期回执只能清理对应加入码，不影响同一位置的新申请', async () => {
+    const { pending } = await fixture();
+    const expired: PendingEnrollment[] = [];
+    for (const enroll_pk of ['unrelated', pending.enrollPk]) {
+      const api = enrollmentApiReturning({ 'e-1': { status: 'expired', enroll_pk } });
+      expect(await collectRedeemedCertificates(api, [pending], (row) => expired.push(row))).toEqual(
+        []
+      );
+    }
+    expect(expired).toEqual([pending]);
+  });
+
   test('还没 redeem 的 enrollment 不产生候选', async () => {
     const { pending } = await fixture();
     const enrollmentApi = enrollmentApiReturning({

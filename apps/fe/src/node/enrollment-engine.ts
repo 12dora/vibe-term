@@ -374,7 +374,7 @@ async function tick(): Promise<void> {
   let candidates: CertificateCandidate[] = [];
   try {
     if (overrides.collect) candidates = await overrides.collect(pendings);
-    else if (enrollmentApi) candidates = await collectRedeemedCertificates(enrollmentApi, pendings);
+    else if (enrollmentApi) candidates = await collectCurrent(enrollmentApi, pendings);
   } catch {
     return;
   } finally {
@@ -484,6 +484,8 @@ async function submitAdmit(
   record: SignedRecord,
   nodeIdHex?: string
 ): Promise<void> {
+  const current = livePending(id);
+  if (!current || expired(current, op.t)) return;
   // `?hub=sync`（legacy 查询名）：确认之前本地什么都不写。
   const disposition = await submitAdmitRecord(op.api, id, record);
   // 引擎被重置 / 槽位换了人：结果照常由 `submitAdmitRecord` 记账，但不再投影到新状态。
@@ -571,11 +573,7 @@ async function signAdmit(
   // 取 head 是异步的：这中间 pending 可能已被 admit / 取消，也可能已经过期。
   const live = opAlive(op) ? livePending(id, pending.enrollPk) : null;
   if (!live) return;
-  if (isPendingExpired(live, nowMs())) {
-    toast.error(op.t('nodes.enrollment.expired'));
-    expirePending(live);
-    return;
-  }
+  if (expired(live, op.t)) return;
   const record = await buildRecord(op, live, outcome, head);
   if (!record) return;
   // 签名过程本身可能很久（passkey 仪式）：送出前再复核一次。
@@ -583,9 +581,29 @@ async function signAdmit(
   await submitAdmit(op, id, record, outcome.nodeIdHex);
 }
 
-function markInvalid(t: AdmitContext['t'] | null, id: string, reason: string): void {
+function rejectInvalid(
+  t: AdmitContext['t'] | null,
+  pending: PendingEnrollment,
+  reason: string
+): void {
   const key = invalidCertificateKey(reason);
-  if (markCertificateInvalid(id, key) && t) toast.error(t(key));
+  if (reason === 'expired') {
+    expirePending(pending);
+    if (t) toast.error(t(key));
+  } else if (markCertificateInvalid(pending.hubEnrollmentId, key) && t) toast.error(t(key));
+}
+
+function expired(pending: PendingEnrollment, t: AdmitContext['t'] | null): boolean {
+  if (!isPendingExpired(pending, nowMs())) return false;
+  rejectInvalid(t, pending, 'expired');
+  return true;
+}
+
+function collectCurrent(api: EnrollmentApi, rows: PendingEnrollment[]) {
+  return collectRedeemedCertificates(api, rows, (row) => {
+    const live = livePending(row.hubEnrollmentId, row.enrollPk);
+    if (live) expirePending(live);
+  });
 }
 
 /**
@@ -603,7 +621,7 @@ async function handleOutcome(outcome: CertificateOutcome): Promise<void> {
   const pending = livePending(id, outcome.pending.enrollPk);
   if (!pending) return;
   if (outcome.kind === 'invalid') {
-    markInvalid(activeContext()?.t ?? null, id, outcome.reason);
+    rejectInvalid(activeContext()?.t ?? null, pending, outcome.reason);
     return;
   }
   markCertificateReady(id, enrollSas(outcome.certificateBytes));
@@ -640,7 +658,7 @@ async function confirmFromSlot(slot: ContextSlot, id: string): Promise<void> {
   const enrollPk = pending.enrollPk;
   let signer: RecordSigner | null = null;
   const op = openOperation(slot, () => signer, true);
-  if (!op) return;
+  if (!op || expired(pending, op.t)) return;
   if (unconfirmedRecord(id)) {
     await runAdmit(op, id, () => resendInLock(op, id, enrollPk));
     return;
@@ -682,11 +700,10 @@ async function confirmInLock(op: OperationContext, id: string, enrollPk: string)
   const pending = opAlive(op) ? livePending(id, enrollPk) : null;
   if (!pending) return;
   // enrollment 通道用快照里的那个，不回头取全局「最近一个」（见 R5 #4）。
-  const candidates = op.enrollmentApi
-    ? await collectRedeemedCertificates(op.enrollmentApi, [pending])
-    : [];
+  const candidates = op.enrollmentApi ? await collectCurrent(op.enrollmentApi, [pending]) : [];
   const fresh = opAlive(op) ? livePending(id, enrollPk) : null;
   if (!fresh) return;
+  if (expired(fresh, op.t)) return;
   for (const candidate of candidates) {
     const outcome = offerCertificate([fresh], candidate, nowMs());
     if (outcome.kind === 'admit') {
@@ -695,7 +712,7 @@ async function confirmInLock(op: OperationContext, id: string, enrollPk: string)
       return;
     }
     if (outcome.kind === 'invalid') {
-      markInvalid(op.t, id, outcome.reason);
+      rejectInvalid(op.t, fresh, outcome.reason);
       return;
     }
   }

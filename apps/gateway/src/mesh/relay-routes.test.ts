@@ -34,6 +34,7 @@ import { UserKeyService } from '../auth/user-key-service';
 import { UserStore } from '../auth/user-store';
 import { MESH_VIA_SELF, setMeshRequestContext } from './mesh-deps';
 import type { RelayDialContext } from './relay-dial';
+import { acceptRelayEnrollRedeemed } from './relay-node-list';
 import { buildSetRelaysPayload, listRelayNodeKeys } from './relay-payloads';
 import { RelayRoutes, type RelayUplinkView } from './relay-routes';
 import { RelaySecrets } from './relay-secrets';
@@ -54,6 +55,7 @@ async function boot(
     dial?: RelayDialContext;
     enrollmentFanoutTimeoutMs?: number;
     switchTimeoutMs?: number;
+    now?: () => number;
     uplink?: Partial<RelayUplinkView>;
   } = {}
 ) {
@@ -101,6 +103,7 @@ async function boot(
       ? { enrollmentFanoutTimeoutMs: opts.enrollmentFanoutTimeoutMs }
       : {}),
     ...(opts.switchTimeoutMs !== undefined ? { switchTimeoutMs: opts.switchTimeoutMs } : {}),
+    ...(opts.now ? { now: opts.now } : {}),
   });
   const issueCookie = () => {
     const session = nodeSessionStore.issue({
@@ -1224,6 +1227,115 @@ describe('RelayRoutes', () => {
       const stored = b.userStore.getEnrollmentTokenByEnrollPublicKey(enrollment.enrollPk);
       expect(stored).not.toBeNull();
       expect(stored?.expiresAt).toBeLessThanOrEqual(before + 5_000);
+    } finally {
+      b.close();
+    }
+  });
+
+  test('expired enrollment reports expired status without certificate and rejects late redeem', async () => {
+    let clock = Date.now();
+    const b = await boot({ now: () => clock });
+    try {
+      const enrollment = await createEnrollment(b.user.rootKey, {
+        uid: b.user.userId,
+        rootEpoch: b.user.rootEpoch,
+        now: clock,
+        ttlMs: 60_000,
+      });
+      const token = b.userStore.createEnrollmentToken({
+        id: 'enr-exp-1',
+        userId: b.user.userId,
+        enrollPublicKey: enrollment.enrollPk,
+        authorizationJson: JSON.stringify({
+          authorization_b64: encodeBase64url(enrollment.authorizationBytes),
+        }),
+        authorizationSig: enrollment.authorizationSig,
+        expiresAt: clock + 60_000,
+      });
+      const ed = generateEd25519KeyPair();
+      const x = generateX25519KeyPair();
+      const cert = createNodeCertificate(enrollment.enrollSk, {
+        uid: b.user.userId,
+        edPk: ed.publicKey,
+        x25519Pk: x.publicKey,
+        enrollPk: enrollment.enrollPk,
+        now: clock,
+      });
+
+      const validRes = await b.call(`/api/mesh/relay/enrollments/${token.id}`);
+      expect(validRes.status).toBe(200);
+      expect(await validRes.json()).toMatchObject({ status: 'pending', alreadyAdmitted: false });
+
+      clock += 60_000;
+      const late = acceptRelayEnrollRedeemed(
+        b.userStore,
+        {
+          t: 'enroll.redeemed',
+          certificate: encodeBase64url(cert.certificateBytes),
+          cert_sig: encodeBase64url(cert.certSig),
+          enroll_pk: encodeBase64url(enrollment.enrollPk),
+          node_id: bytesToHex(cert.nodeId),
+        },
+        clock
+      );
+      expect(late).toBeNull();
+      expect(b.userStore.getEnrollmentTokenById(token.id)?.usedAt).toBeNull();
+
+      const expiredRes = await b.call(`/api/mesh/relay/enrollments/${token.id}`);
+      expect(expiredRes.status).toBe(200);
+      const expiredBody = (await expiredRes.json()) as Record<string, unknown>;
+      expect(expiredBody.status).toBe('expired');
+      expect(expiredBody.alreadyAdmitted).toBe(false);
+      expect(expiredBody.certificate).toBeUndefined();
+      expect(expiredBody.cert_sig).toBeUndefined();
+    } finally {
+      b.close();
+    }
+  });
+
+  test('an unrelated admission with the same node id cannot revive an expired enrollment', async () => {
+    let clock = Date.now();
+    const b = await boot({ now: () => clock });
+    try {
+      const enrollment = await createEnrollment(b.user.rootKey, {
+        uid: b.user.userId,
+        rootEpoch: b.user.rootEpoch,
+        now: clock,
+        ttlMs: 60_000,
+      });
+      const token = b.userStore.createEnrollmentToken({
+        id: 'enr-admitted-1',
+        userId: b.user.userId,
+        enrollPublicKey: enrollment.enrollPk,
+        authorizationJson: JSON.stringify({
+          authorization_b64: encodeBase64url(enrollment.authorizationBytes),
+          node_id: b.identity.nodeIdHex,
+        }),
+        authorizationSig: enrollment.authorizationSig,
+        expiresAt: clock + 60_000,
+      });
+      b.userStore.markEnrollmentUsed(token.id, { nodeId: b.identity.nodeIdHex, now: clock });
+
+      clock += 120_000;
+      const res = await b.call(`/api/mesh/relay/enrollments/${token.id}`);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        status: string;
+        alreadyAdmitted: boolean;
+        certificate?: string;
+      };
+      expect(body.status).toBe('expired');
+      expect(body.alreadyAdmitted).toBe(false);
+      expect(body.certificate).toBeUndefined();
+      const existing = b.userStore.getCert(b.identity.nodeIdHex);
+      if (!existing) throw new Error('expected local cert');
+      b.userStore.upsertCert({
+        ...existing,
+        authorizationBytes: enrollment.authorizationBytes,
+        authorizationSig: enrollment.authorizationSig,
+      });
+      const matched = await b.call(`/api/mesh/relay/enrollments/${token.id}`);
+      expect(await matched.json()).toMatchObject({ status: 'redeemed', alreadyAdmitted: true });
     } finally {
       b.close();
     }

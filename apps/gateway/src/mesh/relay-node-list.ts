@@ -333,7 +333,9 @@ export function acceptRelayEnrollRedeemed(
     return null;
   }
   try {
-    persistRelayEnrollRedeemed(userStore, normalized, now);
+    if (persistRelayEnrollRedeemed(userStore, normalized, now) === 'expired') {
+      return null;
+    }
   } catch (err) {
     console.warn(stamp(`[relay] enroll.redeemed persist failed err=${String(err)}`));
   }
@@ -344,14 +346,16 @@ function persistRelayEnrollRedeemed(
   userStore: UserStore,
   msg: UplinkEnrollRedeemed,
   now: number
-): boolean {
+): 'consumed' | 'expired' | 'ignored' {
   const token = userStore.getEnrollmentTokenByEnrollPublicKey(msg.enroll_pk);
-  if (!token || token.usedAt !== null) return false;
+  if (!token) return 'ignored';
+  if (token.expiresAt <= now) return 'expired';
+  if (token.usedAt !== null) return 'ignored';
   let stored: Record<string, unknown>;
   try {
     stored = JSON.parse(token.authorizationJson) as Record<string, unknown>;
   } catch {
-    return false;
+    return 'ignored';
   }
   const consumed = userStore.consumeEnrollmentToken(msg.enroll_pk, {
     nodeId: msg.nodeId,
@@ -363,5 +367,5 @@ function persistRelayEnrollRedeemed(
       node_id: msg.nodeId,
     }),
   });
-  return consumed !== null;
+  return consumed !== null ? 'consumed' : 'ignored';
 }

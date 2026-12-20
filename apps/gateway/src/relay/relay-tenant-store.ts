@@ -1,6 +1,6 @@
 import { bytesEqual } from '@vibeterm/shared/auth';
 import type { RelayQuota } from '@vibeterm/shared/relay';
-import { and, eq, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { toBuffer } from '../auth/binary';
 import type { AuthDb } from '../auth/types';
 import { relayEnrollments, relayNodes, relayTenants } from '../db/schema';
@@ -497,7 +497,13 @@ export class RelayTenantStore {
     const row = this.db
       .update(relayEnrollments)
       .set({ usedAt: now, nodeId })
-      .where(and(eq(relayEnrollments.id, id), isNull(relayEnrollments.usedAt)))
+      .where(
+        and(
+          eq(relayEnrollments.id, id),
+          isNull(relayEnrollments.usedAt),
+          gt(relayEnrollments.expiresAt, now)
+        )
+      )
       .returning()
       .get();
     return row !== undefined && row !== null;

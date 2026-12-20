@@ -52,16 +52,6 @@
         1
       ]
     },
-    "apps/fe/src/node/enrollment-watch.ts": {
-      "shotgun-valueset": [
-        1
-      ]
-    },
-    "apps/fe/src/node/enrollment.ts": {
-      "shotgun-valueset": [
-        1
-      ]
-    },
     "apps/fe/src/node/merge-nodes.ts": {
       "shotgun-valueset": [
         1

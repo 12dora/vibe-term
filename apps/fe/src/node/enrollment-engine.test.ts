@@ -744,6 +744,40 @@ describe('过期清理', () => {
     expect(enrollmentEngineDebugForTest().watching).toBe(false);
     ctx.release();
   });
+
+  test('推送或手动确认撞上已过期 pending 时直接转入过期终态，不再要求验证凭据', async () => {
+    const { pending } = await fixture('e-exp-click');
+    let now = NOW;
+    configureEnrollmentEngineForTest({ now: () => now });
+    addPendingEnrollment(pending);
+    const prompt = promptSpy(ROOT_SIGNER);
+    const ctx = registerAdmitContext(
+      context(apiSpy({ ok: true, hubAck: true }).api, prompt.prompt)
+    );
+    // 时钟已过到期点但清扫定时器还没跑：手动点确认必须直接过期，不弹凭据框。
+    now = pending.exp + 1;
+    await ctx.confirmManually('e-exp-click');
+    expect(prompt.requests).toBe(0);
+    expect(listPendingEnrollments()).toHaveLength(0);
+    expect(getEnrollmentEngineState().expiredIds).toEqual(['e-exp-click']);
+    expect(getEnrollmentEngineState().progressById['e-exp-click']?.phase).toBe('expired');
+    ctx.release();
+
+    // 另一条在推送到达时已过期：同样直接转入过期终态。
+    resetEnrollmentEngineForTest();
+    now = NOW;
+    configureEnrollmentEngineForTest({ events, now: () => now, intervalMs: 3_600_000 });
+    const second = await fixture('e-exp-push');
+    addPendingEnrollment(second.pending);
+    const ctx2 = registerAdmitContext(context(apiSpy({ ok: true, hubAck: true }).api));
+    now = second.pending.exp + 1;
+    push(second.candidate);
+    await settle();
+    expect(listPendingEnrollments()).toHaveLength(0);
+    expect(getEnrollmentEngineState().expiredIds).toEqual(['e-exp-push']);
+    expect(getEnrollmentEngineState().progressById['e-exp-push']?.phase).toBe('expired');
+    ctx2.release();
+  });
 });
 
 describe('事务期间取消', () => {

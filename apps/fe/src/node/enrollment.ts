@@ -288,9 +288,10 @@ export function classifyKeyLogFailure(code: string): KeyLogSyncFailure {
 // 证书匹配（唯一的检测入口）
 // ---------------------------------------------------------------------------
 
+export type InvalidEnrollmentReason = 'bad_cert_sig' | 'expired';
 export type CertificateMatch =
   | { ok: true; nodeIdHex: string; certificateBytes: Uint8Array; certSig: Uint8Array }
-  | { ok: false; reason: 'malformed' | 'enroll_pk_mismatch' | 'bad_cert_sig' | 'expired' };
+  | { ok: false; reason: 'malformed' | 'enroll_pk_mismatch' | InvalidEnrollmentReason };
 
 /**
  * 判定一份证书是否属于某条 pending。**唯一**的匹配实现：
@@ -345,12 +346,15 @@ export function findPendingForCertificate(
   pendings: PendingEnrollment[],
   candidate: CertificateCandidate,
   now: number
-): { pending: PendingEnrollment; match: CertificateMatch } | null {
+): {
+  pending: PendingEnrollment;
+  match: Extract<CertificateMatch, { ok: true }> | { ok: false; reason: InvalidEnrollmentReason };
+} | null {
   for (const pending of pendings) {
     const match = matchPendingCertificate(pending, candidate, now);
     if (match.ok) return { pending, match };
     if (match.reason === 'expired' || match.reason === 'bad_cert_sig') {
-      return { pending, match };
+      return { pending, match: { ok: false, reason: match.reason } };
     }
   }
   return null;
