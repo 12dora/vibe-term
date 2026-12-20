@@ -2,6 +2,7 @@
 // WP-G 尚未把 `MeshPortReach` 写进 api-client `types.ts` 时，FE 用这一份本地类型；字段均为可选探测结果。
 
 import { getMeshNodesState } from '@/node/mesh-nodes';
+import { isVibeTermRoleName } from '@vibeterm/shared';
 import {
   DEFAULT_GATEWAY_PORT,
   DEFAULT_PEER_PORT,
@@ -50,8 +51,6 @@ export const DEFAULT_PORT_PLAN_LIVE: PortPlanLive = {
   publicHttpsPort: DEFAULT_PUBLIC_HTTPS_PORT,
 };
 
-const PORT_ROLES: ReadonlySet<string> = new Set(['standalone', 'node', 'relay', 'relay,node']);
-
 const PURPOSES: ReadonlySet<string> = new Set([
   'gateway-http',
   'peer-signaling',
@@ -71,7 +70,7 @@ const REACH_CODES: ReadonlySet<string> = new Set([
 ]);
 
 export function asPortRole(role: string | null | undefined, fallback: PortRole): PortRole {
-  return role && PORT_ROLES.has(role) ? (role as PortRole) : fallback;
+  return role && isVibeTermRoleName(role) ? role : fallback;
 }
 
 export function formatPortReach(reach: {

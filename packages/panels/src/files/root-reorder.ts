@@ -7,11 +7,12 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { FileRootDto, ListFileRootsResponse } from '@vibeterm/shared';
 import { reorderDevicesOptimistically } from '../device-tree/device-reorder';
 import { mergeReorderedVisibleIds } from '../device-tree/device-tree-selectors';
+import { FILE_ROOTS_QUERY_KEY } from './file-tree-logic';
 
 /** 目录项重排的乐观更新：语义与设备重排一致（认识的 id 依次在前并重写 sortOrder）。 */
 export { reorderDevicesOptimistically as reorderFileRootsOptimistically };
 
-export const FILE_ROOTS_QUERY_KEY = ['files', 'roots'];
+export { FILE_ROOTS_QUERY_KEY };
 
 export function nextFileRootOrder(
   allRoots: readonly FileRootDto[],

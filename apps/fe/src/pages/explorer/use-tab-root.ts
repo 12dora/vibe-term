@@ -2,10 +2,9 @@
 // 浏览器主体（或侧栏）拉到目录根后缓存更新，这里跟着刷新。
 
 import { nodeQueryClient } from '@/node/node-runtimes';
+import { FILE_ROOTS_QUERY_KEY } from '@vibeterm/panels/files/file-tree-logic';
 import type { FileRootDto, ListFileRootsResponse } from '@vibeterm/shared';
 import { useCallback, useSyncExternalStore } from 'react';
-
-const FILE_ROOTS_QUERY_KEY = ['files', 'roots'];
 
 function cachedRoot(nodeId: string, rootId: string): FileRootDto | null {
   const data = nodeQueryClient(nodeId).getQueryData<ListFileRootsResponse>(FILE_ROOTS_QUERY_KEY);

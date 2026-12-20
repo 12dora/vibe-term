@@ -43,7 +43,9 @@ export function loadTerminalSettingsSheet(): Promise<TerminalSettingsSheetCompon
   return inflight;
 }
 
-function scheduleIdle(run: () => void): () => void {
+export type IdleScheduler = (run: () => void) => () => void;
+
+export const scheduleIdle: IdleScheduler = (run) => {
   const idle = globalThis.requestIdleCallback;
   if (typeof idle === 'function') {
     const handle = idle(run, { timeout: 3000 });
@@ -51,7 +53,7 @@ function scheduleIdle(run: () => void): () => void {
   }
   const timer = setTimeout(run, 1200);
   return () => clearTimeout(timer);
-}
+};
 
 /** 首帧之后空闲预热终端设置 chunk；预热失败静默，真正打开面板时再走兜底条。 */
 export function useTerminalSettingsPreload(): void {

@@ -9,7 +9,7 @@
 // 登录失败不动任何已有状态。登录侧实现在懒加载的 `session-pop-login`，不进常驻路径。
 
 import { parseNodeIdFromPath, setRequestPopProvider, withPopParam } from '@vibeterm/api-client';
-import { onAuthRequired } from '@vibeterm/api-client/auth/index';
+import { LOGIN_CEREMONY_PATHS, onAuthRequired } from '@vibeterm/api-client/auth/index';
 import { setWsPopRecovery, setWsUrlSigner } from '@vibeterm/ws-client/socket-pop';
 import {
   PERSISTED_POP_VERSION,
@@ -22,12 +22,6 @@ import {
 
 /** 服务端 node 会话的硬上限；node 绑定的钥保留到该 node 会话的硬过期。 */
 export const POP_SESSION_HARD_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-
-const CEREMONY_PATHS = new Set([
-  '/api/auth/challenge',
-  '/api/auth/login',
-  '/api/auth/passkey/login/options',
-]);
 
 /** 节点集合变化时的回调（参数为新加入的 nodeId，移除时为 null）；返回的 Promise 会被登录流程等一下。 */
 export type PopNodesListener = (addedNodeId: string | null) => Promise<void> | void;
@@ -202,7 +196,7 @@ function popNodeOf(url: string): string | null {
     return null;
   }
   if (parsed.host !== 'pop.invalid' && parsed.host !== currentHost()) return null;
-  if (CEREMONY_PATHS.has(parsed.pathname)) return null;
+  if (LOGIN_CEREMONY_PATHS.has(parsed.pathname)) return null;
   return parseNodeIdFromPath(parsed.pathname);
 }
 

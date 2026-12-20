@@ -5,6 +5,7 @@
 import { nodeQueryClient } from '@/node/node-runtimes';
 import { createNodeApiClient, fetchFileRoots, moveFiles } from '@vibeterm/api-client';
 import type { ExplorerDragPayload, ExplorerTransferRequest } from '@vibeterm/panels/explorer';
+import { FILE_ROOTS_QUERY_KEY } from '@vibeterm/panels/files/file-tree-logic';
 import { transferJobKey } from '@vibeterm/panels/files/transfers';
 import type {
   ListFileRootsResponse,
@@ -57,7 +58,6 @@ export interface ExplorerTransferActions {
   dropOnTab(payload: ExplorerDragPayload, tab: ExplorerTab, copyModifier: boolean): void;
 }
 
-const FILE_ROOTS_KEY = ['files', 'roots'] as const;
 const ROOTS_STALE_MS = 30_000;
 
 function listingKey(rootId: string, dir: string) {
@@ -82,7 +82,7 @@ function afterMove(
   void client.invalidateQueries({ queryKey: listingKey(body.rootId, request.source.dir) });
   void client.invalidateQueries({ queryKey: listingKey(destRootId, body.destDir) });
 
-  const roots = client.getQueryData<ListFileRootsResponse>(FILE_ROOTS_KEY)?.roots;
+  const roots = client.getQueryData<ListFileRootsResponse>(FILE_ROOTS_QUERY_KEY)?.roots;
   const rootPath = roots?.find((root) => root.id === body.rootId)?.path;
   if (rootPath === undefined) return;
   // 跨 root 的移动对源 root 的标签页而言等同于删除
@@ -195,7 +195,7 @@ async function requestForTabDrop(
 ): Promise<ExplorerTransferRequest | null> {
   const queryClient = nodeQueryClient(tab.nodeId);
   const { roots } = await queryClient.fetchQuery({
-    queryKey: FILE_ROOTS_KEY,
+    queryKey: FILE_ROOTS_QUERY_KEY,
     queryFn: () => fetchFileRoots(createNodeApiClient(tab.nodeId)),
     staleTime: ROOTS_STALE_MS,
   });

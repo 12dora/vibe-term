@@ -6,15 +6,14 @@
 import { Button } from '@vibeterm/ui/button';
 import { Input } from '@vibeterm/ui/input';
 import { Check, Copy, Eye, EyeOff, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { CopyLabel, useCopyToClipboard } from '../copy-feedback';
 
 /** 去掉 0/O、1/l/I 的易混字符表。 */
 export const PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
 
 export const GENERATED_PASSWORD_LENGTH = 20;
-
-const COPIED_RESET_MS = 2000;
 
 /**
  * 生成随机口令。
@@ -118,32 +117,12 @@ export function PasswordFieldWithGenerate({
 }
 
 function CopyValueButton({ value, testId }: { value: string; testId: string }) {
-  const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(
-    () => () => {
-      if (timer.current !== null) clearTimeout(timer.current);
-    },
-    []
-  );
-
-  const copy = useCallback(() => {
-    void navigator.clipboard?.writeText(value).then(() => {
-      setCopied(true);
-      if (timer.current !== null) clearTimeout(timer.current);
-      timer.current = setTimeout(() => setCopied(false), COPIED_RESET_MS);
-    });
-  }, [value]);
+  const { copied, copy } = useCopyToClipboard(value);
 
   return (
     <Button type="button" size="xs" variant="ghost" onClick={copy} data-testid={testId}>
       {copied ? <Check className="vibeterm-scale-in" /> : <Copy className="vibeterm-scale-in" />}
-      <span>{t(copied ? 'nodes.actions.copied' : 'nodes.actions.copy')}</span>
-      <output className="sr-only" aria-live="polite">
-        {copied ? t('nodes.actions.copied') : ''}
-      </output>
+      <CopyLabel copied={copied} />
     </Button>
   );
 }

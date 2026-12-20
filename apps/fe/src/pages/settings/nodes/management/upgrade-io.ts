@@ -13,7 +13,14 @@ import {
 import { loadPopState, popBindingKeyId, sessionPopKeyId } from '@/auth/session-pop-client';
 import { getMeshNodesState, refreshMeshNodes } from '@/node/mesh-nodes';
 import { SELF_NODE_ID, defaultApiClient } from '@vibeterm/api-client';
-import { UPGRADE_CANCELLED, type UpgradeStatus, sleepOrAbort } from '@vibeterm/shared';
+import {
+  POP_INVALID,
+  POP_REQUIRED,
+  UPGRADE_CANCELLED,
+  type UpgradeStatus,
+  isPopFailureCode,
+  sleepOrAbort,
+} from '@vibeterm/shared';
 import type { NodeUpgradeLatest } from './types';
 
 /** 后端取消升级后留在 idle 状态上的标记；FE 必须按「已取消」而不是失败处理。 */
@@ -25,15 +32,15 @@ const DEFINITIVE_POLL_CODES = new Set([
   'UNAUTHORIZED',
   'FORBIDDEN',
   'NODE_LOGIN_REQUIRED',
-  'POP_REQUIRED',
-  'POP_INVALID',
+  POP_REQUIRED,
+  POP_INVALID,
   'UPGRADE_NOT_ALLOWED',
   'UPGRADE_UNSUPPORTED',
 ]);
 
 /** 入口转发被目标以 PoP 钥对不上拒绝：重新登录该节点即可重新绑钥。 */
 export function isPopCode(code: string): boolean {
-  return code === 'POP_REQUIRED' || code === 'POP_INVALID';
+  return isPopFailureCode(code);
 }
 
 /** 发起升级时「须先（重新）登录」的三种回法。 */

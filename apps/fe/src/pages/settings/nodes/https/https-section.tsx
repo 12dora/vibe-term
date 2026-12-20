@@ -11,6 +11,7 @@ import type {
   TlsStatusResponse,
   TlsUpdateRequest,
 } from '@vibeterm/api-client/local/tls-types';
+import { isBuiltinListenerTlsMode } from '@vibeterm/shared/net';
 import { Badge } from '@vibeterm/ui/badge';
 import { Button } from '@vibeterm/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@vibeterm/ui/card';
@@ -336,7 +337,7 @@ function StatusHeader({ status }: { status: TlsStatusResponse }) {
   const cert = status.certificate;
   const remaining = cert ? daysUntil(cert.notAfter) : null;
   const https = status.https;
-  const builtinListener = status.mode === 'selfsigned' || status.mode === 'acme';
+  const builtinListener = isBuiltinListenerTlsMode(status.mode);
 
   return (
     <div className="space-y-1.5 rounded-lg bg-muted/40 p-3" data-testid="https-status-header">

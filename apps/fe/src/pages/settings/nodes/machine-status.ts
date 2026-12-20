@@ -4,6 +4,7 @@
 // 「未连接」和「在线」。这里按上级形态收敛成一档，卡片其余部分不再自己下结论。
 
 import type { LocalRole } from '@vibeterm/api-client/local/types';
+import { VIBETERM_ROLE_NAMES } from '@vibeterm/shared';
 
 export type MachineStatusTone = 'ok' | 'warn' | 'muted';
 
@@ -85,7 +86,7 @@ export function machineStatusBadge(input: MachineStatusInput): MachineStatusBadg
 }
 
 /** 后端认的角色串。 */
-export const SELECTABLE_ROLES: LocalRole[] = ['standalone', 'node', 'relay', 'relay,node'];
+export const SELECTABLE_ROLES: LocalRole[] = [...VIBETERM_ROLE_NAMES];
 
 /**
  * 「更改角色」菜单里的目标：当前角色不必再列，`standalone` 由单独的「离开…」承担

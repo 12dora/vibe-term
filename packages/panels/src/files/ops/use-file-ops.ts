@@ -7,7 +7,6 @@ import type {
   FileOpItemResult,
   ListFileRootsResponse,
   MoveConflictPolicy,
-  MoveFileItemResult,
   MoveFilesResponse,
 } from '@vibeterm/shared';
 import { dirname } from '@vibeterm/shared';
@@ -18,7 +17,7 @@ import type { TFunction } from 'i18next';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { fileErrorKey } from '../file-tree-logic';
+import { fileErrorKey, relocatedMoveItems } from '../file-tree-logic';
 import { FILE_ROOTS_QUERY_KEY } from '../root-reorder';
 import { fileOpErrorKey } from './file-name';
 
@@ -123,18 +122,7 @@ export function summarizeBatchFailure(results: readonly FileOpItemResult[]): Bat
   return { kind: 'partial', count: failed.length };
 }
 
-/** 真正换了位置的移动项（原地 no-op 不算）。 */
-export function relocatedMoveItems(
-  results: readonly MoveFileItemResult[]
-): Array<{ from: string; to: string }> {
-  const moved: Array<{ from: string; to: string }> = [];
-  for (const item of results) {
-    if (item.ok && item.dest !== undefined && item.dest !== item.path) {
-      moved.push({ from: item.path, to: item.dest });
-    }
-  }
-  return moved;
-}
+export { relocatedMoveItems };
 
 interface OpsContext {
   runtime: AppRuntime;

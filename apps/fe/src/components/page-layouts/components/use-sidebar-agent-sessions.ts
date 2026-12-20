@@ -5,6 +5,7 @@ import { selfAgentStore } from '@/node/self-agent-store';
 import type { AgentSessionDto, StateSnapshotPayload, TmuxWindow } from '@vibeterm/shared';
 import {
   activeSessionIdOnNode,
+  compareSessions,
   isNodePaused,
   isSessionOnNode,
   normalizeAgentNodeId,
@@ -22,14 +23,7 @@ import {
 } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
-/** updatedAt 倒序；同一时间戳按 id 升序兜底，保证比较函数反对称与排序稳定 */
-export function compareSessions(a: AgentSessionDto, b: AgentSessionDto): number {
-  if (a.updatedAt !== b.updatedAt) {
-    return a.updatedAt < b.updatedAt ? 1 : -1;
-  }
-  if (a.id === b.id) return 0;
-  return a.id < b.id ? -1 : 1;
-}
+export { compareSessions };
 
 /** store 的 sessionOrder 是排序真相源；不在其中的会话按同一规则排序后补在末尾 */
 export function orderSessions(

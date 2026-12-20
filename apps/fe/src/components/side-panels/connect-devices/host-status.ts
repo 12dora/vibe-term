@@ -1,7 +1,7 @@
 // 隧道公网入口的现状推导：把隧道状态折成候选地址要展示的结论。
 // 与 React 无关，也不碰远程访问那套模块（一 import 就把它的 lazy chunk 拽进侧滑面板）。
 
-import type { TunnelStatusResponse } from '@vibeterm/shared';
+import { type TunnelStatusResponse, isTunnelProcessUp } from '@vibeterm/shared';
 
 /** 公网入口的形态：命名隧道 / 临时隧道 / 什么都没有。 */
 export type EntryKind = 'named' | 'quick' | 'none';
@@ -28,8 +28,7 @@ const NO_ENTRY: EntryStatus = {
 /** 接管来的隧道由系统服务跑，进程存活只能看探测结果（与 `tunnelPill` 同一条判据）。 */
 function tunnelAlive(tunnel: TunnelStatusResponse): boolean {
   if (tunnel.config?.externallyManaged) return tunnel.external?.running === true;
-  const state = tunnel.process?.state;
-  return state === 'running' || state === 'degraded';
+  return isTunnelProcessUp(tunnel.process?.state);
 }
 
 /**

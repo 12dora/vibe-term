@@ -27,6 +27,12 @@ import { Input } from '@vibeterm/ui/input';
 import { ScrollArea } from '@vibeterm/ui/scroll-area';
 import { Skeleton } from '@vibeterm/ui/skeleton';
 import { Switch } from '@vibeterm/ui/switch';
+import {
+  type PathBreadcrumb,
+  handleHighlightArrowKey,
+  moveHighlight,
+  pathBreadcrumbs,
+} from '../files/file-tree-logic';
 
 export const DIRECTORY_BROWSE_QUERY_KEY = 'directory-browse';
 
@@ -56,30 +62,8 @@ export function resolvePickerInitialPath(value: string | undefined): string {
   return trimmed.startsWith('/') ? trimmed : '';
 }
 
-export interface DirectoryBreadcrumb {
-  label: string;
-  path: string;
-}
-
-/** `/a/b` → 根 + 每一级；非绝对路径（设备默认目录未知）没有面包屑。 */
-export function directoryBreadcrumbs(path: string): DirectoryBreadcrumb[] {
-  if (!path.startsWith('/')) return [];
-  const crumbs: DirectoryBreadcrumb[] = [{ label: '/', path: '/' }];
-  let acc = '';
-  for (const segment of path.split('/').filter(Boolean)) {
-    acc += `/${segment}`;
-    crumbs.push({ label: segment, path: acc });
-  }
-  return crumbs;
-}
-
-/** 键盘上下移动高亮；-1 表示未高亮，越界按边界夹紧。 */
-export function moveDirectoryHighlight(count: number, current: number, delta: number): number {
-  if (count <= 0) return -1;
-  const next = current + delta;
-  if (next < 0) return 0;
-  return next > count - 1 ? count - 1 : next;
-}
+export type DirectoryBreadcrumb = PathBreadcrumb;
+export { pathBreadcrumbs as directoryBreadcrumbs, moveHighlight as moveDirectoryHighlight };
 
 export interface DirectoryPickerState {
   /** 请求目标路径；空串表示设备默认目录 */
@@ -128,7 +112,7 @@ export function directoryPickerReducer(
     case 'move':
       return {
         ...state,
-        highlight: moveDirectoryHighlight(action.count, state.highlight, action.delta),
+        highlight: moveHighlight(action.count, state.highlight, action.delta),
       };
     case 'sync':
       return state.draft === action.path ? state : { ...state, draft: action.path };
@@ -234,7 +218,7 @@ function DirectoryBreadcrumbBar({
   path: string;
   onNavigate: (path: string) => void;
 }) {
-  const crumbs = directoryBreadcrumbs(path);
+  const crumbs = pathBreadcrumbs(path);
   if (crumbs.length === 0) return null;
   return (
     <div
@@ -352,14 +336,14 @@ export function DirectoryPickerModal({
   }, [state.highlight]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      // 路径输入框里的上下键留给光标
-      if (target.tagName === 'INPUT') return;
-      event.preventDefault();
-      dispatch({ type: 'move', delta: event.key === 'ArrowDown' ? 1 : -1, count: entries.length });
+    if (
+      handleHighlightArrowKey(event, (delta) =>
+        dispatch({ type: 'move', delta, count: entries.length })
+      )
+    ) {
       return;
     }
+    const target = event.target as HTMLElement;
     // Enter 只在条目上改写成「进入目录」，面包屑等按钮保持原生激活
     if (event.key === 'Enter' && highlighted && target.closest('[data-picker-index]')) {
       event.preventDefault();

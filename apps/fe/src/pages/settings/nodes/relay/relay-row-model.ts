@@ -9,10 +9,9 @@ import { relayPeersOnlineOf, relayRoleOf, relayTurnOf } from '@/node/relay-extra
 import type {
   RelayAttachRole,
   RelayAutoSelectView,
-  RelayLinkErrorCode,
   RelayLinkStatus,
 } from '@vibeterm/api-client/relay/tenant-api';
-import type { RelaySwitchReason } from '@vibeterm/shared/relay';
+import { isAutoSwitchReason, isRelayLinkErrorCode } from '@vibeterm/shared/relay';
 import { turnEndpointText } from '../../relay/relay-turn-model';
 
 /** TURN 探测结论的文案 key：可达 / 不可达 / 未探测。 */
@@ -105,14 +104,6 @@ const AUTO_SELECT_NONE: RelayAutoSelectState = Object.freeze({
   unpinDoneKey: null,
   lastSwitchAt: null,
 });
-
-/**
- * 网关 `isAutoSwitchReason` 的 FE 版。网关的 `noteAttached` 在任何一次 attach（含 `startup`）
- * 都会写 `lastSwitchAt`，只看这个字段会让「刚重启」读成「刚自动换过主」。
- */
-function isAutoSwitchReason(reason: RelaySwitchReason | null): boolean {
-  return reason === 'auto-rtt' || reason === 'auto-failover';
-}
 
 /** 固定态的两句文案：自动优选本来就没开时不能说「暂停 / 恢复」——它压根不会恢复。 */
 function pinnedState(autoEnabled: boolean): RelayAutoSelectState {
@@ -229,21 +220,6 @@ export type RelayTipLine = {
   tone?: RelayTurnChipTone;
 };
 
-const LINK_ERROR_CODES = new Set<string>([
-  'connect-failed',
-  'connect-timeout',
-  'auth-timeout',
-  'auth-rejected',
-  'heartbeat-lost',
-  'kicked',
-  'revoked',
-  'dns',
-  'refused',
-  'tls',
-  'protocol',
-  'unknown',
-] satisfies RelayLinkErrorCode[]);
-
 /**
  * 这一行该显示的错误文案 key；在线或没有未恢复的错误时为 `null`。
  * 只有原始错误串（旧网关不下发错误码）时一律归到 `unknown`。
@@ -251,7 +227,7 @@ const LINK_ERROR_CODES = new Set<string>([
 export function relayLinkErrorKey(relay: RelayLinkStatus): string | null {
   if (relay.online) return null;
   const code = relay.lastErrorCode;
-  if (code && LINK_ERROR_CODES.has(code)) return `relay.tenant.linkErrors.${code}`;
+  if (isRelayLinkErrorCode(code)) return `relay.tenant.linkErrors.${code}`;
   return code || relay.lastError ? 'relay.tenant.linkErrors.unknown' : null;
 }
 

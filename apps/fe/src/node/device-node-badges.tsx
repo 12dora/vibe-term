@@ -9,6 +9,7 @@ import { TONE_CLASS } from '@/lib/tone';
 import { SELF_NODE_ID } from '@vibeterm/api-client';
 import { DIRECT_FAILURE_CODES } from '@vibeterm/api-client/auth/index';
 import type { DirectFailureCode, MeshNodeDirectFailure } from '@vibeterm/api-client/auth/index';
+import { isIceCandidateType, isMeshDirectLinkTransport } from '@vibeterm/shared';
 import { cn } from '@vibeterm/ui';
 import type { DirectDiagnostics, DirectIceDiagnostics } from '@vibeterm/ws-client/direct/types';
 import { Activity } from 'lucide-react';
@@ -167,8 +168,6 @@ const ICE_STATES = new Set([
   'completed',
 ]);
 
-const CANDIDATE_TYPES = new Set(['host', 'srflx', 'prflx', 'relay']);
-
 function statePart(state: string | null): DiagnosticValuePart | null {
   if (!state) return null;
   return ICE_STATES.has(state) ? { key: `nodes.badge.ice.${state}` } : { text: state };
@@ -176,7 +175,7 @@ function statePart(state: string | null): DiagnosticValuePart | null {
 
 function candidatePart(type: string | null): DiagnosticValuePart | null {
   if (!type) return null;
-  return CANDIDATE_TYPES.has(type) ? { key: `nodes.badge.candidate.${type}` } : { text: type };
+  return isIceCandidateType(type) ? { key: `nodes.badge.candidate.${type}` } : { text: type };
 }
 
 function partRow(labelKey: string, part: DiagnosticValuePart | null): DiagnosticRowSpec {
@@ -221,7 +220,7 @@ function detailRows(
     const rtt = msRow('nodes.badge.rttRow', diagnostics.rtt);
     return diagnostics.ice ? [rtt, ...iceRows(diagnostics.ice)] : [rtt];
   }
-  if (kind === 'dc' || kind === 'ws-secure') {
+  if (isMeshDirectLinkTransport(kind)) {
     return addressRow('nodes.badge.peerAddress', link.peerAddress);
   }
   if (kind === 'relay') {

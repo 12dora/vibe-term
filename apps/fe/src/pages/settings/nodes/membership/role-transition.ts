@@ -9,6 +9,7 @@
 // 纯 relay 没有网页，网页里不可能从它切出去，落在 `unsupported`。
 
 import type { LocalLeaveTargetRole, LocalRole } from '@vibeterm/api-client/local/types';
+import { isRelayRoleName, isVibeTermRoleName } from '@vibeterm/shared';
 import type { SetupIntentRecord } from './intent';
 
 // 纯 relay 没有网页与本机用户，不算 mesh 成员；relay,node 的 node 部分与普通 node 同路径。
@@ -25,7 +26,7 @@ export const ROLE_LABEL_KEY: Record<SelectableRole, string> = {
 };
 
 export function roleLabelKey(role: LocalRole): string {
-  if (role === 'standalone' || role === 'node' || role === 'relay' || role === 'relay,node') {
+  if (isVibeTermRoleName(role)) {
     return ROLE_LABEL_KEY[role];
   }
   return ROLE_LABEL_KEY.node;
@@ -48,12 +49,12 @@ export function isMeshRole(role: LocalRole): role is MeshRole {
 }
 
 export function isRelayRole(role: LocalRole): boolean {
-  return role === 'relay' || role === 'relay,node';
+  return isRelayRoleName(role);
 }
 
 /** 目标角色对应的向导路径；中继两档额外带上角色，重启后表单直接预选。 */
 export function setupIntentForRole(role: Exclude<LocalRole, 'standalone'>): SetupIntentRecord {
-  if (role === 'relay' || role === 'relay,node') return { path: 'become-relay', role };
+  if (isRelayRoleName(role)) return { path: 'become-relay', role };
   return { path: 'join-relay' };
 }
 

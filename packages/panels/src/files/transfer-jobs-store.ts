@@ -7,13 +7,14 @@
 // 不用 zustand：`@vibeterm/panels` 没有这个依赖（只有 `@vibeterm/stores` 有），而这里要的只是
 // 「一份 Map + 订阅」，用 `useSyncExternalStore` 直接写反而少一层。
 
-import type {
-  TransferItemState,
-  TransferJobEvent,
-  TransferJobSnapshot,
-  TransferJobState,
-  TransferPath,
-  TransferProgress,
+import {
+  type TransferItemState,
+  type TransferJobEvent,
+  type TransferJobSnapshot,
+  type TransferJobState,
+  type TransferPath,
+  type TransferProgress,
+  isTerminalTransferState,
 } from '@vibeterm/shared';
 import { useCallback, useSyncExternalStore } from 'react';
 
@@ -61,9 +62,7 @@ export function transferJobKey(nodeId: string, jobId: string): string {
   return `${nodeId}:${jobId}`;
 }
 
-export function isTerminalTransferState(state: TransferJobState): boolean {
-  return state === 'done' || state === 'failed' || state === 'cancelled';
-}
+export { isTerminalTransferState };
 
 /** 字节进度 → 百分比。总量未知（0）时按 0 计。 */
 export function transferPct(progress: TransferProgress): number {

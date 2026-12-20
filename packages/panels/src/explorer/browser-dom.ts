@@ -1,5 +1,6 @@
 // 浏览器根元素之下的少量命令式 DOM 操作：聚焦视图容器、滚动、焦点是否还在本浏览器里。
 
+import { isEditableTarget } from './model/shortcuts';
 import { findRow } from './views';
 
 export const VIEW_SELECTOR = '[data-testid="explorer-view"]';
@@ -43,12 +44,6 @@ export function isFocusInside(root: HTMLElement | null): boolean {
   return active !== null && root !== null && root.contains(active);
 }
 
-function isEditable(element: Element): boolean {
-  const tag = element.tagName.toUpperCase();
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  return (element as HTMLElement).isContentEditable === true;
-}
-
 /**
  * 导航之后要不要把焦点挪到视图上：焦点丢了，或者还停在本浏览器的非输入控件上（如「后退」按钮）
  * 时挪；用户正在别处或在输入框里则不动。
@@ -57,7 +52,7 @@ export function shouldRefocusAfterNavigation(root: HTMLElement | null): boolean 
   const active = activeElement();
   if (active === null) return true;
   if (root === null || !root.contains(active)) return false;
-  return !isEditable(active) && !viewElement(root)?.contains(active);
+  return !isEditableTarget(active) && !viewElement(root)?.contains(active);
 }
 
 /**
@@ -67,5 +62,5 @@ export function shouldRefocusAfterNavigation(root: HTMLElement | null): boolean 
 export function canReclaimFocus(root: HTMLElement | null): boolean {
   const active = activeElement();
   if (active === null) return true;
-  return root?.contains(active) === true && !isEditable(active);
+  return root?.contains(active) === true && !isEditableTarget(active);
 }

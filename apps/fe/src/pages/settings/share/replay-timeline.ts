@@ -7,7 +7,7 @@
 // 事件快进一遍——所以 checkpoint 的下标要在建索引时就记下来。
 
 import { DEFAULT_LOCALE, type LocaleCode, formatDate, toBCP47 } from '@vibeterm/shared';
-import type { ShareLogEntry, ShareLogKind } from '@vibeterm/shared/share';
+import { type ShareLogEntry, type ShareLogKind, base64ByteLength } from '@vibeterm/shared/share';
 
 export const REPLAY_SPEEDS = [1, 2, 4, 8] as const;
 export type ReplaySpeed = (typeof REPLAY_SPEEDS)[number];
@@ -55,12 +55,7 @@ export interface ReplayTimeline {
   panes: ReplayPane[];
 }
 
-/** base64 串解码后的字节数（不解码，只算长度）。 */
-export function base64ByteLength(data: string): number {
-  if (data.length === 0) return 0;
-  const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
-  return Math.max(0, Math.floor((data.length * 3) / 4) - padding);
-}
+export { base64ByteLength };
 
 function toEvent(entry: ShareLogEntry, startAt: number): ReplayEvent {
   const data = entry.kind === 'resize' ? '' : entry.data;

@@ -1,5 +1,7 @@
 // 面包屑与地址栏的纯逻辑：路径拆分、溢出折叠、手输路径解析。
 
+import { normalizePosixPath } from '@vibeterm/shared';
+
 export interface ExplorerCrumb {
   label: string;
   path: string;
@@ -129,16 +131,6 @@ export function fitCrumbs(
   };
 }
 
-function normalizeAbsolute(path: string): string {
-  const stack: string[] = [];
-  for (const segment of path.split('/')) {
-    if (segment === '' || segment === '.') continue;
-    if (segment === '..') stack.pop();
-    else stack.push(segment);
-  }
-  return `/${stack.join('/')}`;
-}
-
 /**
  * 地址栏输入 → 规范化绝对路径。绝对路径原样解析，相对路径相对当前目录；
  * 空输入或落到根目录之外返回 null。
@@ -150,8 +142,8 @@ export function resolveTypedPath(
 ): string | null {
   const typed = input.trim();
   if (typed === '' || typed.includes('\0')) return null;
-  const root = normalizeAbsolute(rootPath);
+  const root = normalizePosixPath(rootPath, { relative: false });
   const absolute = typed.startsWith('/') ? typed : `${currentPath}/${typed}`;
-  const resolved = normalizeAbsolute(absolute);
+  const resolved = normalizePosixPath(absolute, { relative: false });
   return isInsideRoot(resolved, root) ? resolved : null;
 }

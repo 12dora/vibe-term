@@ -1,7 +1,7 @@
 // 远程访问（Cloudflare Tunnel）的纯推导：状态徽标、向导步进、主机名校验、错误与进度文案键，与 React 无关，便于脱离 DOM 直接测。
 
 import { TunnelApiError } from '@vibeterm/api-client/local/tunnel-api';
-import { errorMessage } from '@vibeterm/shared';
+import { errorMessage, isTunnelProcessActive, isTunnelProcessUp } from '@vibeterm/shared';
 import type {
   LocalAuthStatus,
   TunnelActionRequest,
@@ -76,7 +76,7 @@ export function degradedError(status: TunnelStatusResponse): string | null {
 /** 进程 / 系统服务还活着（`degraded` 也算活着，只是没有边缘连接）。 */
 function tunnelAlive(status: TunnelStatusResponse): boolean {
   if (status.config.externallyManaged) return status.external.running;
-  return status.process.state === 'running' || status.process.state === 'degraded';
+  return isTunnelProcessUp(status.process.state);
 }
 
 /**
@@ -153,7 +153,7 @@ export function protectionPill(status: TunnelStatusResponse): ProtectionPill {
  */
 export function isTunnelRunning(status: TunnelStatusResponse): boolean {
   const pill = tunnelPill(status);
-  return pill === 'running' || pill === 'starting' || pill === 'degraded';
+  return pill !== 'notConfigured' && isTunnelProcessActive(pill);
 }
 
 /**

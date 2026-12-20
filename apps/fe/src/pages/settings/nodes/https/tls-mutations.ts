@@ -7,6 +7,7 @@
 
 import type { TlsApi } from '@vibeterm/api-client/local/tls-api';
 import type { TlsStatusResponse, TlsUpdateRequest } from '@vibeterm/api-client/local/tls-types';
+import { isNoListenerTlsMode } from '@vibeterm/shared/net';
 import { useMemo, useRef, useSyncExternalStore } from 'react';
 
 export type TlsMutationKind = 'save' | 'renew';
@@ -31,7 +32,7 @@ export function stopsRunningListener(
   status: TlsStatusResponse | null
 ): boolean {
   if (!status?.listener.running) return false;
-  return req.mode === 'none' || req.mode === 'external';
+  return isNoListenerTlsMode(req.mode);
 }
 
 export function isTlsBusy(

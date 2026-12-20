@@ -1,3 +1,5 @@
+import { WATCH_FIRE_MODES, isWatchFireMode } from '@vibeterm/shared';
+import type { WatchFireMode } from '@vibeterm/shared';
 import { Input } from '@vibeterm/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +9,11 @@ import {
   normalizeCooldownSeconds,
   normalizeIntervalSeconds,
 } from './watch-rule-draft';
+
+const FIRE_MODE_LABEL_KEYS = {
+  once: 'watch.form.fireOnce',
+  repeat: 'watch.form.fireRepeat',
+} as const satisfies Record<WatchFireMode, string>;
 
 interface ScheduleFieldsProps {
   formId: string;
@@ -44,19 +51,20 @@ export function ScheduleFields({ formId, draft, setField, minInterval }: Schedul
         <Select
           value={draft.fireMode}
           onValueChange={(value) => {
-            if (value === 'once' || value === 'repeat') {
+            if (isWatchFireMode(value)) {
               setField('fireMode', value);
             }
           }}
         >
           <SelectTrigger className="w-full" data-testid="watch-form-fire-mode">
-            <SelectValue>
-              {draft.fireMode === 'once' ? t('watch.form.fireOnce') : t('watch.form.fireRepeat')}
-            </SelectValue>
+            <SelectValue>{t(FIRE_MODE_LABEL_KEYS[draft.fireMode])}</SelectValue>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="once">{t('watch.form.fireOnce')}</SelectItem>
-            <SelectItem value="repeat">{t('watch.form.fireRepeat')}</SelectItem>
+            {WATCH_FIRE_MODES.map((mode) => (
+              <SelectItem key={mode} value={mode}>
+                {t(FIRE_MODE_LABEL_KEYS[mode])}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
         {draft.fireMode === 'repeat' && (

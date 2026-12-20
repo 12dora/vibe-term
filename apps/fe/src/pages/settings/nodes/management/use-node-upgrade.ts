@@ -34,6 +34,7 @@ import {
   SILENT_UPGRADE_TOASTS,
   type Translate,
   type UpgradeToasts,
+  isSuccessfulUpgradeOutcome,
   launchUpgradeBatch,
   reportBatchSummary,
 } from './upgrade-batch';
@@ -548,7 +549,7 @@ export function createResumeQueue(p: {
       const pending = queued.get(nodeId);
       if (!pending) return;
       queued.delete(nodeId);
-      if (outcome === 'done' || outcome === 'alreadyLatest') return;
+      if (isSuccessfulUpgradeOutcome(outcome)) return;
       p.resume(pending.row, pending.status);
     },
   };

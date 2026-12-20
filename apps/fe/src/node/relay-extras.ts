@@ -12,6 +12,7 @@ import type {
   RelayLinkStatus,
   RelayTurnProbe,
 } from '@vibeterm/api-client/relay/tenant-api';
+import { isRelayAttachRole } from '@vibeterm/shared/relay';
 
 /**
  * 这一行的身份。
@@ -20,7 +21,7 @@ import type {
  * 旧网关整个字段都不下发（`undefined`），才按老语义折算——于是单条中继的界面与今天完全一致。
  */
 export function relayRoleOf(row: RelayLinkStatus): RelayAttachRole | null {
-  if (row.role === 'primary' || row.role === 'secondary') return row.role;
+  if (isRelayAttachRole(row.role)) return row.role;
   if (row.role === null) return null;
   if (!row.online) return null;
   return row.attached ? 'primary' : 'secondary';

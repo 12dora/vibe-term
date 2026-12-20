@@ -3,7 +3,14 @@
 // 与目录选择器（`directory-picker-modal.tsx`）同一套写法：交互全部收敛成纯 reducer，
 // 无 DOM 的单测直接对它断言；区别是这里要列文件 + 目录，并支持复选框多选与 shift 区间选择。
 
+import {
+  type PathBreadcrumb,
+  moveHighlight,
+  pathBreadcrumbs,
+} from '@vibeterm/panels/files/file-tree-logic';
 import type { FileEntryDto } from '@vibeterm/shared';
+
+export { moveHighlight };
 
 export interface TransferPaneState {
   /** 运行时 node id（`self` 或 32 位 hex）；未选为 null。 */
@@ -85,14 +92,6 @@ export function pruneSelection(
   const alive = new Set(paths);
   const next = new Set([...selection].filter((path) => alive.has(path)));
   return next.size === selection.size ? selection : next;
-}
-
-/** 键盘上下移动高亮；-1 表示未高亮，越界按边界夹紧。 */
-export function moveHighlight(count: number, current: number, delta: number): number {
-  if (count <= 0) return -1;
-  const next = current + delta;
-  if (next < 0) return 0;
-  return next > count - 1 ? count - 1 : next;
 }
 
 function navigated(state: TransferPaneState, path: string): TransferPaneState {
@@ -270,21 +269,8 @@ export function parentPath(path: string): string | null {
   return cut === 0 ? '/' : trimmed.slice(0, cut);
 }
 
-export interface TransferBreadcrumb {
-  label: string;
-  path: string;
-}
-
-export function transferBreadcrumbs(path: string): TransferBreadcrumb[] {
-  if (!path.startsWith('/')) return [];
-  const crumbs: TransferBreadcrumb[] = [{ label: '/', path: '/' }];
-  let acc = '';
-  for (const segment of path.split('/').filter(Boolean)) {
-    acc += `/${segment}`;
-    crumbs.push({ label: segment, path: acc });
-  }
-  return crumbs;
-}
+export type TransferBreadcrumb = PathBreadcrumb;
+export { pathBreadcrumbs as transferBreadcrumbs };
 
 // ---------------------------------------------------------------------------
 // 发送前置条件

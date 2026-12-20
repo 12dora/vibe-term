@@ -4,22 +4,9 @@
 // useSyncExternalStore 订阅面、事件补拉的节流窗口、隐藏页跳拍的可见性门、单例引用计数）
 // 逐处相同，抽到这里一份实现。
 
-export interface PageVisibility {
-  hidden: () => boolean;
-  subscribe: (listener: () => void) => () => void;
-}
+import { type PageVisibility, browserVisibility } from '@vibeterm/ws-client/page-visibility';
 
-/** 取不到 document（SSR / 单测）时一律按「可见」处理。 */
-export function browserVisibility(): PageVisibility {
-  return {
-    hidden: () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
-    subscribe: (listener) => {
-      if (typeof document === 'undefined') return () => undefined;
-      document.addEventListener('visibilitychange', listener);
-      return () => document.removeEventListener('visibilitychange', listener);
-    },
-  };
-}
+export { type PageVisibility, browserVisibility };
 
 /** 定时器注入口：装上返回取消函数（`setInterval` / `setTimeout` 两种都是这个形状）。 */
 export type CancelableSchedule = (fn: () => void, ms: number) => () => void;

@@ -152,7 +152,7 @@ export function formatTimestamp(timestamp: number | null): string {
 // ---------------------------------------------------------------------------
 
 /** DNS-01 的服务商选项；顺序即界面里的顺序。 */
-export const TLS_DNS_PROVIDERS: readonly TlsDnsProviderId[] = ['cloudflare', 'dnspod'];
+export { TLS_DNS_PROVIDERS } from '@vibeterm/shared/net';
 
 export interface AcmeDraft {
   domain: string;

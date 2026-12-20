@@ -2,7 +2,7 @@
 // 纯函数 + 类型，不碰连接状态（连接在 mesh-events.ts）。
 
 import type { MeshNodeReach, MeshNodeTransport } from '@vibeterm/api-client/auth/index';
-import { normalizeMeshNodeReach, wsBorsh } from '@vibeterm/shared';
+import { normalizeMeshNodeReach, normalizeMeshNodeTransport, wsBorsh } from '@vibeterm/shared';
 import { encodeBase64url } from '@vibeterm/shared/auth';
 import { relayPresenceOf, viaRelayOf } from './relay-extras';
 
@@ -88,9 +88,7 @@ function fromFromWire(from: number): 'browser' | 'node' | null {
 // 投影时才知道该保留上一次轮询到的值还是清掉。
 function transportFromWire(transport: unknown): NodeTransport | undefined {
   if (transport === undefined) return undefined;
-  return transport === 'ws-secure' || transport === 'relay' || transport === 'dc'
-    ? transport
-    : null;
+  return normalizeMeshNodeTransport(transport);
 }
 
 function rttFromWire(rttMs: unknown): number | null | undefined {

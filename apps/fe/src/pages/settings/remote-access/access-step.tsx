@@ -5,7 +5,7 @@
 // Cloudflare Access 分支：凭证 → 允许访问的用户 → 应用状态；
 // API token 与 account id 只往服务端送一次，状态里永远只回「是否已保存」。
 
-import { TUNNEL_ACCESS_MODES } from '@vibeterm/shared';
+import { TUNNEL_ACCESS_MODES, TUNNEL_ACCESS_POLICY_RULE_KINDS } from '@vibeterm/shared';
 import type { LocalAuthStatus, TunnelAccessMode, TunnelStatusResponse } from '@vibeterm/shared';
 import {
   AlertDialog,
@@ -526,8 +526,6 @@ function RulesEditor({
   );
 }
 
-const RULE_KINDS: AccessRuleKind[] = ['email', 'email_domain'];
-
 function RuleRow({
   draft,
   index,
@@ -552,7 +550,7 @@ function RuleRow({
     <div className="space-y-1" data-testid={`remote-access-access-rule-${index}`}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex shrink-0 rounded-lg bg-muted p-0.5">
-          {RULE_KINDS.map((kind) => (
+          {TUNNEL_ACCESS_POLICY_RULE_KINDS.map((kind) => (
             <button
               key={kind}
               type="button"

@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { createNodeApiClient } from '@vibeterm/api-client';
+import { handleHighlightArrowKey } from '@vibeterm/panels/files/file-tree-logic';
 import type { FileEntryDto, FileRootDto } from '@vibeterm/shared';
 import { type Dispatch, type KeyboardEvent, useEffect, useMemo, useRef } from 'react';
 
@@ -94,16 +95,11 @@ export function useTransferPane(
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      // 路径输入框里的上下键留给光标
-      if (target.tagName === 'INPUT') return;
-      event.preventDefault();
-      dispatch({ type: 'move', delta: event.key === 'ArrowDown' ? 1 : -1, paths });
+    if (handleHighlightArrowKey(event, (delta) => dispatch({ type: 'move', delta, paths }))) {
       return;
     }
     if (event.key !== 'Enter') return;
-    const entry = focusedEntry(target);
+    const entry = focusedEntry(event.target as HTMLElement);
     if (!entry || !isDirectoryEntry(entry)) return;
     event.preventDefault();
     dispatch({ type: 'navigate', path: entry.path });

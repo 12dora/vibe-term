@@ -1,6 +1,7 @@
 // 「登录命令」对话框的文案映射：签发失败码、单台失败原因、状态徽标。
 
 import { retryDurationText } from '@/auth/login-throttle';
+import { isLoginThrottleCode } from '@vibeterm/shared';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -31,7 +32,7 @@ export function loginCodeErrorText(t: Translate, code: string, retryAfterMs?: nu
   if (code === 'PASSKEY_INVALID' || code === 'PASSKEY_REQUIRED') {
     return t(`${NS}.errors.PASSKEY_FAILED`);
   }
-  if (code === 'RATE_LIMITED' || code === 'PASSWORD_LOGIN_PAUSED') {
+  if (isLoginThrottleCode(code)) {
     if (typeof retryAfterMs === 'number' && Number.isFinite(retryAfterMs) && retryAfterMs > 0) {
       return t(`${NS}.errors.rateLimited`, { time: retryDurationText(t, retryAfterMs) });
     }

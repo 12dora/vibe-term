@@ -1,4 +1,5 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
+import { LLM_PROVIDER_PROTOCOLS } from '@vibeterm/shared';
 import type {
   CreateLlmProviderRequest,
   LlmProviderDto,
@@ -24,9 +25,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 
 import { createLlmProvider, isApiErrorCode, updateLlmProvider } from '@vibeterm/api-client';
 import { useRuntime } from '@vibeterm/stores/react';
-import { apiKeyRequiredOnEdit } from './llm-provider-form';
-
-const PROTOCOL_OPTIONS: LlmProviderProtocol[] = ['openai-chat', 'openai-responses'];
+import { apiKeyRequiredOnEdit, useLlmProviderSaveSuccess } from './llm-provider-form';
 
 const FIELD_CLASS = 'h-9 w-full';
 
@@ -75,7 +74,7 @@ function ProtocolField({
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {PROTOCOL_OPTIONS.map((option) => (
+          {LLM_PROVIDER_PROTOCOLS.map((option) => (
             <SelectItem key={option} value={option}>
               {option}
             </SelectItem>
@@ -181,8 +180,8 @@ function LlmProviderFields({
 
 export function LlmProviderFormModal({ open, onOpenChange, provider }: LlmProviderFormModalProps) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const { apiClient } = useRuntime();
+  const handleSaveSuccess = useLlmProviderSaveSuccess(onOpenChange);
   const isEdit = Boolean(provider);
 
   const [name, setName] = useState('');
@@ -211,15 +210,7 @@ export function LlmProviderFormModal({ open, onOpenChange, provider }: LlmProvid
       };
       return createLlmProvider(payload, t('settings.llm.createFailed'), apiClient);
     },
-    onSuccess: async (data) => {
-      await queryClient.invalidateQueries({ queryKey: ['llm-providers'] });
-      if (data.modelsError) {
-        toast.warning(t('settings.llm.modelsFetchFailed', { error: data.modelsError }));
-      } else {
-        toast.success(t('common.success'));
-      }
-      onOpenChange(false);
-    },
+    onSuccess: handleSaveSuccess,
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : t('common.error'));
     },
@@ -240,15 +231,7 @@ export function LlmProviderFormModal({ open, onOpenChange, provider }: LlmProvid
       }
       return updateLlmProvider(provider.id, payload, t('settings.llm.updateFailed'), apiClient);
     },
-    onSuccess: async (data) => {
-      await queryClient.invalidateQueries({ queryKey: ['llm-providers'] });
-      if (data.modelsError) {
-        toast.warning(t('settings.llm.modelsFetchFailed', { error: data.modelsError }));
-      } else {
-        toast.success(t('common.success'));
-      }
-      onOpenChange(false);
-    },
+    onSuccess: handleSaveSuccess,
     onError: (err) => {
       if (isApiErrorCode(err, 'API_KEY_REQUIRED')) {
         toast.error(t('settings.llm.apiKeyRequiredOnChange'));

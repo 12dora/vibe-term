@@ -26,6 +26,7 @@ import {
 } from 'react';
 
 import { Button } from './components/button';
+import { ACTIVATION_KEYS } from './keyboard';
 import { activateWaitingWorkerFromBrowser } from './sw-activation';
 
 /** 就地重试上限，超过后（且用户确实在等这个弹层）才走整页刷新 */
@@ -451,8 +452,6 @@ export function useTriggerHandoff(id?: string): TriggerHandoff {
   );
 }
 
-const ENTER_SPACE = ['Enter', ' '];
-
 export interface OverlayTriggerSemantics {
   /** base-ui 在客户端注入的 aria-haspopup；tooltip 触发器没有 popup 语义 */
   haspopup?: 'dialog' | 'menu';
@@ -465,13 +464,13 @@ export interface OverlayTriggerSemantics {
 export const DIALOG_TRIGGER_SEMANTICS: OverlayTriggerSemantics = {
   haspopup: 'dialog',
   button: true,
-  openKeys: ENTER_SPACE,
+  openKeys: ACTIVATION_KEYS,
 };
 
 export const MENU_TRIGGER_SEMANTICS: OverlayTriggerSemantics = {
   haspopup: 'menu',
   button: true,
-  openKeys: [...ENTER_SPACE, 'ArrowDown', 'ArrowUp'],
+  openKeys: [...ACTIVATION_KEYS, 'ArrowDown', 'ArrowUp'],
 };
 
 export const TOOLTIP_TRIGGER_SEMANTICS: OverlayTriggerSemantics = {

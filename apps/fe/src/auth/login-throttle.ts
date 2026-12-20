@@ -3,6 +3,7 @@
 
 import type { AuthModeResponse } from '@vibeterm/api-client/auth/index';
 import { isWebAuthnAvailable } from '@vibeterm/api-client/auth/index';
+import { LOGIN_THROTTLE_CODES, isLoginThrottleCode } from '@vibeterm/shared';
 import { type LoginMethod, loginErrorKey, loginErrorKeyFromException } from './login-errors';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -38,13 +39,13 @@ export function loginFailureText(
   opts: { passkeyUsable: boolean } = { passkeyUsable: false }
 ): string {
   const retry = failure.retryAfterMs;
-  if (failure.code === 'PASSWORD_LOGIN_PAUSED') {
+  if (failure.code === LOGIN_THROTTLE_CODES.passwordLoginPaused) {
     const base = hasRetry(retry)
       ? t('auth.login.throttle.paused', { time: retryDurationText(t, retry) })
       : t('auth.errors.PASSWORD_LOGIN_PAUSED');
     return opts.passkeyUsable ? `${base}${t('auth.login.throttle.usePasskey')}` : base;
   }
-  if (failure.code === 'RATE_LIMITED' && hasRetry(retry)) {
+  if (failure.code === LOGIN_THROTTLE_CODES.rateLimited && hasRetry(retry)) {
     return t('auth.login.throttle.rateLimited', { time: retryDurationText(t, retry) });
   }
   return t(loginErrorKey(failure.code, method));
@@ -58,7 +59,7 @@ export function loginFailureTextFromException(
   opts?: { passkeyUsable: boolean }
 ): string {
   const info = error as LoginFailureInfo | null;
-  if (info?.code === 'PASSWORD_LOGIN_PAUSED' || info?.code === 'RATE_LIMITED') {
+  if (info && isLoginThrottleCode(info.code)) {
     return loginFailureText(t, { code: info.code, retryAfterMs: info.retryAfterMs }, method, opts);
   }
   return t(loginErrorKeyFromException(error, method));

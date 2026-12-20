@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import type { LlmProviderDto, UpdateLlmProviderRequest } from '@vibeterm/shared';
 import { Loader2, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -17,6 +17,7 @@ import {
 
 import { updateLlmProvider } from '@vibeterm/api-client';
 import { useRuntime } from '@vibeterm/stores/react';
+import { useLlmProviderSaveSuccess } from './llm-provider-form';
 import { LlmProviderModels, type ModelDraft } from './llm-provider-models';
 
 interface LlmProviderModelsModalProps {
@@ -39,8 +40,8 @@ export function LlmProviderModelsModal({
   provider,
 }: LlmProviderModelsModalProps) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const { apiClient } = useRuntime();
+  const handleSaveSuccess = useLlmProviderSaveSuccess(onOpenChange);
   const [models, setModels] = useState<ModelDraft[]>([]);
 
   useEffect(() => {
@@ -57,15 +58,7 @@ export function LlmProviderModelsModal({
       const payload: UpdateLlmProviderRequest = { manualModels, disabledModels };
       return updateLlmProvider(provider.id, payload, t('settings.llm.updateFailed'), apiClient);
     },
-    onSuccess: async (data) => {
-      await queryClient.invalidateQueries({ queryKey: ['llm-providers'] });
-      if (data.modelsError) {
-        toast.warning(t('settings.llm.modelsFetchFailed', { error: data.modelsError }));
-      } else {
-        toast.success(t('common.success'));
-      }
-      onOpenChange(false);
-    },
+    onSuccess: handleSaveSuccess,
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : t('common.error'));
     },

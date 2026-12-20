@@ -1,4 +1,4 @@
-import { errorMessage } from '@vibeterm/shared';
+import { WATCH_TRIGGER_TYPES, errorMessage, isWatchRegexTriggerType } from '@vibeterm/shared';
 import type {
   AssistRegexRequest,
   AssistRegexResponse,
@@ -10,7 +10,7 @@ import type {
   WatchTriggerType,
 } from '@vibeterm/shared';
 
-export const TRIGGER_TYPES: WatchTriggerType[] = ['match', 'unchanged', 'llm'];
+export const TRIGGER_TYPES: WatchTriggerType[] = [...WATCH_TRIGGER_TYPES];
 export const FOLLOW_DEFAULT_VALUE = '__default__';
 
 export interface WatchRuleDraft {
@@ -51,7 +51,7 @@ export function minIntervalFor(triggerType: WatchTriggerType): number {
 }
 
 export function isRegexTrigger(triggerType: WatchTriggerType): boolean {
-  return triggerType === 'match' || triggerType === 'unchanged';
+  return isWatchRegexTriggerType(triggerType);
 }
 
 export function needsModelFor(draft: WatchRuleDraft): boolean {

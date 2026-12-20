@@ -30,6 +30,7 @@ import {
   nodePathPrefix,
   sessionProbeTimeoutMs,
 } from '@vibeterm/api-client';
+import { isGetOrHeadMethod } from '@vibeterm/shared/http';
 import type { NodeSessionProbe } from '@vibeterm/stores/node-session-guard';
 import {
   NodeBackoffSkippedError,
@@ -40,12 +41,6 @@ import {
 
 /** 探测超时下限：无 EWMA 时 8s，高 RTT 由 `sessionProbeTimeoutMs` 放大到 30s。 */
 export const SESSION_PROBE_TIMEOUT_MS = 8_000;
-
-/** 只有幂等读请求才受退避门约束。 */
-function isIdempotentRead(method: string): boolean {
-  const upper = method.toUpperCase();
-  return upper === 'GET' || upper === 'HEAD';
-}
 
 /**
  * 带退避门的每 node REST 客户端：退避窗口里的 GET 就地短路（不进网络），
@@ -81,7 +76,7 @@ function buildGatedNodeApiClient(nodeId: string): ApiClient {
     admit({ method, purpose }) {
       // 传输自己的数据请求有各自的重试与退避，退避窗口不能把它们短路掉
       if (purpose === 'transfer') return;
-      if (isIdempotentRead(method) && isNodeRequestBlocked(nodeId)) {
+      if (isGetOrHeadMethod(method.toUpperCase()) && isNodeRequestBlocked(nodeId)) {
         throw new NodeBackoffSkippedError(nodeId);
       }
     },

@@ -3,7 +3,7 @@
 import type { DialogNodeOption } from '@/pages/devices/dialog-nodes';
 import type { ExplorerTab } from '@vibeterm/stores';
 import { explorerTabPath } from '@vibeterm/stores/explorer';
-import { cn } from '@vibeterm/ui';
+import { cn, isActivationKey } from '@vibeterm/ui';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -16,6 +16,7 @@ import { type DragEvent, type KeyboardEvent, type MouseEvent, useState } from 'r
 import { useTranslation } from 'react-i18next';
 import { EXPLORER_TAB_MIME, setDraggedTabId } from './tab-dnd';
 import { tabLabel, tabTitle } from './tab-label';
+import { keepsTabFocus } from './use-keep-tab-focus';
 import { useTabFileDrop } from './use-tab-file-drop';
 import { useTabRoot } from './use-tab-root';
 import { useWorkspaceActions } from './workspace-actions';
@@ -120,10 +121,10 @@ function useTabHandlers({ tab, onArrow }: ExplorerTabItemProps) {
   const { activateTab, closeTab } = useWorkspaceActions();
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    if (keepsTabFocus(event.key)) {
       event.preventDefault();
       onArrow(tab.id, event.key === 'ArrowLeft' ? -1 : 1);
-    } else if (event.key === 'Enter' || event.key === ' ') {
+    } else if (isActivationKey(event.key)) {
       event.preventDefault();
       activateTab(tab.id);
     } else if (event.key === 'Delete') {

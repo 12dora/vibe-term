@@ -1,4 +1,5 @@
-import type { AssistRegexResponse } from '@vibeterm/shared';
+import { WATCH_NO_MATCH_BEHAVIORS, isWatchNoMatchBehavior } from '@vibeterm/shared';
+import type { AssistRegexResponse, WatchNoMatchBehavior } from '@vibeterm/shared';
 import { Button } from '@vibeterm/ui/button';
 import { Input } from '@vibeterm/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
@@ -11,6 +12,11 @@ import {
   normalizeExtractGroup,
   normalizeUnchangedMinutes,
 } from './watch-rule-draft';
+
+const NO_MATCH_LABEL_KEYS = {
+  reset: 'watch.form.noMatchReset',
+  ignore: 'watch.form.noMatchIgnore',
+} as const satisfies Record<WatchNoMatchBehavior, string>;
 
 interface RegexTriggerFieldsProps {
   formId: string;
@@ -165,21 +171,20 @@ export function RegexTriggerFields({
             <Select
               value={draft.noMatchBehavior}
               onValueChange={(value) => {
-                if (value === 'reset' || value === 'ignore') {
+                if (isWatchNoMatchBehavior(value)) {
                   setField('noMatchBehavior', value);
                 }
               }}
             >
               <SelectTrigger className="w-full" data-testid="watch-form-no-match-behavior">
-                <SelectValue>
-                  {draft.noMatchBehavior === 'reset'
-                    ? t('watch.form.noMatchReset')
-                    : t('watch.form.noMatchIgnore')}
-                </SelectValue>
+                <SelectValue>{t(NO_MATCH_LABEL_KEYS[draft.noMatchBehavior])}</SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="reset">{t('watch.form.noMatchReset')}</SelectItem>
-                <SelectItem value="ignore">{t('watch.form.noMatchIgnore')}</SelectItem>
+                {WATCH_NO_MATCH_BEHAVIORS.map((behavior) => (
+                  <SelectItem key={behavior} value={behavior}>
+                    {t(NO_MATCH_LABEL_KEYS[behavior])}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>

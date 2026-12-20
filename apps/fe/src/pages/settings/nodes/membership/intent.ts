@@ -9,6 +9,7 @@
 // ——否则几天后一次无关的「退出 mesh」会把这条陈旧记号消费掉，莫名其妙地打开旧向导。
 
 import type { SetupRelayRole } from '@vibeterm/api-client/local/types';
+import { isRelayRoleName } from '@vibeterm/shared';
 import { migrateStorageKey } from '@vibeterm/stores';
 
 export const SETUP_INTENT_KEY = 'vibeterm.setup.intent';
@@ -50,10 +51,6 @@ function isSetupIntent(value: unknown): value is SetupIntent {
   return value === 'join-relay' || value === 'become-relay';
 }
 
-function isRelayRole(value: unknown): value is SetupRelayRole {
-  return value === 'relay' || value === 'relay,node';
-}
-
 function parseStored(raw: string | null): StoredIntent | null {
   if (!raw) return null;
   let parsed: unknown;
@@ -66,7 +63,7 @@ function parseStored(raw: string | null): StoredIntent | null {
   if (!parsed || typeof parsed !== 'object') return null;
   const { path, at, role } = parsed as { path?: unknown; at?: unknown; role?: unknown };
   if (!isSetupIntent(path) || typeof at !== 'number' || !Number.isFinite(at)) return null;
-  return isRelayRole(role) ? { path, at, role } : { path, at };
+  return isRelayRoleName(role) ? { path, at, role } : { path, at };
 }
 
 export function writeSetupIntent(

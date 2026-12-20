@@ -3,9 +3,11 @@
 
 import { type ComponentType, useEffect, useState } from 'react';
 import {
+  type IdleScheduler,
   MAX_SHEET_LOAD_RETRIES,
   TerminalSettingsFallback,
   type TerminalSettingsFallbackView,
+  scheduleIdle,
 } from '../device-console/deferred-terminal-settings-sheet';
 
 export interface DeferredShareDialogProps {
@@ -58,18 +60,6 @@ export function setShareDialogImporterForTests(importer: ShareDialogImporter | n
   cachedDialog = null;
   inflight = null;
 }
-
-type IdleScheduler = (run: () => void) => () => void;
-
-const scheduleIdle: IdleScheduler = (run) => {
-  const idle = globalThis.requestIdleCallback;
-  if (typeof idle === 'function') {
-    const handle = idle(run, { timeout: 3000 });
-    return () => globalThis.cancelIdleCallback?.(handle);
-  }
-  const timer = setTimeout(run, 1200);
-  return () => clearTimeout(timer);
-};
 
 /** 关掉时一次调度都不排；返回取消函数供 effect 清理 */
 export function schedulePreloadShareDialog(

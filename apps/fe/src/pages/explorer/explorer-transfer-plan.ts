@@ -131,18 +131,7 @@ export function moveFailureToast(results: readonly MoveFileItemResult[]): MoveTo
   };
 }
 
-/** 真正换了位置的移动项（原地 no-op 不算）。 */
-export function relocatedMoveItems(
-  results: readonly MoveFileItemResult[]
-): Array<{ from: string; to: string }> {
-  const moved: Array<{ from: string; to: string }> = [];
-  for (const item of results) {
-    if (item.ok && item.dest !== undefined && item.dest !== item.path) {
-      moved.push({ from: item.path, to: item.dest });
-    }
-  }
-  return moved;
-}
+export { relocatedMoveItems } from '@vibeterm/panels/files/file-tree-logic';
 
 /** 请求级失败的原因文案；先判「节点不认识这条路由」，旧节点的 404 可能带非文件业务码。 */
 export function fileRequestErrorKey(error: unknown): string {

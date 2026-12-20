@@ -30,6 +30,7 @@ export function describeInputBytes(bytes: Uint8Array): string {
   let out = '';
   for (const char of text) {
     const code = char.codePointAt(0) ?? 0;
+    // 霰弹豁免：回放日志将回车换行渲染为 ⏎ 展示记号，与终端转义状态机及安装器 TTY 输入结束判定独立。
     if (char === '\r' || char === '\n') out += '⏎';
     else if (char === '\t') out += '⇥';
     else if (code === 0x7f) out += '⌫';

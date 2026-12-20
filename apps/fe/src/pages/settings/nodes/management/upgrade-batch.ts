@@ -149,8 +149,12 @@ export interface UpgradeBatchParams {
   skipped?: UpgradeSkipCounts;
 }
 
+export function isSuccessfulUpgradeOutcome(outcome: UpgradeRunOutcome): boolean {
+  return outcome === 'done' || outcome === 'alreadyLatest';
+}
+
 function tally(summary: UpgradeBatchSummary, row: { name: string }, outcome: UpgradeRunOutcome) {
-  if (outcome === 'done' || outcome === 'alreadyLatest') {
+  if (isSuccessfulUpgradeOutcome(outcome)) {
     summary.succeeded += 1;
     return;
   }

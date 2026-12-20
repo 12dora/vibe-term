@@ -1,6 +1,8 @@
-// 远程访问状态卡：状态与 Access 徽标、公网地址、启停 / 移除 / 连通性检查，以及可折叠的 cloudflared 日志。
-
-import type { TunnelStatusResponse } from '@vibeterm/shared';
+import {
+  type TunnelStatusResponse,
+  isTunnelProcessActive,
+  isTunnelProcessUp,
+} from '@vibeterm/shared';
 import { Badge } from '@vibeterm/ui/badge';
 import { Button, buttonVariants } from '@vibeterm/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@vibeterm/ui/card';
@@ -68,10 +70,7 @@ export function TunnelStatusCard({
   const pill = tunnelPill(status);
   const configured = status.config.mode !== 'off';
   const adopted = status.config.externallyManaged;
-  const stoppable =
-    status.process.state === 'running' ||
-    status.process.state === 'starting' ||
-    status.process.state === 'degraded';
+  const stoppable = isTunnelProcessActive(status.process.state);
   // 命名隧道的移除会连 Cloudflare 上的隧道一起删掉，不可撤销，必须二次确认。
   const [confirmRemove, setConfirmRemove] = useState(false);
   const remove = () => actions.run({ action: 'remove' });
@@ -205,7 +204,7 @@ function TunnelStatusActions({
           {t('settings.remoteAccess.actions.stop')}
         </Button>
       )}
-      {(adopted || pill === 'running' || pill === 'degraded') && (
+      {(adopted || (pill !== 'notConfigured' && isTunnelProcessUp(pill))) && (
         <Button
           type="button"
           size="sm"

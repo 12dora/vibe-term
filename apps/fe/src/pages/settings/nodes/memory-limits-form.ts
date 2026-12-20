@@ -156,15 +156,7 @@ export function parseBulkMemoryLimits(
   };
 }
 
-export function memoryLimitsEqual(a: WindowMemorySettings, b: WindowMemorySettings): boolean {
-  return (
-    a.enabled === b.enabled &&
-    a.memoryHighMb === b.memoryHighMb &&
-    a.memoryMaxMb === b.memoryMaxMb &&
-    a.memorySwapMaxMb === b.memorySwapMaxMb &&
-    a.sampleIntervalSec === b.sampleIntervalSec
-  );
-}
+export { windowMemorySettingsEqual as memoryLimitsEqual } from '@vibeterm/shared';
 
 export interface MemoryLimitsSubmitResult {
   errors: MemoryLimitsErrors;
