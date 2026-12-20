@@ -35,10 +35,8 @@ export interface FileRootRowProps {
 
 export function FileRootRow({ root, client, onEdit, onRootsMutated }: FileRootRowProps) {
   const { t } = useTranslation();
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const toggleMutation = useFileRootToggleMutation(client, { onRootsMutated });
-  const deleteMutation = useFileRootDeleteMutation(client, { onRootsMutated });
   const isVirtual = isVirtualFileRoot(root);
 
   return (
@@ -80,57 +78,66 @@ export function FileRootRow({ root, client, onEdit, onRootsMutated }: FileRootRo
       </div>
 
       {!isVirtual && (
-        <>
-          <div className="flex shrink-0 items-center gap-1">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title={t('common.edit')}
-              data-testid={`settings-files-root-edit-${root.id}`}
-              onClick={onEdit}
-            >
-              <Pencil className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title={t('common.delete')}
-              data-testid={`settings-files-root-delete-${root.id}`}
-              onClick={() => setShowDeleteConfirm(true)}
-              disabled={deleteMutation.isPending}
-            >
-              <Trash2 className="h-4 w-4 text-destructive" />
-            </Button>
-          </div>
-
-          <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogMedia className="bg-destructive/10">
-                  <Trash2 className="h-5 w-5 text-destructive" />
-                </AlertDialogMedia>
-                <AlertDialogTitle>{t('settings.files.deleteTitle')}</AlertDialogTitle>
-                <AlertDialogDescription>
-                  {t('settings.files.deleteDesc', { path: root.path })}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-                <AlertDialogAction
-                  variant="destructive"
-                  data-testid={`settings-files-root-delete-confirm-${root.id}`}
-                  onClick={() => {
-                    deleteMutation.mutate(root.id);
-                    setShowDeleteConfirm(false);
-                  }}
-                >
-                  {t('common.delete')}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </>
+        <RootActions root={root} client={client} onEdit={onEdit} onRootsMutated={onRootsMutated} />
       )}
     </div>
+  );
+}
+
+function RootActions({ root, client, onEdit, onRootsMutated }: FileRootRowProps) {
+  const { t } = useTranslation();
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const deleteMutation = useFileRootDeleteMutation(client, { onRootsMutated });
+  return (
+    <>
+      <div className="flex shrink-0 items-center gap-1">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          title={t('common.edit')}
+          data-testid={`settings-files-root-edit-${root.id}`}
+          onClick={onEdit}
+        >
+          <Pencil className="h-4 w-4" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          title={t('common.delete')}
+          data-testid={`settings-files-root-delete-${root.id}`}
+          onClick={() => setShowDeleteConfirm(true)}
+          disabled={deleteMutation.isPending}
+        >
+          <Trash2 className="h-4 w-4 text-destructive" />
+        </Button>
+      </div>
+
+      <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogMedia className="bg-destructive/10">
+              <Trash2 className="h-5 w-5 text-destructive" />
+            </AlertDialogMedia>
+            <AlertDialogTitle>{t('settings.files.deleteTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('settings.files.deleteDesc', { path: root.path })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              data-testid={`settings-files-root-delete-confirm-${root.id}`}
+              onClick={() => {
+                deleteMutation.mutate(root.id);
+                setShowDeleteConfirm(false);
+              }}
+            >
+              {t('common.delete')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
