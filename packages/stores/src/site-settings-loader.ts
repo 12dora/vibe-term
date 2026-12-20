@@ -1,7 +1,7 @@
 // 站点设置的取数策略，从 site store 里拆出来：请求代次（旧响应不得覆盖新数据）
 // 与在途请求共享（并发调用只出一次 GET）都只在这里成立，store 只管提交结果。
 
-import type { SiteSettings } from '@vibeterm/shared';
+import type { SiteSettings, ThemeMode } from '@vibeterm/shared';
 
 export interface SiteSettingsLoaderOptions {
   /** 发一次真实请求（store 注入，避免这里再依赖 api-client） */
@@ -30,6 +30,8 @@ export interface SiteSettingsLoader {
   refreshSettings: () => Promise<SiteSettings>;
   /** 本地主题变更后作废在途响应（它带的是变更前的外观） */
   invalidate: () => void;
+  /** 记录 S2C 下发的最新主题：仅覆盖在途响应里的旧 theme，冷启动失败时也并入兜底值 */
+  noteTheme: (theme: ThemeMode) => void;
 }
 
 interface InflightRequest {
@@ -47,46 +49,45 @@ export function createSiteSettingsLoader(options: SiteSettingsLoaderOptions): Si
   // 只有 fetchSettings / ensureFreshSettings 允许搭车；refreshSettings 一定另起一次——
   // 它跑在 PATCH 成功或 S2C 失效之后，搭上变更之前发出的请求会拿回旧数据。
   let inflight: InflightRequest | null = null;
+  let latestTheme: { theme: ThemeMode } | null = null;
 
-  function commitIfCurrent(requestGeneration: number, settings: SiteSettings): SiteSettings {
+  function commitIfCurrent(requestGeneration: number, settings?: SiteSettings): SiteSettings {
     // 已有更新的重拉在途/已提交，或期间被 invalidate：这次响应是旧数据，只返回不落库
-    if (requestGeneration !== generation) {
-      return options.current() ?? settings;
+    if (requestGeneration !== generation) return options.current() ?? settings ?? options.fallback;
+    if (settings) {
+      options.commit(settings);
+      return settings;
     }
-    options.commit(settings);
-    return settings;
-  }
-
-  function commitFallbackIfCurrent(requestGeneration: number): SiteSettings {
-    if (requestGeneration !== generation) {
-      return options.current() ?? options.fallback;
-    }
-    return options.commitFallback(options.fallback);
+    const fallback = latestTheme
+      ? { ...options.fallback, theme: latestTheme.theme }
+      : options.fallback;
+    return options.commitFallback(fallback);
   }
 
   function release(requestGeneration: number): void {
-    if (inflight?.generation === requestGeneration) {
-      inflight = null;
-    }
+    if (inflight?.generation === requestGeneration) inflight = null;
   }
 
   // 提交与失败清理都由发起这次物理请求的所有者完成，搭车方只等结果，与搭车顺序无关
   function start(): InflightRequest {
     generation += 1;
     const requestGeneration = generation;
+    const themeAtStart = latestTheme;
     options.setLoading(true);
     const promise = options.request().then(
       (settings) => {
         release(requestGeneration);
-        return commitIfCurrent(requestGeneration, settings);
+        const next =
+          latestTheme && latestTheme !== themeAtStart
+            ? { ...settings, theme: latestTheme.theme }
+            : settings;
+        return commitIfCurrent(requestGeneration, next);
       },
       (err: unknown) => {
         release(requestGeneration);
         console.error('[site] failed to load settings:', err);
         // 已被更新的请求接手时，复位 loading 的责任归最新那次
-        if (requestGeneration === generation) {
-          options.setLoading(false);
-        }
+        if (requestGeneration === generation) options.setLoading(false);
         throw err;
       }
     );
@@ -97,33 +98,30 @@ export function createSiteSettingsLoader(options: SiteSettingsLoaderOptions): Si
 
   function acquire(join: boolean): InflightRequest {
     // 代次对不上说明它已被 invalidate 或被更新的请求取代，搭车只会拿回过期数据
-    if (join && inflight && inflight.generation === generation) {
-      return inflight;
-    }
+    if (join && inflight && inflight.generation === generation) return inflight;
     return start();
   }
 
   return {
     fetchSettings: async () => {
       const existing = options.current();
-      if (existing) {
-        return existing;
-      }
+      if (existing) return existing;
       const entry = acquire(true);
       try {
         return await entry.promise;
       } catch {
         // 失败已由所有者记过日志；引导路径不抛，落兜底值让 UI 起得来
-        return options.current() ?? commitFallbackIfCurrent(entry.generation);
+        return options.current() ?? commitIfCurrent(entry.generation);
       }
     },
 
     ensureFreshSettings: () => acquire(true).promise,
-
     refreshSettings: () => acquire(false).promise,
-
     invalidate: () => {
       generation += 1;
+    },
+    noteTheme: (theme) => {
+      latestTheme = { theme };
     },
   };
 }

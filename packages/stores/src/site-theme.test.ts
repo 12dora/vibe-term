@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { SiteSettings } from '@vibeterm/shared';
 import { THEME_PRESETS, THEME_PRESET_META, type ThemePreset } from '@vibeterm/theme';
 import { installWindowStorage } from './test-utils';
@@ -484,5 +484,119 @@ describe('createSiteStore controlsBrowserPrefs=false 的主题写入', () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+});
+
+describe('useSiteStore S2C 冷启动与 REST 竞态', () => {
+  let originalFetch: typeof globalThis.fetch;
+  let originalConsoleError: typeof console.error;
+  let deferred: ReturnType<typeof installDeferredFetch>;
+  const runtimes: Array<ReturnType<typeof createAppRuntime>> = [];
+
+  function makeSiteStore() {
+    const runtime = createAppRuntime({ uiStore: useUIStore });
+    runtimes.push(runtime);
+    return runtime.stores.site;
+  }
+
+  function installDeferredFetch() {
+    const pending: Array<{
+      resolve: (overrides?: Partial<SiteSettings>) => void;
+      fail: (status?: number) => void;
+    }> = [];
+    const fetchMock = mock(
+      (url: string | URL | Request) =>
+        new Promise<Response>((resolve) => {
+          pending.push({
+            resolve: (overrides = {}) => resolve(siteSettingsResponse(overrides)(url)),
+            fail: (status = 500) => resolve(new Response('boom', { status })),
+          });
+        })
+    );
+    globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
+    return { fetchMock, pending };
+  }
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    originalConsoleError = console.error;
+    deferred = installDeferredFetch();
+    localStorage.clear();
+    sendMock.mockClear();
+    isReadyMock.mockImplementation(() => true);
+    useUIStore.setState({ theme: 'dark', themePreset: null });
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    console.error = originalConsoleError;
+    for (const runtime of runtimes.splice(0)) runtime.dispose();
+  });
+
+  test('冷启动 S2C 不阻断首次 fetchSettings 且不回送', async () => {
+    const site = makeSiteStore();
+    site.getState().setThemeFromS2C('light');
+    expect(site.getState().settings).toBeNull();
+    expect(useUIStore.getState().theme).toBe('light');
+    expect(readLocalStorageTheme()).toBe('light');
+
+    const boot = site.getState().fetchSettings();
+    expect(deferred.fetchMock).toHaveBeenCalledTimes(1);
+    deferred.pending[0]?.resolve({ siteName: 'RealSite', language: 'zh_CN', theme: 'dark' });
+    const settings = await boot;
+    expect(settings).toMatchObject({ siteName: 'RealSite', language: 'zh_CN', theme: 'dark' });
+    expect(site.getState().settings).toEqual(settings);
+    expect(useUIStore.getState().theme).toBe('dark');
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  test('在途 REST 加载期间以最后一次 S2C 主题为准，同时保留其余设置且不回送', async () => {
+    const site = makeSiteStore();
+    const boot = site.getState().fetchSettings();
+    site.getState().setThemeFromS2C('light');
+    site.getState().setThemeFromS2C('dark');
+    deferred.pending[0]?.resolve({ siteName: 'FreshBox', language: 'zh_CN', theme: 'light' });
+
+    const resolved = await boot;
+    expect(resolved).toMatchObject({ siteName: 'FreshBox', language: 'zh_CN', theme: 'dark' });
+    expect(site.getState().settings).toEqual(resolved);
+    expect(site.getState().loading).toBe(false);
+    expect(useUIStore.getState().theme).toBe('dark');
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  test('在途 S2C 覆盖后，后续新请求仍具完整权威性', async () => {
+    const site = makeSiteStore();
+    site.setState({ settings: makeSiteSettings({ siteName: 'Old', theme: 'dark' }) });
+
+    const first = site.getState().refreshSettings();
+    site.getState().setThemeFromS2C('light');
+    deferred.pending[0]?.resolve({ siteName: 'Renamed', language: 'zh_CN', theme: 'dark' });
+    expect(await first).toMatchObject({ siteName: 'Renamed', language: 'zh_CN', theme: 'light' });
+
+    const second = site.getState().ensureFreshSettings();
+    expect(deferred.fetchMock).toHaveBeenCalledTimes(2);
+    deferred.pending[1]?.resolve({ siteName: 'Latest', language: 'ja_JP', theme: 'dark' });
+    const latest = await second;
+    expect(latest).toMatchObject({ siteName: 'Latest', language: 'ja_JP', theme: 'dark' });
+    expect(site.getState().settings).toEqual(latest);
+    expect(useUIStore.getState().theme).toBe('dark');
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  test('fetchSettings 失败兜底保留先到或在途的 S2C 主题', async () => {
+    console.error = mock(() => {});
+    for (const [index, timing] of (['cold', 'inflight'] as const).entries()) {
+      useUIStore.setState({ theme: 'dark', themePreset: null });
+      const site = makeSiteStore();
+      if (timing === 'cold') site.getState().setThemeFromS2C('light');
+      const boot = site.getState().fetchSettings();
+      if (timing === 'inflight') site.getState().setThemeFromS2C('light');
+      deferred.pending[index]?.fail(500);
+      expect((await boot).theme).toBe('light');
+      expect(site.getState().settings?.theme).toBe('light');
+      expect(useUIStore.getState().theme).toBe('light');
+    }
+    expect(sendMock).not.toHaveBeenCalled();
   });
 });

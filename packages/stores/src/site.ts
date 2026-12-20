@@ -234,11 +234,11 @@ export function createSiteStore(
       },
 
       setThemeFromS2C: (theme) => {
+        loader.noteTheme(theme);
         const current = get().settings;
-        const nextSettings: SiteSettings = current
-          ? { ...current, theme }
-          : { ...DEFAULT_SETTINGS, theme };
-        set({ settings: nextSettings });
+        if (current) {
+          set({ settings: { ...current, theme } });
+        }
         syncThemeToUIStore(theme);
         writeThemeToLocalStorage(theme);
       },
