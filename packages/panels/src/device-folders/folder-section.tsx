@@ -43,6 +43,7 @@ export interface FolderSectionProps {
   expanded: boolean;
   renaming: boolean;
   dragDisabled: boolean;
+  showHandle?: boolean;
   /** 当前拖拽命中的容器就是这个分组 */
   dropTarget: boolean;
   onToggle: (expanded: boolean) => void;
@@ -54,7 +55,7 @@ export interface FolderSectionProps {
 }
 
 const HANDLE_CLASS =
-  'inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/70 opacity-0 transition-opacity duration-(--vibeterm-motion-fast) ease-out group-hover/folder:opacity-100 focus-visible:opacity-100 motion-reduce:transition-none [@media(pointer:coarse)]:opacity-100';
+  'inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/70 ';
 
 export function FolderSection({
   folder,
@@ -62,6 +63,7 @@ export function FolderSection({
   expanded,
   renaming,
   dragDisabled,
+  showHandle = true,
   dropTarget,
   onToggle,
   onStartRename,
@@ -71,7 +73,6 @@ export function FolderSection({
   children,
 }: FolderSectionProps) {
   const { t } = useTranslation();
-  // 折叠后内容区整体卸载（让其中的 droppable 一起释放），
   // 但要等收起过渡跑完再卸，reduced-motion 下没有 transitionend，用定时器兜底。
   const [contentMounted, setContentMounted] = useState(expanded);
   useEffect(() => {
@@ -115,6 +116,7 @@ export function FolderSection({
         className="flex min-w-0 items-center gap-1 rounded-t-xl px-1.5 py-1.5"
       >
         <button
+          hidden={!showHandle}
           type="button"
           ref={setActivatorNodeRef}
           aria-label={t('devices.folders.dragHandle')}
@@ -125,7 +127,6 @@ export function FolderSection({
         >
           <GripVertical className="size-3.5" />
         </button>
-
         {renaming ? (
           <FolderNameEditor
             testId="device-folder-rename-input"
@@ -222,7 +223,7 @@ export function FolderSection({
             !expanded && 'invisible'
           )}
         >
-          <div className="flex min-w-0 flex-col gap-3 px-2 pb-2 pt-0.5">
+          <div className="flex min-w-0 flex-col gap-4 px-2.5 pb-2.5 pt-1">
             {contentMounted && children}
           </div>
         </div>

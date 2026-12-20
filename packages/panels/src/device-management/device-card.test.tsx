@@ -1,7 +1,7 @@
-// 设备卡片：种类展示（本地 / SSH / 远端节点上的设备）、连接开关的三种状态、
-// 「侧栏显示」开关组（终端 / 文件）的默认值与禁用态。bun test 无 DOM，
-// 用 react-dom/server 静态渲染断言 HTML；静态渲染下 zustand 走 `getInitialState`，
-// 所以侧栏开关只能覆盖默认值，「存过的值优先」由 stores 的单测覆盖。
+// 设备行：种类展示（本地 / SSH / 远端节点上的设备）、连接开关的状态、离线样式（无重复离线徽标）、
+// 以及收进更多菜单的「侧栏显示」checkbox 项（终端 / 文件）默认值、禁用态与无障碍语义。
+// bun test 无 DOM，行主体用 react-dom/server 静态渲染断言 HTML；菜单内容走 portal，
+// 通过无 hook 的 `DeviceCardMenuList` 配合真实 `useDeviceSidebarVisibility` 探针断言元素树。
 
 import { describe, expect, test } from 'bun:test';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -10,12 +10,24 @@ import { I18N_RESOURCES } from '@vibeterm/shared';
 import { createAppRuntime, sidebarDeviceVisibilityKey } from '@vibeterm/stores';
 import { RuntimeProvider } from '@vibeterm/stores/react';
 import { installWindowStorage } from '@vibeterm/stores/test-utils';
+import {
+  DropdownMenuCheckboxItem,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+} from '@vibeterm/ui/dropdown-menu';
 import i18next from 'i18next';
+import { Children, type ReactElement, type ReactNode, isValidElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router';
 import type { DeviceConnectionAdapter, DeviceConnectionStatus } from '../device-connection';
-import { DeviceCard } from './device-card';
+import {
+  DeviceCard,
+  DeviceCardMenuList,
+  type DeviceSidebarVisibilityState,
+  useDeviceSidebarVisibility,
+} from './device-card';
 import { useDeviceCardActions } from './device-card-host';
 import type { DeviceNodeContext } from './device-node-context';
 
@@ -92,7 +104,7 @@ function renderCard(options: {
     storagePrefix: `device-card-test-${storageSeq++}:`,
   });
   const queryClient = new QueryClient();
-  // 文件根改由列表统一查一次后下发（见 device-grid），卡片只收一个布尔量
+  // 文件根改由列表统一查一次后下发（见 device-grid），行只收一个布尔量
   const hasRoots = (options.roots ?? []).some((root) => root.deviceId === deviceProp.id);
   const html = renderToStaticMarkup(
     <MemoryRouter>
@@ -117,6 +129,107 @@ function renderCard(options: {
   return html;
 }
 
+function SidebarStateProbe({
+  nodeId,
+  deviceId,
+  hasRoots,
+  out,
+}: {
+  nodeId: string;
+  deviceId: string;
+  hasRoots: boolean;
+  out: { current?: DeviceSidebarVisibilityState };
+}) {
+  out.current = useDeviceSidebarVisibility(nodeId, deviceId, hasRoots);
+  return null;
+}
+
+function buildMenuTree(
+  options: {
+    device?: Device;
+    nodeContext?: DeviceNodeContext;
+    offline?: boolean;
+    roots?: FileRootDto[];
+    filesUi?: boolean;
+    onSidebarChange?: (checked: boolean) => void;
+    onFilesChange?: (checked: boolean) => void;
+  } = {}
+) {
+  const device = options.device ?? LOCAL_DEVICE;
+  const nodeContext = options.nodeContext ?? SELF_CONTEXT;
+  const hasRoots = (options.roots ?? []).some((root) => root.deviceId === device.id);
+  const runtime = createAppRuntime({
+    nodeId: nodeContext.runtimeNodeId,
+    storagePrefix: `device-card-menu-test-${storageSeq++}:`,
+  });
+  const out: { current?: DeviceSidebarVisibilityState } = {};
+  renderToStaticMarkup(
+    <RuntimeProvider runtime={runtime}>
+      <SidebarStateProbe
+        nodeId={nodeContext.runtimeNodeId}
+        deviceId={device.id}
+        hasRoots={hasRoots}
+        out={out}
+      />
+    </RuntimeProvider>
+  );
+  runtime.dispose();
+  const baseSidebar = out.current as DeviceSidebarVisibilityState;
+  const sidebar: DeviceSidebarVisibilityState = {
+    ...baseSidebar,
+    onSidebarVisibleChange: options.onSidebarChange ?? baseSidebar.onSidebarVisibleChange,
+    onFilesVisibleChange: options.onFilesChange ?? baseSidebar.onFilesVisibleChange,
+  };
+  return DeviceCardMenuList({
+    device,
+    nodeId: nodeContext.runtimeNodeId,
+    t: i18n.t.bind(i18n),
+    offline: options.offline ?? false,
+    testPending: false,
+    hasRoots,
+    sidebar,
+    onEdit: () => undefined,
+    onTest: () => undefined,
+    onOpenFiles: options.filesUi === false ? undefined : () => undefined,
+    onDelete: () => undefined,
+  }) as ReactElement;
+}
+
+type AnyElement = ReactElement<Record<string, unknown> & { children?: ReactNode }>;
+
+function walkElements(node: ReactNode, out: AnyElement[] = []): AnyElement[] {
+  if (!isValidElement(node)) return out;
+  const element = node as AnyElement;
+  out.push(element);
+  for (const child of Children.toArray(element.props.children)) {
+    walkElements(child, out);
+  }
+  return out;
+}
+
+function ancestorsOf(node: ReactNode, needle: unknown, path: unknown[] = []): unknown[][] {
+  if (!isValidElement(node)) return [];
+  const element = node as AnyElement;
+  const found: unknown[][] = element.type === needle ? [path] : [];
+  const next = [...path, element.type];
+  for (const child of Children.toArray(element.props.children)) {
+    found.push(...ancestorsOf(child, needle, next));
+  }
+  return found;
+}
+
+function textContent(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (!isValidElement(node)) return '';
+  return Children.toArray((node as AnyElement).props.children)
+    .map(textContent)
+    .join('');
+}
+
+function menuElementByTestId(tree: ReactElement, testId: string): AnyElement | undefined {
+  return walkElements(tree).find((el) => el.props['data-testid'] === testId);
+}
+
 interface ActionsPass {
   onEdit: () => void;
   onDelete: () => void;
@@ -135,7 +248,7 @@ function ActionsProbe({ device, passes }: { device: Device; passes: ActionsPass[
 }
 
 /** 记忆化只有在 props 身份稳定时才会真的 bail out，回调别被顺手改回内联箭头函数 */
-test('宿主开关对话框重渲染后，交给卡片的回调身份不变', () => {
+test('宿主开关对话框重渲染后，交给行的回调身份不变', () => {
   const passes: ActionsPass[] = [];
   renderToStaticMarkup(<ActionsProbe device={LOCAL_DEVICE} passes={passes} />);
 
@@ -162,18 +275,8 @@ function tagOf(html: string, testId: string): string | null {
   return html.slice(html.lastIndexOf('<', index), html.indexOf('>', index) + 1);
 }
 
-/**
- * 开关的选中态只看 `aria-checked`：class 里同时带 `data-checked:` / `data-unchecked:`
- * 两个 tailwind 变体前缀，按 data-* 属性匹配会永远命中。
- */
-function switchState(html: string, testId = 'device-card-sidebar-dev-1'): string | null {
-  const tag = tagOf(html, testId);
-  if (!tag) return null;
-  return tag.includes('aria-checked="true"') ? 'checked' : 'unchecked';
-}
-
 describe('DeviceCard 的设备种类展示', () => {
-  test('本地设备的种类只出现一次，且不渲染第二行副标题', () => {
+  test('本地设备的种类只出现一次，且不渲染副标题', () => {
     const html = renderCard({});
     expect(occurrences(html, '本地设备')).toBe(1);
     expect(html).toContain('data-device-kind="local"');
@@ -181,7 +284,7 @@ describe('DeviceCard 的设备种类展示', () => {
     expect(html).not.toContain('-@-');
   });
 
-  test('SSH 设备第二行是 user@host:port，种类 pill 说 SSH 设备', () => {
+  test('SSH 设备显示 user@host:port，种类 pill 说 SSH 设备', () => {
     const html = renderCard({ device: SSH_DEVICE });
     expect(html).toContain('root@10.0.0.2:2222');
     expect(occurrences(html, 'SSH 设备')).toBe(1);
@@ -207,15 +310,24 @@ describe('DeviceCard 的设备种类展示', () => {
   });
 });
 
-describe('DeviceCard 第一行的宽度分配', () => {
-  test('设备名与 SSH 目标截断后挂 tooltip，全文仍在 title 上', () => {
+describe('DeviceCard 全宽行布局与宽度分配', () => {
+  test('行容器启用 @container 且桌面端使用固定列宽对齐', () => {
+    const html = renderCard({ connection: stubConnection('connected') });
+    const row = tagOf(html, 'device-card');
+    expect(row).toContain('@container');
+    expect(row).toContain('w-full');
+    expect(html).toContain('@[44rem]:grid-cols-');
+    expect(html).toContain('@[44rem]:contents');
+  });
+
+  test('设备名可点击跳转且截断保留 title，SSH 目标截断后挂 tooltip', () => {
     const html = renderCard({ device: SSH_DEVICE });
-    const name = tagWith(html, 'data-slot="tooltip-trigger"');
-    expect(name).toContain('truncate');
+    const targetTag = tagWith(html, 'data-slot="tooltip-trigger"');
+    expect(targetTag).toContain('truncate');
+    expect(targetTag?.startsWith('<div')).toBe(true);
+    expect(html).toContain('href="/devices/dev-1"');
     expect(html).toContain('title="书房"');
     expect(html).toContain('title="root@10.0.0.2:2222"');
-    // 触发器渲染成 div 而不是默认的 button：卡片里已经有真按钮，名称不该再进 Tab 序
-    expect(name?.startsWith('<div')).toBe(true);
   });
 
   test('连接开关贴内容宽度，右侧不再留固定空白', () => {
@@ -226,6 +338,16 @@ describe('DeviceCard 第一行的宽度分配', () => {
     expect(tag).not.toContain('min-w-[5.5rem]');
     expect(tag).not.toContain('justify-start');
     expect(tag).toContain('justify-center');
+  });
+
+  test('侧栏开关不再内联在行面上，行面保留核心选择器', () => {
+    const html = renderCard({ roots: [DEVICE_ROOT] });
+    expect(html).toContain('data-testid="device-card"');
+    expect(html).toContain('data-testid="device-card-open-dev-1"');
+    expect(html).toContain('data-testid="device-card-actions-dev-1"');
+    expect(html).not.toContain('data-testid="device-card-sidebar-group-dev-1"');
+    expect(html).not.toContain('data-testid="device-card-sidebar-dev-1"');
+    expect(html).not.toContain('data-testid="device-card-sidebar-files-dev-1"');
   });
 });
 
@@ -295,92 +417,150 @@ describe('DeviceCard 的连接开关', () => {
 });
 
 describe('DeviceCard 的离线态', () => {
-  test('节点离线：标「节点离线」、灰显，残留的 connecting 也按可点的「连接」展示', () => {
+  test('节点离线：保留虚线灰显样式、不再渲染重复的每行离线徽标，连接开关仍可点', () => {
     const html = renderCard({
       nodeContext: REMOTE_CONTEXT,
       connection: stubConnection('connecting'),
       offline: true,
     });
-    expect(tagOf(html, 'device-card')).toContain('data-offline="true"');
-    expect(html).toContain('data-testid="device-card-offline-dev-1"');
-    expect(html).toContain('节点离线');
+    const row = tagOf(html, 'device-card');
+    expect(row).toContain('data-offline="true"');
+    expect(row).toContain('border-dashed');
+    expect(row).toContain('opacity-75');
+    expect(html).not.toContain('data-testid="device-card-offline-dev-1"');
+    expect(html).not.toContain('节点离线');
     const toggle = tagOf(html, 'device-card-connect-dev-1');
     expect(toggle).toContain('data-state="disconnected"');
     expect(toggle).toContain('data-action="connect"');
     expect(toggle).not.toContain('disabled=""');
   });
 
-  test('在线时不带离线标记', () => {
+  test('在线时不带离线标记与虚线边框', () => {
     const html = renderCard({ connection: stubConnection('connected') });
-    expect(html).not.toContain('data-testid="device-card-offline-dev-1"');
-    expect(tagOf(html, 'device-card')).not.toContain('data-offline');
+    const row = tagOf(html, 'device-card');
+    expect(row).not.toContain('data-offline');
+    expect(row).not.toContain('border-dashed');
   });
 });
 
-describe('DeviceCard 的侧栏可见性开关', () => {
-  test('一个组标签带终端 / 文件两个开关', () => {
-    const html = renderCard({ roots: [DEVICE_ROOT] });
-    expect(html).toContain('data-testid="device-card-sidebar-group-dev-1"');
-    expect(html).toContain('侧栏显示');
-    expect(html).toContain('data-testid="device-card-sidebar-dev-1"');
-    expect(html).toContain('data-testid="device-card-sidebar-files-dev-1"');
-    expect(html).toContain('在侧栏的终端页显示该设备');
-    expect(html).toContain('在侧栏的文件页显示该设备的目录');
+describe('DeviceCardMenuList 更多菜单与侧栏可见性复选项', () => {
+  test('「侧栏显示」小标题包在 DropdownMenuGroup 内，含终端 / 文件两个复选项', () => {
+    const tree = buildMenuTree({ roots: [DEVICE_ROOT] });
+    const labelPaths = ancestorsOf(tree, DropdownMenuLabel);
+    expect(labelPaths).toHaveLength(1);
+    expect(labelPaths[0]).toContain(DropdownMenuGroup);
+
+    const group = menuElementByTestId(tree, 'device-card-sidebar-group-dev-1');
+    expect(group?.type).toBe(DropdownMenuGroup);
+    expect(textContent(group)).toContain('侧栏显示');
+
+    const terminal = menuElementByTestId(tree, 'device-card-sidebar-dev-1');
+    const files = menuElementByTestId(tree, 'device-card-sidebar-files-dev-1');
+    expect(terminal?.type).toBe(DropdownMenuCheckboxItem);
+    expect(files?.type).toBe(DropdownMenuCheckboxItem);
+    expect(terminal?.props.title).toBe('在侧栏的终端页显示该设备');
+    expect(files?.props.title).toBe('在侧栏的文件页显示该设备的目录');
+    expect(terminal?.props['aria-describedby']).toBe('device-card-sidebar-hint-self-dev-1');
+    expect(files?.props['aria-describedby']).toBe('device-card-sidebar-files-hint-self-dev-1');
   });
 
-  test('终端开关：self 的设备默认开', () => {
-    expect(switchState(renderCard({}))).toBe('checked');
+  test('保留编辑、测试（仅 SSH）、文件、删除入口', () => {
+    const localTree = buildMenuTree({ device: LOCAL_DEVICE });
+    expect(menuElementByTestId(localTree, 'device-card-edit-dev-1')?.type).toBe(DropdownMenuItem);
+    expect(menuElementByTestId(localTree, 'device-card-test-dev-1')).toBeUndefined();
+    expect(menuElementByTestId(localTree, 'device-card-files-dev-1')?.type).toBe(DropdownMenuItem);
+    expect(menuElementByTestId(localTree, 'device-card-delete-dev-1')?.type).toBe(DropdownMenuItem);
+
+    const sshTree = buildMenuTree({ device: SSH_DEVICE });
+    expect(menuElementByTestId(sshTree, 'device-card-test-dev-1')?.type).toBe(DropdownMenuItem);
   });
 
-  test('终端开关：远端 node 的设备默认关', () => {
-    expect(switchState(renderCard({ nodeContext: REMOTE_CONTEXT }))).toBe('unchecked');
+  test('终端复选项：self 的设备默认勾选，远端 node 的设备默认不勾选', () => {
+    const selfItem = menuElementByTestId(buildMenuTree({}), 'device-card-sidebar-dev-1');
+    expect(selfItem?.props.checked).toBe(true);
+
+    const remoteItem = menuElementByTestId(
+      buildMenuTree({ nodeContext: REMOTE_CONTEXT }),
+      'device-card-sidebar-dev-1'
+    );
+    expect(remoteItem?.props.checked).toBe(false);
   });
 
-  test('文件开关：self 的设备配过目录就默认开', () => {
-    expect(
-      switchState(renderCard({ roots: [DEVICE_ROOT] }), 'device-card-sidebar-files-dev-1')
-    ).toBe('checked');
-  });
-
-  // 与终端开关同一条缺省：mesh 下几十台 node，别人配的目录不该自动灌进文件树
-  test('文件开关：远端 node 的设备默认关，但配过目录就可开', () => {
-    const html = renderCard({ nodeContext: REMOTE_CONTEXT, roots: [DEVICE_ROOT] });
-    expect(switchState(html, 'device-card-sidebar-files-dev-1')).toBe('unchecked');
-    expect(tagOf(html, 'device-card-sidebar-files-dev-1')).not.toContain('aria-disabled="true"');
-  });
-
-  test('文件开关：没配过目录时禁用并提示去配目录', () => {
-    const html = renderCard({ roots: [] });
-    const tag = tagOf(html, 'device-card-sidebar-files-dev-1');
-    expect(tag).toContain('aria-disabled="true"');
-    expect(switchState(html, 'device-card-sidebar-files-dev-1')).toBe('unchecked');
-    expect(html).toContain('尚未为该设备配置目录');
-    expect(html).not.toContain('在侧栏的文件页显示该设备的目录');
-  });
-
-  test('文件开关：只认本设备的目录', () => {
-    const html = renderCard({ roots: [{ ...DEVICE_ROOT, deviceId: 'other-device' }] });
-    expect(tagOf(html, 'device-card-sidebar-files-dev-1')).toContain('aria-disabled="true"');
-  });
-
-  // 离线只是不再去打远端要列表（`enabled`），缓存里的目录照样算数：
-  // 两个开关都是浏览器本地偏好，离线期间仍然可改。
-  test('节点离线时沿用缓存里的目录，开关不被禁用', () => {
-    const tag = tagOf(
-      renderCard({ nodeContext: REMOTE_CONTEXT, offline: true, roots: [DEVICE_ROOT] }),
+  test('文件复选项：self 配过目录默认勾选；远端配过目录默认不勾选但可用', () => {
+    const selfFiles = menuElementByTestId(
+      buildMenuTree({ roots: [DEVICE_ROOT] }),
       'device-card-sidebar-files-dev-1'
     );
-    expect(tag).not.toContain('aria-disabled="true"');
-    // 远端设备缺省关，但缓存里有目录 → 开关可用（离线期间也能改）
-    expect(tag).toContain('aria-checked="false"');
+    expect(selfFiles?.props.checked).toBe(true);
+    expect(selfFiles?.props.disabled).toBe(false);
+
+    const remoteFiles = menuElementByTestId(
+      buildMenuTree({ nodeContext: REMOTE_CONTEXT, roots: [DEVICE_ROOT] }),
+      'device-card-sidebar-files-dev-1'
+    );
+    expect(remoteFiles?.props.checked).toBe(false);
+    expect(remoteFiles?.props.disabled).toBe(false);
   });
 
-  test('紧凑布局仍保留 e2e 依赖的选择器', () => {
-    const html = renderCard({});
-    expect(html).toContain('data-testid="device-card"');
-    expect(html).toContain('data-testid="device-card-open-dev-1"');
-    expect(html).toContain('data-testid="device-card-actions-dev-1"');
-    expect(html).toContain('data-testid="device-card-sidebar-dev-1"');
+  test('文件复选项：没配过目录或仅有其它设备目录时禁用并附带原因说明', () => {
+    const emptyFiles = menuElementByTestId(
+      buildMenuTree({ roots: [] }),
+      'device-card-sidebar-files-dev-1'
+    );
+    expect(emptyFiles?.props.disabled).toBe(true);
+    expect(emptyFiles?.props.checked).toBe(false);
+    expect(emptyFiles?.props.title).toBe('尚未为该设备配置目录');
+    expect(textContent(emptyFiles)).toContain('尚未为该设备配置目录');
+
+    const otherDeviceFiles = menuElementByTestId(
+      buildMenuTree({ roots: [{ ...DEVICE_ROOT, deviceId: 'other-device' }] }),
+      'device-card-sidebar-files-dev-1'
+    );
+    expect(otherDeviceFiles?.props.disabled).toBe(true);
+  });
+
+  test('文件 UI 关闭时不显示文件入口与文件侧栏复选项', () => {
+    const tree = buildMenuTree({ filesUi: false, roots: [DEVICE_ROOT] });
+    expect(menuElementByTestId(tree, 'device-card-files-dev-1')).toBeUndefined();
+    expect(menuElementByTestId(tree, 'device-card-sidebar-files-dev-1')).toBeUndefined();
+    expect(menuElementByTestId(tree, 'device-card-sidebar-dev-1')?.type).toBe(
+      DropdownMenuCheckboxItem
+    );
+  });
+
+  test('节点离线时禁用远端动作，但侧栏可见性复选项沿用本地缓存仍可切换', () => {
+    const tree = buildMenuTree({
+      device: SSH_DEVICE,
+      nodeContext: REMOTE_CONTEXT,
+      offline: true,
+      roots: [DEVICE_ROOT],
+    });
+    expect(menuElementByTestId(tree, 'device-card-edit-dev-1')?.props.disabled).toBe(true);
+    expect(menuElementByTestId(tree, 'device-card-test-dev-1')?.props.disabled).toBe(true);
+    expect(menuElementByTestId(tree, 'device-card-files-dev-1')?.props.disabled).toBe(true);
+    expect(menuElementByTestId(tree, 'device-card-delete-dev-1')?.props.disabled).toBe(true);
+
+    const terminal = menuElementByTestId(tree, 'device-card-sidebar-dev-1');
+    const files = menuElementByTestId(tree, 'device-card-sidebar-files-dev-1');
+    expect(terminal?.props.disabled).toBeUndefined();
+    expect(files?.props.disabled).toBe(false);
+    expect(files?.props.checked).toBe(false);
+  });
+
+  test('勾选变化触发对应回调', () => {
+    const sidebarCalls: boolean[] = [];
+    const filesCalls: boolean[] = [];
+    const tree = buildMenuTree({
+      roots: [DEVICE_ROOT],
+      onSidebarChange: (checked) => sidebarCalls.push(checked),
+      onFilesChange: (checked) => filesCalls.push(checked),
+    });
+    const terminal = menuElementByTestId(tree, 'device-card-sidebar-dev-1');
+    const files = menuElementByTestId(tree, 'device-card-sidebar-files-dev-1');
+    (terminal?.props.onCheckedChange as (value: boolean) => void)(false);
+    (files?.props.onCheckedChange as (value: boolean) => void)(false);
+    expect(sidebarCalls).toEqual([false]);
+    expect(filesCalls).toEqual([false]);
   });
 
   test('开关键名按 node 归属复合，不同 node 的同名 device id 互不覆盖', () => {

@@ -3527,7 +3527,9 @@ export const I18N_RESOURCES = {
         "resetConfirmTitle": "Reset layout?",
         "resetConfirmDescription": "All groups will be deleted and every node returns to the top level in default order.",
         "resetFailed": "Failed to reset layout",
-        "resetDone": "Layout reset"
+        "resetDone": "Layout reset",
+        "organize": "Organize",
+        "doneOrganizing": "Done"
       },
       "menu": {
         "more": "More",
@@ -7733,7 +7735,9 @@ export const I18N_RESOURCES = {
         "resetConfirmTitle": "恢复默认布局？",
         "resetConfirmDescription": "所有分组将被删除，全部节点回到最外层并按默认顺序排列。",
         "resetFailed": "恢复默认布局失败",
-        "resetDone": "已恢复默认布局"
+        "resetDone": "已恢复默认布局",
+        "organize": "整理",
+        "doneOrganizing": "完成"
       },
       "menu": {
         "more": "更多",
@@ -11936,7 +11940,9 @@ export const I18N_RESOURCES = {
         "resetConfirmTitle": "既定のレイアウトに戻しますか？",
         "resetConfirmDescription": "すべてのグループを削除し、すべてのノードを既定の順序で最上位に戻します。",
         "resetFailed": "レイアウトのリセットに失敗しました",
-        "resetDone": "レイアウトを既定に戻しました"
+        "resetDone": "レイアウトを既定に戻しました",
+        "organize": "整理",
+        "doneOrganizing": "完了"
       },
       "menu": {
         "more": "その他",

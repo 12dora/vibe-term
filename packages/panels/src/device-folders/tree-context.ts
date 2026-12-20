@@ -1,4 +1,4 @@
-// `DeviceFolderTree` 与它的子组件（节点网格、分组、拖拽预览）共用的上下文。
+// `DeviceFolderTree` 与它的子组件（节点列表、分组、拖拽预览）共用的上下文。
 
 import type { DeviceFolder } from '@vibeterm/shared';
 import { type ReactNode, createContext, useContext } from 'react';
@@ -7,7 +7,6 @@ import type {
   DeviceFolderPlaceholder,
   DeviceFolderReorderPreview,
 } from './folder-tree-model';
-import type { NodeTileSize } from './node-grid';
 
 export interface DeviceFolderNodeContext {
   /** 节点所在分组；null = 根层 */
@@ -39,14 +38,13 @@ export interface TreeContextValue {
   reflow: boolean;
   /** 拖拽中 / 落下后等布局落定：节点网格持续记位置，给回流加过渡 */
   flipTracking: boolean;
+  showHandles: boolean;
   dragDisabled: boolean;
   creatingFolder: boolean;
   renamingFolderId: string | null;
   renderNode: (nodeId: string, ctx: DeviceFolderNodeContext) => ReactNode;
   nodeDraggable?: (nodeId: string, ctx: { folderId: string | null }) => boolean;
   nodeLabel: (nodeId: string) => string;
-  /** 节点磁贴在网格里想占几列（占位条也按被拖节点的这个值占位） */
-  nodeSpan: (nodeId: string, folderId: string | null) => NodeTileSize;
   actions: {
     toggle: (folderId: string, expanded: boolean) => void;
     startRename: (folderId: string) => void;

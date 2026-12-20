@@ -1,4 +1,4 @@
-// 设备卡片网格：dnd-kit 排序容器 + 每张卡片的拖动把手；首屏逐项入场的样式由 state 给。
+// 设备列表：单列 dnd-kit 排序容器 + 每行的拖动把手；首屏逐项入场的样式由 state 给。
 
 import {
   DndContext,
@@ -10,9 +10,9 @@ import {
 } from '@dnd-kit/core';
 import {
   SortableContext,
-  rectSortingStrategy,
   sortableKeyboardCoordinates,
   useSortable,
+  verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useQuery } from '@tanstack/react-query';
@@ -25,7 +25,7 @@ import { type CSSProperties, memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePruneStaleFilesVisibility } from '../files/use-prune-files-visibility';
 import { DeviceCardHost, type DeviceCardHostProps } from './device-card-host';
-import { deviceGridClass } from './device-card-skeleton';
+import { DEVICE_GRID_CLASS } from './device-card-skeleton';
 import { deviceGridCollisionDetection } from './device-grid-collision';
 import type { useDeviceManagementState } from './use-device-management-state';
 
@@ -70,8 +70,7 @@ const SortableDeviceCard = memo(function SortableDeviceCard({
     </button>
   );
 
-  // 拖起来的卡片要有「被拎起」的观感：抬高层级 + 放大一点 + 更重的投影。
-  // 缩放只能拼进内联 transform——tailwind 的 scale-* 会被这里的内联 transform 盖掉。
+  // 拖起的行抬高层级并加投影与高亮描边；全宽行不再做横向放大，避免边缘溢出容器。
   const translate = CSS.Translate.toString(sortable.transform);
   const dragging = sortable.isDragging;
   return (
@@ -79,16 +78,10 @@ const SortableDeviceCard = memo(function SortableDeviceCard({
       ref={sortable.setNodeRef}
       data-testid={`device-card-slot-${device.id}`}
       data-dragging={dragging ? 'true' : undefined}
-      className={cn(
-        'min-w-0 rounded-xl',
-        dragging && 'z-10 shadow-2xl ring-2 ring-ring/30 motion-reduce:shadow-lg'
-      )}
+      className={cn('min-w-0 rounded-lg', dragging && 'z-10 shadow-lg ring-2 ring-ring/30')}
       style={{
         ...style,
-        transform:
-          dragging && !disabled
-            ? `${translate ?? ''} scale(1.03)`.trim()
-            : (translate ?? undefined),
+        transform: translate ?? undefined,
         transition: sortable.transition,
       }}
     >
@@ -100,12 +93,11 @@ const SortableDeviceCard = memo(function SortableDeviceCard({
 export function DeviceGrid({
   state,
   card,
-  fit,
+  organizing = false,
 }: {
   state: ReturnType<typeof useDeviceManagementState>;
   card: CardProps;
-  /** 卡片均分容器宽度（面板放在节点磁贴里时），缺省按固定最小列宽自动填列 */
-  fit?: boolean;
+  organizing?: boolean;
 }) {
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
@@ -113,6 +105,7 @@ export function DeviceGrid({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
   const { devices, deviceIds, reorderDisabled } = state;
+  const sortingDisabled = !organizing || reorderDisabled;
   const deviceIdsWithRoots = useDeviceIdsWithRoots(
     card.nodeContext.runtimeNodeId,
     card.offline ?? false
@@ -128,19 +121,23 @@ export function DeviceGrid({
     <DndContext
       sensors={sensors}
       collisionDetection={deviceGridCollisionDetection}
-      onDragEnd={state.onDragEnd}
+      onDragEnd={sortingDisabled ? undefined : state.onDragEnd}
     >
-      <SortableContext items={deviceIds} strategy={rectSortingStrategy} disabled={reorderDisabled}>
+      <SortableContext
+        items={deviceIds}
+        strategy={verticalListSortingStrategy}
+        disabled={sortingDisabled}
+      >
         <div
           data-testid="devices-grid"
-          className={cn(deviceGridClass(fit), state.staggering && 'vibeterm-stagger')}
+          className={cn(DEVICE_GRID_CLASS, state.staggering && 'vibeterm-stagger')}
           onAnimationEnd={state.onAnimationEnd}
         >
           {devices.map((device, index) => (
             <SortableDeviceCard
               key={device.id}
               device={device}
-              disabled={reorderDisabled}
+              disabled={sortingDisabled}
               hasRoots={deviceIdsWithRoots.has(device.id)}
               style={state.staggerStyle(device.id, index)}
               card={cardProps}

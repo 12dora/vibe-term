@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { AuthModeResponse, MeshNode } from '@vibeterm/api-client/auth/index';
 import type { AppRuntime } from '@vibeterm/stores';
 import { installWindowStorage } from '@vibeterm/stores/test-utils';
+import type { ReactNode } from 'react';
 
 installWindowStorage();
 
@@ -13,20 +14,25 @@ installWindowStorage();
 // 替换过 `@tanstack/react-query`，真实渲染会被那份泄漏的 mock 打断。
 mock.module('@vibeterm/panels/device-management', () => ({
   DeviceManagementPanel: ({
+    nodeHeader,
     listenOpenAddDeviceEvent,
     offline,
     fallbackDevices,
   }: {
+    nodeHeader?: ReactNode;
     listenOpenAddDeviceEvent?: boolean;
     offline?: boolean;
     fallbackDevices?: readonly { id: string; name: string }[];
   }) => (
-    <span
-      data-testid="device-panel"
-      data-listen={String(listenOpenAddDeviceEvent ?? true)}
-      data-offline={String(offline ?? false)}
-      data-fallback={(fallbackDevices ?? []).map((device) => device.name).join(',')}
-    />
+    <>
+      {nodeHeader}
+      <span
+        data-testid="device-panel"
+        data-listen={String(listenOpenAddDeviceEvent ?? true)}
+        data-offline={String(offline ?? false)}
+        data-fallback={(fallbackDevices ?? []).map((device) => device.name).join(',')}
+      />
+    </>
   ),
   DeviceManagementActions: ({ onAddDevice }: { onAddDevice?: () => void }) => (
     <span data-testid="device-actions" data-callback={String(Boolean(onAddDevice))} />
@@ -279,8 +285,7 @@ describe('DevicesPage', () => {
     expect(containerOf(ready)).toBe(containerOf(html));
     expect(containerOf(ready)).toContain('max-w-6xl');
     expect(containerOf(ready)).toContain('xl:max-w-7xl');
-    // 2xl 起放宽：节点网格要 80rem 的容器才排得出第三列
-    expect(containerOf(ready)).toContain('2xl:max-w-[112rem]');
+    expect(containerOf(ready)).not.toContain('112rem');
   });
 
   test('mode 还没落地但本地有 mesh 缓存：直接照缓存画主体，不再转菊花', () => {
@@ -343,12 +348,15 @@ describe('DevicesPage', () => {
     expect(html).not.toContain('data-testid="devices-pending-nodes"');
   });
 
-  test('旧网关不下发待同步 id：仍补一组匿名占位', () => {
+  test('旧网关不下发待同步 id：仍补一组全宽匿名占位', () => {
     const html = renderMeshWith([meshNode({ id: ENTRY_ID, name: 'entry' })], {
       pendingMembers: 2,
       pendingMemberIds: null,
     });
     expect(html).toContain('data-testid="devices-pending-nodes"');
+    expect(html).not.toContain('data-span=');
+    expect(html).not.toContain('grid-cols-2');
+    expect(html).not.toContain('grid-cols-3');
   });
 
   test('列表到齐且真的只有本机：不摆骨架，空态是合法结论', () => {
@@ -380,6 +388,9 @@ describe('DevicesPage', () => {
     ]);
 
     expect(html).toContain('data-testid="devices-folders-view"');
+    expect(html).toContain('data-testid="devices-node-list"');
+    expect(html).not.toContain('data-testid="devices-node-grid"');
+    expect(html).not.toContain('data-span=');
     // self 在最前，且带版本号
     expect(html.indexOf('devices-node-group-self')).toBeGreaterThan(-1);
     expect(html.indexOf('devices-node-group-self')).toBeLessThan(

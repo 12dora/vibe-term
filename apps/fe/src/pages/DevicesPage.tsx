@@ -5,10 +5,8 @@
 // 分组布局只存在 entry 自己的库里，所有 `/api/device-folders/*` 请求都在本页顶层的 runtime
 // 上发（见 `devices/use-device-folders.ts`），远端 node 的运行时里不发这类请求。
 //
-// 版式：mesh 下节点不再一行一个，而是排进「节点磁贴网格」——根层与每个分组内部各一张网格，
-// 列数跟容器宽度走（1 / 2 / 3 列）；磁贴跨度 = min(设备数, 列数)，顺序不重排（视觉顺序永远
-// 等于数据顺序）。分组仍是整行宽的虚线框。列模型见 `@vibeterm/panels/device-folders` 的
-// `node-grid.ts`，设备数来源见 `devices/use-node-device-counts.ts`。
+// 版式：每个节点独占一个全宽分节、全部默认展开、上下依次排布（不并排成磁贴），顺序永远
+// 等于数据顺序。分组仍是整行宽的虚线框。
 //
 // 宽度 / 内边距只由 `DevicesPageContainer` 一处负责：loading、空态、错误态、就绪态共用，
 // 内层面板一律 `w-full`，不再各自套 max-width / padding。
@@ -19,7 +17,7 @@ import { SELF_NODE_ID } from '@vibeterm/api-client';
 import { DeviceManagementActions } from '@vibeterm/panels/device-management';
 import { Button } from '@vibeterm/ui/button';
 import { IconTooltip } from '@vibeterm/ui/icon-tooltip';
-import { FolderPlus, Loader2 } from 'lucide-react';
+import { ArrowUpDown, Check, FolderPlus, Loader2 } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AddDeviceMenu } from './devices/add-device-menu';
@@ -28,7 +26,12 @@ import { DeviceFoldersView } from './devices/device-folders-view';
 import { pruneDeviceSnapshots } from './devices/device-snapshot-store';
 import { DevicesActionsMenu } from './devices/devices-actions-menu';
 import { type NodeDeviceGroupEntry, toNodeDeviceGroups } from './devices/node-device-group';
-import { useDevicesPageCommands } from './devices/page-commands';
+import {
+  setDevicesOrganizing,
+  toggleDevicesOrganizing,
+  useDevicesOrganizing,
+  useDevicesPageCommands,
+} from './devices/page-commands';
 import { PendingNodeGroups, missingPendingCount } from './devices/pending-node-groups';
 
 /** standalone（以及 mesh 列表还没回来时）唯一的那个分组：本机自己。 */
@@ -45,13 +48,11 @@ function selfGroup(name: string): NodeDeviceGroupEntry {
   };
 }
 
-// 2xl 起放宽到 112rem：节点网格要容器够 80rem 才排得出第三列，旧的 80rem 上限扣掉内边距后
-// 永远够不着。更窄的屏幕（含手机单列）沿用原来的上限与内边距。
 export function DevicesPageContainer({ children }: { children: ReactNode }) {
   return (
     <div
       data-testid="devices-page-container"
-      className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-3 px-4 py-3 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:gap-4 sm:px-6 sm:py-5 xl:max-w-7xl 2xl:max-w-[112rem]"
+      className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-4 px-4 py-3 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-5 xl:max-w-7xl"
     >
       {children}
     </div>
@@ -162,21 +163,42 @@ export function PageActions() {
   const { t } = useTranslation();
   const targets = useAddDeviceTargets();
   const commands = useDevicesPageCommands();
+  const organizing = useDevicesOrganizing();
+  const organizeLabel = t(
+    organizing ? 'devices.folders.doneOrganizing' : 'devices.folders.organize'
+  );
+
+  useEffect(() => () => setDevicesOrganizing(false), []);
 
   return (
     <div className="flex items-center gap-0.5">
       {commands && (
-        <IconTooltip label={t('devices.folders.newFolder')}>
+        <>
           <Button
-            variant="ghost"
-            size="icon-sm"
-            data-testid="devices-new-folder"
-            aria-label={t('devices.folders.newFolder')}
-            onClick={commands.newFolder}
+            variant={organizing ? 'secondary' : 'ghost'}
+            size="sm"
+            data-testid="devices-organize-toggle"
+            aria-label={organizeLabel}
+            title={organizeLabel}
+            className="max-sm:size-8 max-sm:px-0"
+            aria-pressed={organizing}
+            onClick={toggleDevicesOrganizing}
           >
-            <FolderPlus className="h-4 w-4" />
+            {organizing ? <Check className="size-3.5" /> : <ArrowUpDown className="size-3.5" />}
+            <span className="hidden sm:inline">{organizeLabel}</span>
           </Button>
-        </IconTooltip>
+          <IconTooltip label={t('devices.folders.newFolder')}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              data-testid="devices-new-folder"
+              aria-label={t('devices.folders.newFolder')}
+              onClick={commands.newFolder}
+            >
+              <FolderPlus className="h-4 w-4" />
+            </Button>
+          </IconTooltip>
+        </>
       )}
       {targets.length > 0 ? <AddDeviceMenu targets={targets} /> : <DeviceManagementActions />}
       <DevicesActionsMenu onResetLayout={commands?.resetLayout} layoutBusy={commands?.layoutBusy} />

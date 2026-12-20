@@ -130,3 +130,11 @@ describe('键盘拖拽（没有指针坐标）', () => {
     expect(overId('c1', 0, CARD_HEIGHT + GAP, false)).toBe('c3');
   });
 });
+
+test('宽屏列表：拖到末行下方 500 像素不触发排序', () => {
+  const input = args('c1', 0, CARD_HEIGHT + GAP + 500);
+  input.collisionRect.width = 1200;
+  for (const [id, rect] of input.droppableRects)
+    input.droppableRects.set(id, { ...rect, width: 1200 });
+  expect(deviceGridCollisionDetection(input)[0]?.id).toBe('c1');
+});

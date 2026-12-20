@@ -3149,6 +3149,8 @@ export type TranslationKey =
   | 'devices.folders.resetConfirmDescription'
   | 'devices.folders.resetFailed'
   | 'devices.folders.resetDone'
+  | 'devices.folders.organize'
+  | 'devices.folders.doneOrganizing'
   | 'devices.menu'
   | 'devices.menu.more'
   | 'devices.menu.fileTransfer'

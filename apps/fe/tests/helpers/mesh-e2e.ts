@@ -345,7 +345,7 @@ export async function openDevicesPage(page: Page): Promise<void> {
  * 只有钥真的没了（登出 / 过期 / 环境不支持 Ed25519 WebCrypto）才退回「登录此节点」按钮，
  * 这里顺手点掉它。
  *
- * 返回后浏览器上下文里带着该 node 的会话 cookie，`page.request` 与页面共用同一个 cookie jar。
+ * 节点写操作由页面发起，让实际客户端按会话要求签名。
  */
 export async function signInToNodeFromDevicesPage(page: Page, nodeId: string): Promise<void> {
   await openDevicesPage(page);
@@ -361,15 +361,23 @@ export async function signInToNodeFromDevicesPage(page: Page, nodeId: string): P
 
 export async function createDeviceOnNode(
   page: Page,
-  state: MeshState,
+  _state: MeshState,
   nodeId: string,
   input: { name: string; session: string }
 ): Promise<string> {
-  const res = await page.request.post(meshUrl(state, `/n/${nodeId}/api/devices`), {
-    data: { name: input.name, type: 'local', session: input.session, authMode: 'auto' },
-  });
-  expect(res.ok(), `create device on ${nodeId}: ${res.status()} ${await res.text()}`).toBeTruthy();
-  const created = (await res.json()) as { device: { id: string } };
+  await page.getByTestId('devices-add').click();
+  await page.getByTestId(`devices-add-to-${nodeId}`).click();
+  await page.getByTestId('device-name-input').fill(input.name);
+  await page.getByTestId('device-session-input').fill(input.session);
+  const response = page.waitForResponse(
+    (res) =>
+      res.request().method() === 'POST' &&
+      new URL(res.url()).pathname.endsWith('/api/devices') &&
+      res.ok()
+  );
+  await page.getByTestId('device-dialog-save').click();
+  const created = (await (await response).json()) as { device: { id: string } };
+  await expect(page.getByTestId('device-dialog')).not.toBeVisible();
   return created.device.id;
 }
 
@@ -379,7 +387,14 @@ export async function deleteDeviceOnNode(
   nodeId: string,
   deviceId: string
 ): Promise<void> {
-  await page.request
-    .delete(meshUrl(state, `/n/${nodeId}/api/devices/${deviceId}`))
-    .catch(() => undefined);
+  await page.goto(meshUrl(state, '/devices'));
+  const panel = page.getByTestId(`devices-node-panel-${nodeId}`);
+  await expect(panel).toBeVisible({ timeout: 30000 });
+  const toggle = panel.getByTestId(`devices-node-toggle-${nodeId}`);
+  if ((await toggle.isVisible()) && (await toggle.getAttribute('aria-expanded')) === 'false')
+    await toggle.click();
+  await panel.getByTestId(`device-card-actions-${deviceId}`).click();
+  await page.getByTestId(`device-card-delete-${deviceId}`).click();
+  await page.locator('[data-slot="alert-dialog-action"]').click();
+  await expect(panel.getByTestId(`device-card-actions-${deviceId}`)).toHaveCount(0);
 }

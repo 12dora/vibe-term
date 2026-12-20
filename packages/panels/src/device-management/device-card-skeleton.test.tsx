@@ -1,16 +1,11 @@
-// 设备卡片网格的列模型：骨架与真实网格共用同一套类名，磁贴里换成均分宽度的变体。
+// 设备列表的容器类与加载占位：单列全宽行布局，骨架与真实列表共用 DEVICE_GRID_CLASS。
 
 import { describe, expect, test } from 'bun:test';
 import { I18N_RESOURCES } from '@vibeterm/shared';
 import i18next from 'i18next';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nextProvider } from 'react-i18next';
-import {
-  DEVICE_GRID_CLASS,
-  DEVICE_GRID_FIT_CLASS,
-  DeviceCardSkeleton,
-  deviceGridClass,
-} from './device-card-skeleton';
+import { DEVICE_GRID_CLASS, DeviceCardSkeleton } from './device-card-skeleton';
 
 const i18n = i18next.createInstance();
 await i18n.init({
@@ -32,30 +27,25 @@ function tagOf(html: string, marker: string): string {
   return html.slice(html.lastIndexOf('<', index), html.indexOf('>', index));
 }
 
-describe('deviceGridClass', () => {
-  test('缺省按固定最小列宽自动填列：每列至少 20rem，窄于它退回单列', () => {
-    expect(deviceGridClass()).toBe(DEVICE_GRID_CLASS);
-    expect(deviceGridClass(false)).toBe(DEVICE_GRID_CLASS);
-    expect(DEVICE_GRID_CLASS).toContain('repeat(auto-fill,minmax(min(20rem,100%),1fr))');
-  });
-
-  test('fit：空轨道收掉，卡片均分宽度；最小列宽与间距和缺省一致', () => {
-    expect(deviceGridClass(true)).toBe(DEVICE_GRID_FIT_CLASS);
-    expect(DEVICE_GRID_FIT_CLASS).toContain('repeat(auto-fit,minmax(min(20rem,100%),1fr))');
-    expect(DEVICE_GRID_FIT_CLASS.replace('auto-fit', 'auto-fill')).toBe(DEVICE_GRID_CLASS);
+describe('DEVICE_GRID_CLASS', () => {
+  test('单列纵向堆叠，不再使用多列 auto-fill / auto-fit 网格', () => {
+    expect(DEVICE_GRID_CLASS).toContain('flex');
+    expect(DEVICE_GRID_CLASS).toContain('flex-col');
+    expect(DEVICE_GRID_CLASS).not.toContain('auto-fill');
+    expect(DEVICE_GRID_CLASS).not.toContain('auto-fit');
   });
 });
 
 describe('DeviceCardSkeleton', () => {
-  test('骨架用的就是网格的类名，fit 时跟着换', () => {
-    const plain = tagOf(render(<DeviceCardSkeleton />), 'data-testid="devices-loading"');
-    expect(plain).toContain('auto-fill');
-    const fit = tagOf(render(<DeviceCardSkeleton fit />), 'data-testid="devices-loading"');
-    expect(fit).toContain('auto-fit');
-    expect(fit).not.toContain('auto-fill');
+  test('骨架使用与真实列表一致的容器类名与虚线行样式', () => {
+    const html = render(<DeviceCardSkeleton />);
+    const container = tagOf(html, 'data-testid="devices-loading"');
+    expect(container).toContain(DEVICE_GRID_CLASS);
+    expect(html).toContain('border-dashed');
+    expect(html).toContain('加载中');
   });
 
-  test('count 决定占位卡片数量，至少一张', () => {
+  test('count 决定占位行数量，至少一行', () => {
     const count = (html: string) => html.split('aria-hidden="true"').length - 1;
     expect(count(render(<DeviceCardSkeleton />))).toBe(1);
     expect(count(render(<DeviceCardSkeleton count={3} />))).toBe(3);

@@ -256,11 +256,6 @@
     "reason": "拖拽落点语法即分支（历轮保留）",
     "cc": 19
   },
-  "packages/panels/src/device-management/device-card.tsx:<anon>": {
-    "reason": "纯条件 JSX（历轮保留）",
-    "cc": 15,
-    "lines": 160
-  },
   "packages/panels/src/device-management/use-device-management-state.ts:useDeviceManagementState": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
     "lines": 107
@@ -1724,10 +1719,6 @@
   "packages/app/src/index.ts:dispatchCli": {
     "reason": "round46 收紧门禁时冻结的存量",
     "cc": 15
-  },
-  "packages/panels/src/settings/file-root-row.tsx:FileRootRow": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 85
   },
   "packages/panels/src/settings/llm-provider-models.tsx:LlmProviderModels": {
     "reason": "round46 收紧门禁时冻结的存量",

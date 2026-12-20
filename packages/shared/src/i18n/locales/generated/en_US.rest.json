@@ -2682,7 +2682,9 @@
         "resetConfirmTitle": "Reset layout?",
         "resetConfirmDescription": "All groups will be deleted and every node returns to the top level in default order.",
         "resetFailed": "Failed to reset layout",
-        "resetDone": "Layout reset"
+        "resetDone": "Layout reset",
+        "organize": "Organize",
+        "doneOrganizing": "Done"
       },
       "menu": {
         "more": "More",

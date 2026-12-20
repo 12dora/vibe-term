@@ -15,15 +15,13 @@ import type { SortableItemData } from './collision';
 import { nodeElementId } from './folder-tree-model';
 
 const CONTROL_CLASS =
-  'inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-border/60 bg-background/90 text-muted-foreground shadow-sm transition-colors duration-(--vibeterm-motion-fast) ease-out hover:bg-accent hover:text-foreground motion-reduce:transition-none';
+  'inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/60 transition-colors duration-(--vibeterm-motion-fast) ease-out hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none';
 
 export interface DeviceFolderNodeShellProps {
   nodeId: string;
   /** 所在容器（根 / 分组）的 id：碰撞判定按容器筛兄弟，靠它认领 */
   containerId: string;
   disabled?: boolean;
-  /** 磁贴在节点网格里想占几列，原样写到 `data-span`（跨度类由 className 给） */
-  span?: number | string;
   /** 拖拽预览期间的视觉顺序（CSS `order`）；DOM 顺序始终是数据顺序。不在预览时不给 */
   order?: number;
   className?: string;
@@ -35,7 +33,6 @@ export function DeviceFolderNodeShell({
   nodeId,
   containerId,
   disabled,
-  span,
   order,
   className,
   children,
@@ -76,9 +73,12 @@ export function DeviceFolderNodeShell({
       ref={setNodeRef}
       data-testid={`device-folder-item-node:${nodeId}`}
       data-dragging={isDragging ? 'true' : undefined}
-      data-span={span}
       data-flip-id={elementId}
-      className={cn('min-w-0', isDragging && 'opacity-40 motion-reduce:opacity-40', className)}
+      className={cn(
+        'w-full min-w-0',
+        isDragging && 'opacity-40 motion-reduce:opacity-40',
+        className
+      )}
       style={{ order, transform: CSS.Translate.toString(transform), transition }}
     >
       {content}

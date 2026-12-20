@@ -183,65 +183,41 @@ describe('DeviceFolderTree', () => {
   });
 });
 
-describe('节点磁贴网格', () => {
-  test('根层与每个非空分组各有一张节点网格（容器查询的宿主套在网格外面）', () => {
+describe('全宽节点列表', () => {
+  test('根层与每个非空分组各有一段全宽纵向列表（无并排网格与跨度）', () => {
     const html = renderTree();
     // 分组 a（n1）+ 根层（n2、self）；分组 b 是空的
-    expect(html.split('data-testid="devices-node-grid"').length - 1).toBe(2);
-    expect(tagOf(html, 'data-testid="devices-node-grid"')).toContain('@container');
-    const grid = html.slice(html.indexOf('data-testid="devices-node-grid"'));
-    expect(grid.slice(0, grid.indexOf('data-testid="device-folder-item-node:n1"'))).toContain(
-      '@[48rem]:grid-cols-2 @[80rem]:grid-cols-3'
-    );
+    expect(html.split('data-testid="devices-node-list"').length - 1).toBe(2);
+    const listTag = tagOf(html, 'data-testid="devices-node-list"');
+    expect(listTag).toContain('relative flex w-full min-w-0 flex-col');
+    expect(html).not.toContain('data-testid="devices-node-grid"');
+    expect(html).not.toContain('@container');
+    expect(html).not.toContain('grid-cols-2');
+    expect(html).not.toContain('grid-cols-3');
+    expect(html).not.toContain('data-span=');
+    expect(html).not.toContain('col-span-');
   });
 
-  test('空分组的落点提示不进网格：整行宽，哪一列都接得住', () => {
+  test('空分组的落点提示不进节点列表', () => {
     const html = renderTree();
     const emptyFolder = html.slice(
       html.indexOf('data-testid="device-folder-b"'),
       html.indexOf('data-testid="device-folder-drop-b"')
     );
-    expect(emptyFolder).not.toContain('data-testid="devices-node-grid"');
+    expect(emptyFolder).not.toContain('data-testid="devices-node-list"');
   });
 
-  test('没给 nodeSpan 时每个磁贴占一格', () => {
+  test('每个节点条目（无论是否可拖）都独占全宽且不带跨度', () => {
     const html = renderTree();
     for (const nodeId of ['n1', 'n2', 'self']) {
       const tag = tagOf(html, `data-testid="device-folder-item-node:${nodeId}"`);
-      expect(tag).toContain('data-span="1"');
-      expect(tag).toContain('col-span-1');
-      expect(tag).not.toContain('col-span-2');
+      expect(tag).toContain('w-full');
+      expect(tag).not.toContain('data-span=');
     }
-  });
-
-  test('nodeSpan 决定磁贴的 data-span 与跨度类；宿主拿得到节点所在的分组', () => {
-    const seen: [string, string | null][] = [];
-    const html = renderTree({
-      nodeSpan: (nodeId, ctx) => {
-        seen.push([nodeId, ctx.folderId]);
-        if (nodeId === 'n1') return 2;
-        return nodeId === 'n2' ? 3 : 'full';
-      },
-    });
-    const n1 = tagOf(html, 'data-testid="device-folder-item-node:n1"');
-    expect(n1).toContain('data-span="2"');
-    expect(n1).toContain('@[48rem]:col-span-2');
-    expect(n1).not.toContain('col-span-3');
-    const n2 = tagOf(html, 'data-testid="device-folder-item-node:n2"');
-    expect(n2).toContain('data-span="3"');
-    expect(n2).toContain('@[48rem]:col-span-2 @[80rem]:col-span-3');
-    const self = tagOf(html, 'data-testid="device-folder-item-node:self"');
-    expect(self).toContain('data-span="full"');
-    expect(self).toContain('col-span-full');
-    expect(seen).toContainEqual(['n1', 'a']);
-    expect(seen).toContainEqual(['n2', null]);
-  });
-
-  test('不套拖拽外壳的节点同样带跨度', () => {
-    const html = renderTree({ nodeDraggable: () => false, nodeSpan: () => 2 });
-    const tag = tagOf(html, 'data-testid="device-folder-item-node:self"');
-    expect(tag).toContain('data-span="2"');
-    expect(tag).toContain('@[48rem]:col-span-2');
+    const plain = renderTree({ nodeDraggable: () => false });
+    const selfTag = tagOf(plain, 'data-testid="device-folder-item-node:self"');
+    expect(selfTag).toContain('w-full');
+    expect(selfTag).not.toContain('data-span=');
   });
 
   test('没在拖拽时条目不带 order，占位条不渲染；条目带回流过渡用的 id', () => {
@@ -271,16 +247,14 @@ describe('节点磁贴网格', () => {
     expect(withPlaceholder?.get('node:b')).toBe(2);
   });
 
-  test('整棵树与每张节点网格都标了冻结高度的记号；网格是磁贴的 offsetParent 且多余高度留白', () => {
+  test('整棵树与每段节点列表都标了冻结高度的记号；列表是条目的 offsetParent', () => {
     const html = renderTree();
     expect(tagOf(html, 'data-testid="device-folder-tree"')).toContain(FREEZE_HEIGHT_ATTR);
-    // 树根 + 分组 a 的网格 + 根层网格
+    // 树根 + 分组 a 的列表 + 根层列表
     expect(html.split(`${FREEZE_HEIGHT_ATTR}=`).length - 1).toBe(3);
-    const grid = html.slice(html.indexOf('data-testid="devices-node-grid"'));
-    const inner = grid.slice(0, grid.indexOf('data-testid="device-folder-item-node:n1"'));
-    expect(inner).toContain(FREEZE_HEIGHT_ATTR);
-    expect(inner).toContain('relative grid');
-    expect(inner).toContain('content-start');
+    const listTag = tagOf(html, 'data-testid="devices-node-list"');
+    expect(listTag).toContain(FREEZE_HEIGHT_ATTR);
+    expect(listTag).toContain('relative flex');
   });
 
   test('reflowSignals：只在拖节点时给补量信号；拖分组 / 没在拖都是空串', () => {

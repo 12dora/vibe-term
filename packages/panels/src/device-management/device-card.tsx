@@ -1,47 +1,20 @@
-// 设备卡片：紧凑两行布局。第一行（可选的拖拽把手）图标/名称/SSH 目标 + 连接开关、打开与更多菜单；
-// 第二行「设备种类」pill（本地 / SSH / 远程…，种类只在这里出现一次）、会话、状态徽标与
-// 「侧栏显示」开关组——终端页与文件页各一个开关（浏览器本地偏好，两张表共用
-// `${runtimeNodeId}:${deviceId}` 复合键）。文件开关在该设备没有配过目录时禁用，目录本身
-// 由更多菜单里的「文件」入口配置。
-//
-// `offline`：所属节点离线，卡片来自最近一次快照——灰显、标「节点离线」、编辑/删除/测试等
-// 要打远端 API 的动作禁用；连接开关仍可点（手动发起一次连接尝试）。
+// 设备行：紧凑全宽行布局。桌面端（@container >= 44rem）按固定列宽对齐「身份 / 种类 / 会话与状态 / 操作」，
+// 移动端收折为两行且保持「连接 / 打开 / 更多」始终可见。
+// 侧栏显示（终端 / 文件）收进更多菜单作为 checkbox 项（见 device-card-menu）；
+// `offline`：所属节点离线，列表来自最近一次快照——虚线边框与灰显，不再重复每行「节点离线」徽标
+// （节点级状态已由父分组展示），编辑 / 删除 / 测试 / 目录配置禁用，连接开关仍可发起手动尝试。
 
 import { useMutation } from '@tanstack/react-query';
 import { testDeviceConnection } from '@vibeterm/api-client';
 import type { Device } from '@vibeterm/shared';
-import {
-  hostAppPath,
-  isSidebarDeviceVisible,
-  isSidebarFilesVisible,
-  sidebarDeviceVisibilityKey,
-} from '@vibeterm/stores';
-import { useRuntime, useUIStore } from '@vibeterm/stores/react';
+import { hostAppPath } from '@vibeterm/stores';
+import { useRuntime } from '@vibeterm/stores/react';
 import { cn } from '@vibeterm/ui';
 import { Badge } from '@vibeterm/ui/badge';
 import { Button, buttonVariants } from '@vibeterm/ui/button';
-import { Card, CardContent } from '@vibeterm/ui/card';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@vibeterm/ui/dropdown-menu';
-import { Switch } from '@vibeterm/ui/switch';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@vibeterm/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@vibeterm/ui/tooltip';
-import {
-  ArrowUpRight,
-  FolderCog,
-  Globe,
-  Monitor,
-  MoreHorizontal,
-  Network,
-  Pencil,
-  Trash2,
-  WifiOff,
-  Zap,
-} from 'lucide-react';
+import { ArrowUpRight, Globe, Monitor, MoreHorizontal, Network } from 'lucide-react';
 import { type CSSProperties, type ReactNode, memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -51,11 +24,23 @@ import { DeviceStatusBadge } from '../device-status-badge';
 import { DeviceFilesModal } from '../settings/device-files-modal';
 import { DeviceCardConnectToggle } from './device-card-connect-toggle';
 import {
+  DeviceCardMenuList,
+  type DeviceSidebarVisibilityState,
+  useDeviceSidebarVisibility,
+} from './device-card-menu';
+import {
   type DeviceNodeContext,
   deviceDisplayKind,
   deviceKindLabel,
   isRemoteDeviceKind,
 } from './device-node-context';
+
+export {
+  DeviceCardMenuList,
+  type DeviceCardMenuListProps,
+  type DeviceSidebarVisibilityState,
+  useDeviceSidebarVisibility,
+} from './device-card-menu';
 
 export interface DeviceCardProps {
   device: Device;
@@ -65,30 +50,29 @@ export interface DeviceCardProps {
   nodeContext: DeviceNodeContext;
   /** 有它才显示真实的连接/断开开关；缺省时只留「打开」 */
   connection?: DeviceConnectionAdapter;
-  /** 所属节点离线：灰显 + 禁用需要远端 API 的操作 */
+  /** 所属节点离线：虚线灰显 + 禁用需要远端 API 的操作 */
   offline?: boolean;
   /**
    * 该设备是否配过文件根目录（决定「文件」侧栏开关可不可用）。由宿主统一查一次文件根后下发：
-   * 每张卡片各订阅一次会把 O(设备数 × 根数) 的扫描重复几十遍。
+   * 每行各订阅一次会把 O(设备数 × 根数) 的扫描重复几十遍。
    */
   hasRoots?: boolean;
-  /** 节点内排序的把手（宿主注入），渲染在第一行最左 */
+  /** 节点内排序的把手（宿主注入），渲染在行最左 */
   dragHandle?: ReactNode;
-  /** 卡片根节点内联样式；列表用它挂 `--vibeterm-stagger-index` 做逐项入场 */
+  /** 行根节点内联样式；列表用它挂 `--vibeterm-stagger-index` 做逐项入场 */
   style?: CSSProperties;
   className?: string;
 }
 
-/** SSH 目标只对 SSH 设备有信息量；本地设备不渲染第二行，种类交给底部 pill。 */
+/** SSH 目标只对 SSH 设备有信息量；本地设备不渲染副标题，种类交给种类列。 */
 function sshTarget(device: Device): string | null {
   if (device.type !== 'ssh') return null;
   return `${device.username ?? '-'}@${device.host ?? '-'}:${device.port ?? 22}`;
 }
 
 /**
- * 卡片第一行的文本：放得下就正常显示，放不下截断，悬停用 tooltip 补全文。
- * 触发器渲染成 `div`（不是默认的 `button`）：卡片里已经有一堆真按钮，
- * 名称不该再进 Tab 序。`title` 一并保留，触屏与无障碍工具仍拿得到全文。
+ * 文本单行截断并挂 tooltip，全文保留在 `title` 上。
+ * 触发器渲染成 `div`（不是默认的 `button`）：行里已有真实按钮，名称不进 Tab 序。
  */
 function TruncatedLine({
   text,
@@ -128,14 +112,19 @@ function DeviceCardIcon({ device, remote }: { device: Device; remote: boolean })
 
 function DeviceCardMenu({
   device,
+  nodeId,
   onEdit,
   onDelete,
   onOpenFiles,
   offline,
+  hasRoots,
+  sidebar,
 }: Pick<DeviceCardProps, 'device' | 'onEdit' | 'onDelete'> & {
-  /** 缺省表示该 runtime 关了文件 UI，不给「文件」入口 */
+  nodeId: string;
   onOpenFiles?: () => void;
   offline: boolean;
+  hasRoots: boolean;
+  sidebar: DeviceSidebarVisibilityState;
 }) {
   const { t } = useTranslation();
   const runtime = useRuntime();
@@ -159,97 +148,36 @@ function DeviceCardMenu({
             size="icon-sm"
             className="shrink-0"
             data-testid={`device-card-actions-${device.id}`}
-            aria-label={t('common.edit')}
-            title={t('common.edit')}
+            aria-label={t('devices.menu.more')}
+            title={t('devices.menu.more')}
           />
         }
       >
         <MoreHorizontal className="h-4 w-4" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem
-          data-testid={`device-card-edit-${device.id}`}
-          onClick={onEdit}
-          disabled={offline}
-        >
-          <Pencil className="h-4 w-4" />
-          {t('common.edit')}
-        </DropdownMenuItem>
-        {device.type === 'ssh' && (
-          <DropdownMenuItem
-            data-testid={`device-card-test-${device.id}`}
-            onClick={() => testConnection.mutate()}
-            disabled={offline || testConnection.isPending}
-          >
-            <Zap className="h-4 w-4" />
-            {t('common.test')}
-          </DropdownMenuItem>
-        )}
-        {onOpenFiles && (
-          <DropdownMenuItem
-            data-testid={`device-card-files-${device.id}`}
-            onClick={onOpenFiles}
-            disabled={offline}
-          >
-            <FolderCog className="h-4 w-4" />
-            {t('files.title')}
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          data-testid={`device-card-delete-${device.id}`}
-          variant="destructive"
-          onClick={onDelete}
-          disabled={offline}
-        >
-          <Trash2 className="h-4 w-4" />
-          {t('common.delete')}
-        </DropdownMenuItem>
+      <DropdownMenuContent align="end" className="w-auto min-w-44">
+        <DeviceCardMenuList
+          device={device}
+          nodeId={nodeId}
+          t={t}
+          offline={offline}
+          testPending={testConnection.isPending}
+          hasRoots={hasRoots}
+          sidebar={sidebar}
+          onEdit={onEdit}
+          onTest={() => testConnection.mutate()}
+          onOpenFiles={onOpenFiles}
+          onDelete={onDelete}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-/**
- * 侧栏显示开关组里的一项：标签与开关同属一个 tooltip 触发器（渲染成 div，不进 Tab 序，
- * 开关本身仍可聚焦），`title` 一并保留给触屏与无障碍工具。
- */
-function SidebarVisibilityToggle({
-  label,
-  hint,
-  checked,
-  disabled,
-  testId,
-  onCheckedChange,
-}: {
-  label: string;
-  hint: string;
-  checked: boolean;
-  disabled?: boolean;
-  testId: string;
-  onCheckedChange: (checked: boolean) => void;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        className={cn('flex shrink-0 items-center gap-1', disabled && 'opacity-60')}
-        title={hint}
-        render={<div />}
-      >
-        <span>{label}</span>
-        <Switch
-          size="sm"
-          checked={checked}
-          disabled={disabled}
-          data-testid={testId}
-          aria-label={label}
-          onCheckedChange={(value) => onCheckedChange(Boolean(value))}
-        />
-      </TooltipTrigger>
-      <TooltipContent>{hint}</TooltipContent>
-    </Tooltip>
-  );
-}
+const DESKTOP_ROW_COLUMNS =
+  '@[44rem]:grid-cols-[minmax(0,1fr)_7.5rem_8.5rem_12rem] @[56rem]:grid-cols-[minmax(0,1fr)_8.5rem_11rem_12.5rem]';
+const DESKTOP_ROW_COLUMNS_NO_CONNECT =
+  '@[44rem]:grid-cols-[minmax(0,1fr)_7.5rem_8.5rem_auto] @[56rem]:grid-cols-[minmax(0,1fr)_8.5rem_11rem_auto]';
 
 export const DeviceCard = memo(function DeviceCard({
   device,
@@ -268,18 +196,9 @@ export const DeviceCard = memo(function DeviceCard({
   const nodeId = nodeContext.runtimeNodeId;
   const filesUi = runtime.features.filesUi;
   const [filesModalOpen, setFilesModalOpen] = useState(false);
-  // 开过一次就常驻挂载，关闭动画才播得完；没开过的卡片一个 modal 都不挂（一页几十张）。
+  // 开过一次就常驻挂载，关闭动画才播得完；没开过的行一个 modal 都不挂（一页几十行）。
   const [filesModalMounted, setFilesModalMounted] = useState(false);
-
-  const visibilityKey = sidebarDeviceVisibilityKey(nodeId, device.id);
-  const sidebarVisible = useUIStore((state) =>
-    isSidebarDeviceVisible(state.sidebarDeviceVisibility, nodeId, device.id)
-  );
-  const setSidebarVisible = useUIStore((state) => state.setSidebarDeviceVisibility);
-  const filesVisible = useUIStore((state) =>
-    isSidebarFilesVisible(state.sidebarFilesVisibility, nodeId, device.id, hasRoots)
-  );
-  const setFilesVisible = useUIStore((state) => state.setSidebarFilesVisibility);
+  const sidebar = useDeviceSidebarVisibility(nodeId, device.id, hasRoots);
 
   const openFilesModal = () => {
     setFilesModalMounted(true);
@@ -289,117 +208,111 @@ export const DeviceCard = memo(function DeviceCard({
   const kind = deviceDisplayKind(device.type, nodeContext);
   const kindLabel = deviceKindLabel(t, kind);
   const target = sshTarget(device);
+  const devicePath = hostAppPath(runtime.host, `/devices/${device.id}`);
 
   return (
     <>
-      <Card
-        size="sm"
+      <div
         data-testid="device-card"
         data-device-id={device.id}
         data-device-name={device.name}
         data-device-kind={kind}
+        data-has-roots={hasRoots ? 'true' : undefined}
         data-offline={offline ? 'true' : undefined}
         style={style}
         className={cn(
-          'gap-2 overflow-hidden border-border/50 py-2.5 transition-[box-shadow,border-color,opacity] duration-(--vibeterm-motion-standard) ease-out hover:shadow-md hover:ring-foreground/20 motion-reduce:transition-none',
-          offline && 'border-dashed bg-muted/20 opacity-75 hover:shadow-none',
+          '@container w-full overflow-hidden rounded-lg border border-border/60 bg-card text-card-foreground transition-[background-color,border-color,box-shadow,opacity] duration-(--vibeterm-motion-standard) ease-out hover:border-border hover:bg-accent/25 motion-reduce:transition-none',
+          offline &&
+            'border-dashed bg-muted/20 opacity-75 hover:border-border/60 hover:bg-muted/20',
           className
         )}
       >
-        <CardContent className="flex items-center gap-1.5">
-          {dragHandle}
-          <DeviceCardIcon device={device} remote={isRemoteDeviceKind(kind)} />
-          <div className="min-w-0 flex-1">
-            <TruncatedLine text={device.name} className="text-sm font-medium leading-tight" />
-            {target && (
-              <TruncatedLine
-                text={target}
-                className="text-xs leading-tight text-muted-foreground"
-              />
-            )}
-          </div>
-          {connection && (
-            <DeviceCardConnectToggle
-              deviceId={device.id}
-              connection={connection}
-              offline={offline}
-            />
+        <div
+          className={cn(
+            'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 px-2.5 py-2 @[44rem]:gap-x-3 @[44rem]:px-3',
+            connection ? DESKTOP_ROW_COLUMNS : DESKTOP_ROW_COLUMNS_NO_CONNECT
           )}
-          <Link
-            to={hostAppPath(runtime.host, `/devices/${device.id}`)}
-            data-testid={`device-card-open-${device.id}`}
-            aria-label={t('device.open')}
-            title={t('device.open')}
-            className={buttonVariants({
-              variant: connection ? 'ghost' : 'outline',
-              size: connection ? 'icon-sm' : 'sm',
-              className: 'shrink-0',
-            })}
-          >
-            <ArrowUpRight className="h-4 w-4" />
-            {connection ? null : t('device.open')}
-          </Link>
-          <DeviceCardMenu
-            device={device}
-            onEdit={onEdit}
-            onDelete={onDelete}
-            onOpenFiles={filesUi ? openFilesModal : undefined}
-            offline={offline}
-          />
-        </CardContent>
+        >
+          <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-2">
+            {dragHandle}
+            <DeviceCardIcon device={device} remote={isRemoteDeviceKind(kind)} />
+            <div className="min-w-0 flex-1">
+              <Link
+                to={devicePath}
+                title={device.name}
+                className="block truncate text-sm font-medium leading-tight hover:underline"
+              >
+                {device.name}
+              </Link>
+              {target && (
+                <TruncatedLine
+                  text={target}
+                  className="font-mono text-xs leading-tight text-muted-foreground"
+                />
+              )}
+            </div>
+          </div>
 
-        <CardContent className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Badge
-            variant="outline"
-            data-testid={`device-card-kind-${device.id}`}
-            className="max-w-full truncate px-1.5 py-0 text-[10px] font-normal"
-          >
-            {kindLabel}
-          </Badge>
-          {device.session && (
-            <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">
-              {device.session}
-            </Badge>
-          )}
-          {offline ? (
-            <Badge
-              variant="outline"
-              data-testid={`device-card-offline-${device.id}`}
-              className="h-5 gap-1 px-1.5 text-[10px] font-normal text-muted-foreground"
-            >
-              <WifiOff className="h-3 w-3" />
-              {t('devices.nodes.deviceOffline')}
-            </Badge>
-          ) : (
-            <DeviceStatusBadge deviceId={device.id} />
-          )}
-          <div
-            data-testid={`device-card-sidebar-group-${device.id}`}
-            className="ml-auto flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground"
-          >
-            <span className="shrink-0">{t('device.sidebar.group')}</span>
-            <SidebarVisibilityToggle
-              label={t('device.sidebar.terminal')}
-              hint={t('device.sidebar.terminalHint')}
-              checked={sidebarVisible}
-              testId={`device-card-sidebar-${device.id}`}
-              onCheckedChange={(checked) => setSidebarVisible(visibilityKey, checked)}
-            />
-            {filesUi && (
-              <SidebarVisibilityToggle
-                label={t('device.sidebar.files')}
-                hint={
-                  hasRoots ? t('device.sidebar.filesHint') : t('device.sidebar.filesDisabledHint')
-                }
-                checked={hasRoots && filesVisible}
-                disabled={!hasRoots}
-                testId={`device-card-sidebar-files-${device.id}`}
-                onCheckedChange={(checked) => setFilesVisible(visibilityKey, checked)}
+          <div className="col-span-2 row-start-2 flex flex-wrap items-center gap-1.5 @[44rem]:contents">
+            <div className="flex min-w-0 items-center @[44rem]:col-start-2 @[44rem]:row-start-1">
+              <Badge
+                variant="outline"
+                data-testid={`device-card-kind-${device.id}`}
+                className="max-w-full shrink px-1.5 py-0 text-[10px] font-normal text-muted-foreground"
+              >
+                <span className="truncate">{kindLabel}</span>
+              </Badge>
+            </div>
+
+            <div className="flex min-w-0 items-center gap-1.5 @[44rem]:col-start-3 @[44rem]:row-start-1">
+              {device.session && (
+                <Badge
+                  variant="outline"
+                  title={device.session}
+                  className="max-w-full shrink px-1.5 py-0 font-mono text-[10px] font-normal text-muted-foreground"
+                >
+                  <span className="truncate">{device.session}</span>
+                </Badge>
+              )}
+              {!offline && <DeviceStatusBadge deviceId={device.id} />}
+            </div>
+          </div>
+
+          <div className="col-start-2 row-start-1 flex shrink-0 items-center justify-end gap-1 @[44rem]:col-start-4">
+            {connection && (
+              <DeviceCardConnectToggle
+                deviceId={device.id}
+                connection={connection}
+                offline={offline}
               />
             )}
+            <Link
+              to={devicePath}
+              data-testid={`device-card-open-${device.id}`}
+              aria-label={t('device.open')}
+              title={t('device.open')}
+              className={buttonVariants({
+                variant: connection ? 'ghost' : 'outline',
+                size: connection ? 'icon-sm' : 'sm',
+                className: 'shrink-0',
+              })}
+            >
+              <ArrowUpRight className="h-4 w-4" />
+              {connection ? null : t('device.open')}
+            </Link>
+            <DeviceCardMenu
+              device={device}
+              nodeId={nodeId}
+              onEdit={onEdit}
+              onDelete={onDelete}
+              onOpenFiles={filesUi ? openFilesModal : undefined}
+              offline={offline}
+              hasRoots={hasRoots}
+              sidebar={sidebar}
+            />
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
       {filesModalMounted && (
         <DeviceFilesModal
           device={device}

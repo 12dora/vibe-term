@@ -54,6 +54,7 @@ function renderPanel(
   options: {
     devices?: Device[];
     offline?: boolean;
+    organizing?: boolean;
     roots?: FileRootDto[];
     /** 冷启动首帧的占位（宿主把本地设备快照挂在每 node 的 QueryClient 缺省上） */
     placeholderDevices?: Device[];
@@ -76,7 +77,7 @@ function renderPanel(
       <I18nextProvider i18n={i18n}>
         <QueryClientProvider client={queryClient}>
           <RuntimeProvider runtime={runtime}>
-            <DeviceManagementPanel offline={options.offline} />
+            <DeviceManagementPanel offline={options.offline} organizing={options.organizing} />
           </RuntimeProvider>
         </QueryClientProvider>
       </I18nextProvider>
@@ -114,8 +115,8 @@ describe('DeviceManagementPanel 的渲染分支', () => {
     expect(html).not.toContain('data-testid="devices-add-empty"');
   });
 
-  test('有设备时渲染网格，卡片按 sortOrder 排序并带拖动把手', () => {
-    const html = renderPanel({ devices: [DEVICE, OTHER_DEVICE] });
+  test('有设备时渲染列表，设备按 sortOrder 排序，整理模式下带拖动把手', () => {
+    const html = renderPanel({ devices: [DEVICE, OTHER_DEVICE], organizing: true });
     expect(html).toContain('data-testid="devices-grid"');
     expect(html.indexOf('device-card-slot-dev-2')).toBeLessThan(
       html.indexOf('device-card-slot-dev-1')
@@ -132,47 +133,50 @@ describe('DeviceManagementPanel 的渲染分支', () => {
   });
 
   test('占位期间不给拖动把手：缓存里没有可回滚的基线，提交的还是一份可能过期的顺序', () => {
-    const html = renderPanel({ placeholderDevices: [DEVICE, OTHER_DEVICE] });
+    const html = renderPanel({
+      placeholderDevices: [DEVICE, OTHER_DEVICE],
+      organizing: true,
+    });
     expect(html).not.toContain('data-testid="device-card-handle-dev-1"');
     // 真列表到了才恢复
-    expect(renderPanel({ devices: [DEVICE, OTHER_DEVICE] })).toContain(
+    expect(renderPanel({ devices: [DEVICE, OTHER_DEVICE], organizing: true })).toContain(
       'data-testid="device-card-handle-dev-1"'
     );
   });
 
-  test('离线时用缓存里的列表渲染，带离线提示且没有拖动把手', () => {
-    const html = renderPanel({ devices: [DEVICE, OTHER_DEVICE], offline: true });
-    expect(html).toContain('data-testid="devices-offline-hint"');
+  test('离线时用缓存里的列表渲染，不渲染离线提示也没有拖动把手', () => {
+    const html = renderPanel({ devices: [DEVICE, OTHER_DEVICE], offline: true, organizing: true });
+    expect(html).not.toContain('data-testid="devices-offline-hint"');
     expect(html).toContain('data-testid="devices-grid"');
     expect(html).not.toContain('data-testid="device-card-handle-dev-1"');
   });
 });
 
-/** 含指定 testid 的那个标签 */
-function tagOf(html: string, testId: string): string | null {
-  const marker = `data-testid="${testId}"`;
+/** 含指定设备 id 的那一行根标签 */
+function cardTagOf(html: string, deviceId: string): string | null {
+  const marker = `data-device-id="${deviceId}"`;
   const index = html.indexOf(marker);
   if (index === -1) return null;
   return html.slice(html.lastIndexOf('<', index), html.indexOf('>', index) + 1);
 }
 
-// 文件根由列表查一次后按设备下发（每张卡片各订阅一次会重复整表扫描），
+// 文件根由列表查一次后按设备下发（每行各订阅一次会重复整表扫描），
 // 归并结果必须仍然逐设备区分。
 describe('DeviceGrid 下发的文件根归属', () => {
-  test('只有配过目录的设备文件开关可用', () => {
+  test('只有配过目录的设备标记为有目录根', () => {
     const html = renderPanel({ devices: [DEVICE, OTHER_DEVICE], roots: [DEVICE_ROOT] });
-    expect(tagOf(html, 'device-card-sidebar-files-dev-1')).not.toContain('aria-disabled="true"');
-    expect(tagOf(html, 'device-card-sidebar-files-dev-2')).toContain('aria-disabled="true"');
+    expect(cardTagOf(html, 'dev-1')).toContain('data-has-roots="true"');
+    expect(cardTagOf(html, 'dev-2')).not.toContain('data-has-roots');
   });
 
-  test('一个目录都没配时所有设备的文件开关都禁用', () => {
+  test('一个目录都没配时所有设备都不标记目录根', () => {
     const html = renderPanel({ devices: [DEVICE, OTHER_DEVICE], roots: [] });
-    expect(tagOf(html, 'device-card-sidebar-files-dev-1')).toContain('aria-disabled="true"');
-    expect(tagOf(html, 'device-card-sidebar-files-dev-2')).toContain('aria-disabled="true"');
+    expect(cardTagOf(html, 'dev-1')).not.toContain('data-has-roots');
+    expect(cardTagOf(html, 'dev-2')).not.toContain('data-has-roots');
   });
 
   test('离线时不再去要列表，但缓存里的目录照样算数', () => {
     const html = renderPanel({ devices: [DEVICE], offline: true, roots: [DEVICE_ROOT] });
-    expect(tagOf(html, 'device-card-sidebar-files-dev-1')).not.toContain('aria-disabled="true"');
+    expect(cardTagOf(html, 'dev-1')).toContain('data-has-roots="true"');
   });
 });

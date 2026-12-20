@@ -2670,7 +2670,9 @@
         "resetConfirmTitle": "恢复默认布局？",
         "resetConfirmDescription": "所有分组将被删除，全部节点回到最外层并按默认顺序排列。",
         "resetFailed": "恢复默认布局失败",
-        "resetDone": "已恢复默认布局"
+        "resetDone": "已恢复默认布局",
+        "organize": "整理",
+        "doneOrganizing": "完成"
       },
       "menu": {
         "more": "更多",

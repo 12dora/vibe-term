@@ -8,12 +8,20 @@
 
 import { devicesQueryKey as defaultDevicesQueryKey } from '@vibeterm/api-client';
 import type { Device, DeviceType } from '@vibeterm/shared';
-import { useRuntime } from '@vibeterm/stores/react';
+import { useRuntime, useUIStore } from '@vibeterm/stores/react';
 import { cn } from '@vibeterm/ui';
 import { Button } from '@vibeterm/ui/button';
 import { Card, CardContent } from '@vibeterm/ui/card';
-import { Monitor, Plus } from 'lucide-react';
-import { type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useState } from 'react';
+import { ChevronRight, Monitor, Plus } from 'lucide-react';
+import {
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import type { DeviceConnectionAdapter } from '../device-connection';
 import { DeviceCardSkeleton } from './device-card-skeleton';
@@ -48,6 +56,10 @@ export function subscribeOpenAddDevice(
   return () => window.removeEventListener(OPEN_ADD_DEVICE_EVENT, listener);
 }
 
+export function nodeCollapseKey(runtimeNodeId: string): string {
+  return `node:${runtimeNodeId}`;
+}
+
 export interface DeviceManagementPanelProps {
   /** 设备列表查询 key；多实例宿主按 gateway 区分，缺省与既有共享缓存一致 */
   devicesQueryKey?: readonly unknown[];
@@ -63,13 +75,10 @@ export interface DeviceManagementPanelProps {
   fallbackDevices?: readonly Device[];
   /** 每次成功拿到设备列表时回调（宿主用来写离线快照） */
   onDevicesLoaded?: (devices: Device[]) => void;
-  /**
-   * 卡片均分面板宽度（面板放在节点磁贴里时）：单设备占满整格，多设备并排铺开。
-   * 缺省按固定最小列宽自动填列（standalone 整页一张网格）。
-   */
-  fitCards?: boolean;
-  /** 列表还没到时摆几张占位卡（宿主预估的设备数，免得宽磁贴里一张卡撑满又变成几张）；缺省一张 */
-  skeletonCount?: number;
+  /** 节点分组头（由聚合宿主传入）；缺省时按 standalone 渲染，不显示头部 */
+  nodeHeader?: ReactNode;
+  /** 整理模式：为 true 时才展示设备拖拽排序把手（仍受 reorderDisabled 约束） */
+  organizing?: boolean;
   className?: string;
   ref?: Ref<DeviceManagementPanelHandle>;
 }
@@ -129,32 +138,18 @@ function OfflineEmptyState() {
   );
 }
 
-export function DeviceManagementPanel({
-  devicesQueryKey = defaultDevicesQueryKey,
-  listenOpenAddDeviceEvent = true,
-  nodeContext,
-  connection,
-  offline = false,
-  fallbackDevices,
-  onDevicesLoaded,
-  fitCards = false,
-  skeletonCount,
-  className,
-  ref,
-}: DeviceManagementPanelProps) {
-  const { t } = useTranslation();
-  const runtime = useRuntime();
+function useAddDeviceDialog(
+  ref: Ref<DeviceManagementPanelHandle> | undefined,
+  listenOpenAddDeviceEvent: boolean,
+  offline: boolean
+) {
   // null = 未打开；对象里带本次打开的预选类型（对话框每次都是新挂载，预选自然跟着重置）。
   const [addDialog, setAddDialog] = useState<{ initialType?: DeviceType } | null>(null);
   const openAddDevice = useCallback(
     (preset?: AddDevicePreset) => setAddDialog({ initialType: preset?.type }),
     []
   );
-
-  const resolvedNodeContext = useMemo<DeviceNodeContext>(
-    () => nodeContext ?? { runtimeNodeId: runtime.nodeId, name: '', isSelf: true },
-    [nodeContext, runtime.nodeId]
-  );
+  const closeAddDevice = useCallback(() => setAddDialog(null), []);
 
   useImperativeHandle(ref, () => ({ openAddDevice }), [openAddDevice]);
   useEffect(
@@ -165,42 +160,192 @@ export function DeviceManagementPanel({
     if (offline) setAddDialog(null);
   }, [offline]);
 
+  return { addDialog, openAddDevice, closeAddDevice };
+}
+
+function NodeCollapseToggle({
+  runtimeNodeId,
+  expanded,
+  onToggle,
+}: {
+  runtimeNodeId: string;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const { t } = useTranslation();
+  const label = expanded ? t('common.collapse') : t('common.expand');
+  return (
+    <button
+      type="button"
+      data-testid={`devices-node-toggle-${runtimeNodeId}`}
+      aria-expanded={expanded}
+      aria-label={label}
+      title={label}
+      onClick={onToggle}
+      className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-(--vibeterm-motion-fast) ease-out hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none"
+    >
+      <ChevronRight
+        aria-hidden="true"
+        className={cn(
+          'size-3.5 transition-transform duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none',
+          expanded && 'rotate-90'
+        )}
+      />
+    </button>
+  );
+}
+
+function NodeGroupLayout({
+  runtimeNodeId,
+  nodeHeader,
+  singleRow,
+  collapsible,
+  children,
+}: {
+  runtimeNodeId: string;
+  nodeHeader?: ReactNode;
+  singleRow: boolean;
+  collapsible: boolean;
+  children: ReactNode;
+}) {
+  const collapseKey = nodeCollapseKey(runtimeNodeId);
+  const expanded = useUIStore((s) => s.deviceFolderExpanded[collapseKey] ?? true);
+  const setDeviceFolderExpanded = useUIStore((s) => s.setDeviceFolderExpanded);
+  const toggleExpanded = useCallback(
+    () => setDeviceFolderExpanded(collapseKey, !expanded),
+    [setDeviceFolderExpanded, collapseKey, expanded]
+  );
+
+  if (nodeHeader == null || nodeHeader === false) {
+    return <>{children}</>;
+  }
+
+  const headerSlot = (
+    <div
+      data-testid={`devices-node-header-slot-${runtimeNodeId}`}
+      className={cn(
+        'min-w-0',
+        singleRow && 'shrink-0 @md:w-[32%] @md:max-w-[32%]',
+        collapsible && 'flex items-center gap-1'
+      )}
+    >
+      {collapsible && (
+        <NodeCollapseToggle
+          runtimeNodeId={runtimeNodeId}
+          expanded={expanded}
+          onToggle={toggleExpanded}
+        />
+      )}
+      <div className={cn('min-w-0', collapsible && 'flex-1')}>{nodeHeader}</div>
+    </div>
+  );
+
+  return (
+    <div
+      data-testid={singleRow ? `devices-node-single-row-${runtimeNodeId}` : undefined}
+      className={cn(
+        'flex min-w-0 flex-col gap-1.5',
+        singleRow && '@md:flex-row @md:items-center @md:gap-3'
+      )}
+    >
+      {headerSlot}
+      <div hidden={collapsible && !expanded} className="min-w-0 flex-1">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function DevicePanelBody({
+  state,
+  organizing,
+  card,
+  offline,
+  onAdd,
+}: {
+  state: ReturnType<typeof useDeviceManagementState>;
+  organizing: boolean;
+  card: {
+    queryKey: readonly unknown[];
+    nodeContext: DeviceNodeContext;
+    connection?: DeviceConnectionAdapter;
+    offline: boolean;
+  };
+  offline: boolean;
+  onAdd: () => void;
+}) {
+  if (state.status === 'error') {
+    return <LoadErrorCard error={state.error} onRetry={state.retry} />;
+  }
+  if (state.status !== 'ready') {
+    return <DeviceCardSkeleton />;
+  }
+  if (state.devices.length > 0) {
+    return <DeviceGrid state={state} organizing={organizing} card={card} />;
+  }
+  return offline ? <OfflineEmptyState /> : <EmptyState onAdd={onAdd} />;
+}
+
+export function DeviceManagementPanel({
+  devicesQueryKey = defaultDevicesQueryKey,
+  listenOpenAddDeviceEvent = true,
+  nodeContext,
+  connection,
+  offline = false,
+  fallbackDevices,
+  onDevicesLoaded,
+  nodeHeader,
+  organizing = false,
+  className,
+  ref,
+}: DeviceManagementPanelProps) {
+  const runtime = useRuntime();
+  const { addDialog, openAddDevice, closeAddDevice } = useAddDeviceDialog(
+    ref,
+    listenOpenAddDeviceEvent,
+    offline
+  );
+  const resolvedNodeContext = useMemo<DeviceNodeContext>(
+    () => nodeContext ?? { runtimeNodeId: runtime.nodeId, name: '', isSelf: true },
+    [nodeContext, runtime.nodeId]
+  );
   const state = useDeviceManagementState({
     devicesQueryKey,
     offline,
     fallbackDevices,
     onDevicesLoaded,
   });
-  const empty = state.devices.length === 0;
+  const card = useMemo(
+    () => ({ queryKey: devicesQueryKey, nodeContext: resolvedNodeContext, connection, offline }),
+    [devicesQueryKey, resolvedNodeContext, connection, offline]
+  );
+
+  const hasHeader = nodeHeader != null && nodeHeader !== false;
+  const ready = state.status === 'ready';
 
   return (
-    <div className={cn('flex w-full min-w-0 flex-col gap-3', className)} data-testid="devices-page">
-      {offline && !empty && (
-        <p data-testid="devices-offline-hint" className="text-[11px] text-muted-foreground/70">
-          {t('devices.nodes.offlineSnapshot')}
-        </p>
+    <div
+      className={cn(
+        '@container flex w-full min-w-0 flex-col',
+        hasHeader ? 'gap-1.5' : 'gap-3',
+        className
       )}
-
-      {state.status === 'error' ? (
-        <LoadErrorCard error={state.error} onRetry={state.retry} />
-      ) : state.status !== 'ready' ? (
-        <DeviceCardSkeleton fit={fitCards} count={skeletonCount} />
-      ) : !empty ? (
-        <DeviceGrid
+      data-testid="devices-page"
+    >
+      <NodeGroupLayout
+        runtimeNodeId={resolvedNodeContext.runtimeNodeId}
+        nodeHeader={nodeHeader}
+        singleRow={ready && state.devices.length === 1}
+        collapsible={ready && state.devices.length > 1}
+      >
+        <DevicePanelBody
           state={state}
-          fit={fitCards}
-          card={{
-            queryKey: devicesQueryKey,
-            nodeContext: resolvedNodeContext,
-            connection,
-            offline,
-          }}
+          organizing={organizing}
+          card={card}
+          offline={offline}
+          onAdd={() => openAddDevice()}
         />
-      ) : offline ? (
-        <OfflineEmptyState />
-      ) : (
-        <EmptyState onAdd={() => openAddDevice()} />
-      )}
+      </NodeGroupLayout>
 
       {addDialog && !offline && (
         <DeviceDialog
@@ -209,7 +354,7 @@ export function DeviceManagementPanel({
           nodeContext={resolvedNodeContext}
           queryKey={devicesQueryKey}
           offline={offline}
-          onClose={() => setAddDialog(null)}
+          onClose={closeAddDevice}
         />
       )}
     </div>

@@ -1,10 +1,9 @@
-// 设备管理页里的「一个 node」分组：分组头（把手 / 名称 / 在线态 / 版本）+ 该节点的设备卡片网格。
+// 设备管理页里的「一个 node」全宽分节：分组头（把手 / 名称 / 版本 / 在线态）+ 该节点的设备列表。
 //
 // 三种形态：
 //   - 在线且已登录：挂该 node 的运行时，在里面渲染完整的设备管理面板；
-//   - 离线：**运行时保持挂载**（ready→offline 翻转不卸载子树，卡片不会消失），面板进 offline
-//     模式：不再拉列表，卡片来自 query 缓存 / 本地快照 / 节点 inventory，带「节点离线」标记；
-//     连接开关显示「连接」，点了就是一次手动连接尝试（节点仍不通时会走到 error / reconnecting）；
+//   - 离线：**运行时保持挂载**（ready→offline 翻转不卸载子树，设备不会消失），离线态只在节点头
+//     展示一次，面板进 offline 模式（不再拉列表，设备来自 query 缓存 / 本地快照 / 节点 inventory）；
 //   - 在线但未登录：先走静默登录门闸（会话钥还在，或能从 IndexedDB 恢复时用户什么都不用点），
 //     期间只显示一行「登录中…」；确实登不上才渲染「登录该节点」按钮（凭证类失败再补一行原因）。
 //     这一档不建运行时，避免每次渲染都撞 4401。
@@ -12,10 +11,6 @@
 //     因此既不说「未登录」也不给登录按钮——点了只会在抖动的链路上再叠一次拨号。退避还排着就说
 //     「稍后自动重试」；额度用完了就换一句不承诺重试的，并给出「重试连接」——不给出口等于把人
 //     关在错误态里，看着一句不会兑现的话。
-//
-// 版式：mesh 下每个节点是节点网格里的一块磁贴（`tile`），磁贴占几列由设备数决定（见
-// `use-node-device-counts.ts`），里面的卡片均分磁贴宽度；standalone 那唯一的节点独占整行，
-// 卡片网格按固定最小列宽自动填列。
 //
 // 「添加设备」全页只有顶栏一个 +：ready 的分组把自己的 `openAddDevice` 登记到
 // `add-device-targets` 注册表，顶栏据此直接开或先让用户选节点；面板自身仍不监听全局事件
@@ -32,7 +27,6 @@ import { isMeshNodePaused } from '@/node/merge-nodes';
 import { NodeRuntimeScope } from '@/node/node-runtime-scope';
 import { SELF_NODE_ID } from '@vibeterm/api-client';
 import type { MeshNode } from '@vibeterm/api-client/auth/index';
-import { nodeTileSpan } from '@vibeterm/panels/device-folders';
 import {
   type AddDevicePreset,
   DeviceCardSkeleton,
@@ -42,11 +36,13 @@ import {
 } from '@vibeterm/panels/device-management';
 import { NodeBadge } from '@vibeterm/panels/device-tree';
 import type { Device } from '@vibeterm/shared';
+import { cn } from '@vibeterm/ui';
 import { Loader2 } from 'lucide-react';
 import { type ReactNode, type Ref, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { registerAddDeviceTarget } from './add-device-targets';
 import { offlineDevices, writeDeviceSnapshot } from './device-snapshot-store';
+import { useDevicesOrganizing } from './page-commands';
 
 export interface NodeDeviceGroupEntry {
   /** mesh 列表里的真实 node id。 */
@@ -113,8 +109,13 @@ export function toNodeDeviceGroups(
   });
 }
 
-const CHIP_CLASS =
-  'rounded border border-border/60 px-1.5 py-px text-[10px] leading-none transition-colors duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none';
+const STATUS_CLASS: Record<NodeDeviceGroupState, string> = {
+  ready: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+  offline: 'bg-muted text-muted-foreground',
+  signedOut: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+  unreachable: 'bg-destructive/10 text-destructive',
+  pending: 'bg-muted/60 text-muted-foreground',
+};
 
 const STATUS_CHIP_KEYS: Record<NodeDeviceGroupState, string> = {
   pending: 'common.loading',
@@ -126,18 +127,16 @@ const STATUS_CHIP_KEYS: Record<NodeDeviceGroupState, string> = {
 
 function StatusChip({ node, state }: { node: NodeDeviceGroupEntry; state: NodeDeviceGroupState }) {
   const { t } = useTranslation();
-  const label = t(STATUS_CHIP_KEYS[state]);
   return (
     <span
       data-testid={`devices-node-status-${node.runtimeNodeId}`}
       data-state={state}
-      className={
-        state === 'ready'
-          ? `${CHIP_CLASS} text-emerald-600 dark:text-emerald-400`
-          : `${CHIP_CLASS} text-muted-foreground`
-      }
+      className={cn(
+        'inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[11px] font-medium leading-none transition-colors duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none',
+        STATUS_CLASS[state]
+      )}
     >
-      {label}
+      {t(STATUS_CHIP_KEYS[state])}
     </span>
   );
 }
@@ -154,28 +153,34 @@ function GroupHeader({
   const { t } = useTranslation();
   return (
     <div
-      className="flex min-w-0 flex-wrap items-center gap-1.5"
+      className="flex min-w-0 items-center justify-between gap-2 px-0.5"
       data-testid={`devices-node-header-${node.runtimeNodeId}`}
     >
-      {dragControls}
-      <NodeBadge
-        info={{
-          nodeId: node.runtimeNodeId,
-          name: node.name,
-          online: node.online,
-          isSelf: node.isSelf,
-        }}
-      />
-      <StatusChip node={node} state={state} />
-      {node.version && (
-        <span
-          data-testid={`devices-node-version-${node.runtimeNodeId}`}
-          title={t('devices.nodes.version', { version: node.version })}
-          className="truncate font-mono text-[10px] text-muted-foreground/70"
-        >
-          {node.version}
-        </span>
-      )}
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        {dragControls}
+        <NodeBadge
+          variant="plain"
+          info={{
+            nodeId: node.runtimeNodeId,
+            name: node.name,
+            online: node.online,
+            isSelf: node.isSelf,
+          }}
+          className={node.online ? 'text-foreground/90' : undefined}
+        />
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {node.version && (
+          <span
+            data-testid={`devices-node-version-${node.runtimeNodeId}`}
+            title={t('devices.nodes.version', { version: node.version })}
+            className="max-w-28 truncate font-mono text-[11px] tabular-nums text-muted-foreground/55"
+          >
+            {node.version}
+          </span>
+        )}
+        <StatusChip node={node} state={state} />
+      </div>
     </div>
   );
 }
@@ -257,33 +262,26 @@ export function nodeDeviceContext(
 function NodeDevicePanel({
   node,
   panelRef,
+  nodeHeader,
   offline,
-  tile,
-  skeletonCount,
-  onDeviceCount,
 }: {
   node: NodeDeviceGroupEntry;
+  nodeHeader: ReactNode;
   panelRef: Ref<DeviceManagementPanelHandle>;
   offline: boolean;
-  tile: boolean;
-  skeletonCount: number;
-  onDeviceCount?: (runtimeNodeId: string, count: number) => void;
 }) {
   const { connection } = useGlobalDevice();
+  const organizing = useDevicesOrganizing();
   const { runtimeNodeId, name: nodeName, isSelf: nodeIsSelf } = node;
-  // NODE_EVENT 每来一次就换一份 entry 对象，现算的 context 会穿过设备管理面板 → 卡片网格的
-  // cardProps，把整页 `memo(SortableDeviceCard)` 全部打穿。按真正读到的三个字段记住即可。
+  // NODE_EVENT 每来一次就换一份 entry 对象，现算的 context 会穿过设备管理面板 → 列表项的
+  // cardProps，把整页 `memo` 全部打穿。按真正读到的三个字段记住即可。
   const nodeContext = useMemo(
     () => nodeDeviceContext({ runtimeNodeId, name: nodeName, isSelf: nodeIsSelf }),
     [runtimeNodeId, nodeName, nodeIsSelf]
   );
   const onDevicesLoaded = useCallback(
-    (devices: Device[]) => {
-      writeDeviceSnapshot(runtimeNodeId, devices);
-      // 真实列表的长度是权威的设备数：磁贴跨度据此放宽或收窄
-      onDeviceCount?.(runtimeNodeId, devices.length);
-    },
-    [runtimeNodeId, onDeviceCount]
+    (devices: Device[]) => writeDeviceSnapshot(runtimeNodeId, devices),
+    [runtimeNodeId]
   );
   // 只在离线时才去读快照 / inventory；在线时面板用的是真实列表
   const fallbackDevices = useMemo(
@@ -294,12 +292,12 @@ function NodeDevicePanel({
     <DeviceManagementPanel
       ref={panelRef}
       nodeContext={nodeContext}
+      nodeHeader={nodeHeader}
+      organizing={organizing}
       connection={connection}
       offline={offline}
       fallbackDevices={fallbackDevices}
       onDevicesLoaded={onDevicesLoaded}
-      fitCards={tile}
-      skeletonCount={skeletonCount}
       // entry 自身保留全局事件：外壳右上角的「添加设备」作用于 self。
       listenOpenAddDeviceEvent={node.isSelf}
     />
@@ -308,31 +306,14 @@ function NodeDevicePanel({
 
 export interface NodeDeviceGroupProps {
   node: NodeDeviceGroupEntry;
-  /** standalone 只有一个节点，根层直接显示卡片网格，不要分组头 */
+  /** standalone 只有一个节点，根层直接显示设备列表，不要分组头 */
   showHeader?: boolean;
-  /** 分组列表给的拖拽把手（与「移出分组」按钮），放在分组头最左 */
+  /** 分组列表给的拖拽把手，放在分组头最左 */
   dragControls?: ReactNode;
-  /** 该分组是节点网格里的一块磁贴：卡片均分磁贴宽度（单设备占满整格） */
-  tile?: boolean;
-  /**
-   * 页面预估的设备数（见 `use-node-device-counts.ts`）：列表还没到时按它摆占位卡，封顶为磁贴
-   * 的跨度——宽磁贴里不会先是一张撑满的占位、再变成几张卡。缺省一张。
-   */
-  deviceCount?: number;
-  /** 该节点的真实设备列表到了（含之后每次变化）：报上设备数，页面据此定磁贴跨度 */
-  onDeviceCount?: (runtimeNodeId: string, count: number) => void;
 }
 
-export function NodeDeviceGroup({
-  node,
-  showHeader = true,
-  dragControls,
-  tile = false,
-  deviceCount = 1,
-  onDeviceCount,
-}: NodeDeviceGroupProps) {
+export function NodeDeviceGroup({ node, showHeader = true, dragControls }: NodeDeviceGroupProps) {
   const panelRef = useRef<DeviceManagementPanelHandle>(null);
-  const skeletonCount = tile ? nodeTileSpan(deviceCount) : 1;
   const base = nodeDeviceGroupState(node);
   // 门闸只在「在线未登录」那一档开工；其余档位传 enabled:false，一个请求都不发，
   // 但仍然读得到别处（侧边栏、路由门闸）记下的失败，状态标记因此三处一致。
@@ -354,19 +335,20 @@ export function NodeDeviceGroup({
     });
   }, [state, node.runtimeNodeId, node.name, node.isSelf, openAddDevice]);
 
+  const header =
+    showHeader || dragControls != null ? (
+      <GroupHeader node={node} state={state} dragControls={dragControls ?? null} />
+    ) : null;
   return (
     <section
       data-testid={`devices-node-group-${node.runtimeNodeId}`}
       data-state={state}
-      className="flex min-w-0 flex-col gap-1.5"
+      className="flex w-full min-w-0 flex-col gap-2"
     >
-      {/* standalone 根层不要分组头；但进了分组的节点必须有头（把手与「移出分组」都在头上） */}
-      {(showHeader || dragControls != null) && (
-        <GroupHeader node={node} state={state} dragControls={dragControls ?? null} />
-      )}
+      {state !== 'ready' && state !== 'offline' && header}
       {state === 'pending' ? (
-        // 状态块还没解开：这台的设备一个都不作数（快照可能是上一代的），先摆卡片占位
-        <DeviceCardSkeleton fit={tile} count={skeletonCount} />
+        // 状态块还没解开：这台的设备一个都不作数（快照可能是上一代的），先摆占位
+        <DeviceCardSkeleton />
       ) : state === 'unreachable' ? (
         <UnreachableBody node={node} gate={gate} />
       ) : state === 'signedOut' ? (
@@ -379,12 +361,10 @@ export function NodeDeviceGroup({
         >
           <NodeRuntimeScope nodeId={node.runtimeNodeId} offline={state === 'offline'}>
             <NodeDevicePanel
+              nodeHeader={header}
               node={node}
               panelRef={panelRef}
               offline={state === 'offline'}
-              tile={tile}
-              skeletonCount={skeletonCount}
-              onDeviceCount={onDeviceCount}
             />
           </NodeRuntimeScope>
         </div>

@@ -1,20 +1,15 @@
 // 设备分组列表的通用 UI：只认 `DeviceFolderLayout`、节点 id 与宿主给的 `renderNode`，
-// 不知道设备这个业务概念，宿主（apps/fe）负责把节点渲染成分组头 + 卡片网格。
+// 不知道设备这个业务概念，宿主（apps/fe）负责把节点渲染成全宽分节（分组头 + 设备列表）。
 //
 // 落点判定全部在 `folder-tree-model.ts` / `collision.ts`（纯函数，有单测），本文件只做交互与
 // 呈现：命中高亮、折叠分组的悬停自动展开、跟手的卡片式拖拽预览、就地重命名 / 新建 / 删除确认，
 // 以及拖拽过程中的「腾位置」预览（状态在 `use-tree-drag.ts`，呈现在 `node-list.tsx`）：
 //   - 预览就是松手之后的真实排布。同容器重排把被拖节点（变暗）直接摆到落点；跨容器时被拖的
-//     节点**留在原容器**（变暗，子树不重挂），目标容器里摆一条同跨度、等高的占位条。兄弟由
-//     网格真实回流让位，位置变化带 FLIP 过渡；松手才真的提交。
+//     节点**留在原容器**（变暗，子树不重挂），目标容器里摆一条全宽、等高的占位条。兄弟由
+//     列表真实回流让位，位置变化带 FLIP 过渡；松手才真的提交。
 //   - 键盘拖拽的同容器重排仍用 sortable 的位移预览（落点矩形不动，方向键的判定才稳定）。
 //
-// 版式（节点磁贴网格，规则在 `node-grid.ts`，实现在 `node-list.tsx`）：
-//   - 分组始终整行宽、上下排列；根层与每个分组内部各有一张节点网格，列数跟**容器宽度**走
-//     （不足 48rem 一列 / 48rem 起两列 / 80rem 起三列）。
-//   - 节点磁贴的跨度 = min(设备数, 列数)：单设备节点占一格，N 台设备的节点占 N 格（封顶为
-//     当前列数），里面的设备卡片并排铺开。设备数由宿主经 `nodeSpan` 给。
-//   - 顺序不重排：视觉顺序永远等于数据顺序，行尾放不下就整块换行，空着的格子不回填。
+// 版式：分组与节点分节均为全宽、上下排列（无并排磁贴），顺序永远等于数据顺序。
 //
 // 移到最外层没有按钮也没有落点条：整棵树本身就是一个落点区，把节点拖到所有分组虚线框
 // 之外的空白处松手即回到根层；指针离开整棵树（`over` 为空）则视为取消。
@@ -52,7 +47,6 @@ import {
   rootFolderElementIds,
 } from './folder-tree-model';
 import { deviceFolderKeyboardCoordinates } from './keyboard-coordinates';
-import type { NodeTileSize } from './node-grid';
 import { NodeList } from './node-list';
 import { snapCenterToCursor } from './snap-to-cursor';
 import {
@@ -105,11 +99,6 @@ export interface DeviceFolderTreeProps {
   nodeLabel: (nodeId: string) => string;
   /** 返回 false 的节点不套拖拽外壳（该节点本来就不该被拖，如 standalone 下唯一的本机） */
   nodeDraggable?: (nodeId: string, ctx: { folderId: string | null }) => boolean;
-  /**
-   * 节点磁贴在所在网格里想占几列（通常 = `nodeTileSpan(设备数)`）；`full` 独占整行。
-   * 缺省一列。拖拽占位条也用被拖节点的这个值。
-   */
-  nodeSpan?: (nodeId: string, ctx: { folderId: string | null }) => NodeTileSize;
   /** 分组展开态；缺键视为展开 */
   expanded: Record<string, boolean>;
   onExpandedChange: (folderId: string, expanded: boolean) => void;
@@ -119,6 +108,7 @@ export interface DeviceFolderTreeProps {
   onDeleteFolder: (folderId: string) => void;
   /** 上一次布局提交还在飞：禁用拖拽，避免先发后到的旧顺序覆盖新顺序 */
   disabled?: boolean;
+  showHandles?: boolean;
   className?: string;
   ref?: Ref<DeviceFolderTreeHandle>;
 }
@@ -135,6 +125,7 @@ function FolderNode({ folder }: { folder: DeviceFolder }) {
       expanded={expandedOf(folder.id)}
       renaming={tree.renamingFolderId === folder.id}
       dragDisabled={tree.dragDisabled}
+      showHandle={tree.showHandles}
       dropTarget={dropContainerId === containerId}
       onToggle={(next) => actions.toggle(folder.id, next)}
       onStartRename={() => actions.startRename(folder.id)}
@@ -219,7 +210,7 @@ function TreeRoot({
       data-testid="device-folder-tree"
       data-drop-target={active ? 'true' : undefined}
       className={cn(
-        'flex min-w-0 flex-col gap-3 rounded-xl transition-[box-shadow] duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none',
+        'flex min-w-0 flex-col gap-4 rounded-xl transition-[box-shadow] duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none',
         active && 'ring-2 ring-ring/25',
         className
       )}
@@ -235,7 +226,6 @@ export function DeviceFolderTree(props: DeviceFolderTreeProps) {
     implicitRootNodeIds,
     renderNode,
     nodeDraggable,
-    nodeSpan,
     nodeLabel,
     expanded,
     onExpandedChange,
@@ -244,6 +234,7 @@ export function DeviceFolderTree(props: DeviceFolderTreeProps) {
     onRenameFolder,
     onDeleteFolder,
     disabled = false,
+    showHandles = true,
     className,
     ref,
   } = props;
@@ -273,10 +264,6 @@ export function DeviceFolderTree(props: DeviceFolderTreeProps) {
   const itemCounts = useMemo(() => countFolderItems(layout), [layout]);
 
   const expandedOf = useCallback((folderId: string) => expanded[folderId] !== false, [expanded]);
-  const spanOf = useCallback(
-    (nodeId: string, folderId: string | null) => nodeSpan?.(nodeId, { folderId }) ?? 1,
-    [nodeSpan]
-  );
 
   useImperativeHandle(ref, () => ({ startNewFolder: () => setCreatingFolder(true) }), []);
 
@@ -329,12 +316,12 @@ export function DeviceFolderTree(props: DeviceFolderTreeProps) {
       reflow,
       flipTracking: tracking,
       dragDisabled: disabled,
+      showHandles,
       creatingFolder,
       renamingFolderId,
       renderNode,
       nodeDraggable,
       nodeLabel,
-      nodeSpan: spanOf,
       actions,
     }),
     [
@@ -349,12 +336,12 @@ export function DeviceFolderTree(props: DeviceFolderTreeProps) {
       reflow,
       tracking,
       disabled,
+      showHandles,
       creatingFolder,
       renamingFolderId,
       renderNode,
       nodeDraggable,
       nodeLabel,
-      spanOf,
       actions,
     ]
   );
@@ -383,7 +370,7 @@ export function DeviceFolderTree(props: DeviceFolderTreeProps) {
               strategy={verticalListSortingStrategy}
               disabled={disabled}
             >
-              <div className="flex min-w-0 flex-col gap-3">
+              <div className="flex min-w-0 flex-col gap-4">
                 {folderElementIds.map((elementId) => {
                   const folderId = parseFolderElementId(elementId);
                   const folder = folderId ? foldersById.get(folderId) : undefined;

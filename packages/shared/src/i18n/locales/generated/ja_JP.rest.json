@@ -2670,7 +2670,9 @@
         "resetConfirmTitle": "既定のレイアウトに戻しますか？",
         "resetConfirmDescription": "すべてのグループを削除し、すべてのノードを既定の順序で最上位に戻します。",
         "resetFailed": "レイアウトのリセットに失敗しました",
-        "resetDone": "レイアウトを既定に戻しました"
+        "resetDone": "レイアウトを既定に戻しました",
+        "organize": "整理",
+        "doneOrganizing": "完了"
       },
       "menu": {
         "more": "その他",
