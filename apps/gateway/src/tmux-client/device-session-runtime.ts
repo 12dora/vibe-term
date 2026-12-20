@@ -1,4 +1,5 @@
 import type { StateSnapshotPayload } from '@vibeterm/shared';
+import { resolveCodexHeaderClick, writePaneInput } from './codex-click';
 import type { InputCompletion } from './input-submission';
 
 import { getDeviceById } from '../db';
@@ -154,15 +155,15 @@ export class DeviceSessionRuntime extends WindowMemoryRuntimeFacade {
     super();
     this.deviceId = options.deviceId;
     this.inputLane = new PaneInputPacer(
-      (paneId, bytes, ...completion) => {
-        if (this.connection.sendInputBytes)
-          return this.connection.sendInputBytes(paneId, bytes, ...completion);
-        return this.connection.sendInput(paneId, new TextDecoder().decode(bytes), ...completion);
-      },
+      (paneId, bytes, ...completion) =>
+        writePaneInput(this.connection, paneId, bytes, ...completion),
       undefined,
       undefined,
       undefined,
-      { outputGate: options.inputOutputGate ?? false }
+      {
+        outputGate: options.inputOutputGate ?? false,
+        codexHeader: (id, data, col) => resolveCodexHeaderClick(this.connection, id, data, col),
+      }
     );
     this.inputLifecycle = new PaneInputLifecycle(this.inputLane);
     const createConnection = options.createConnection ?? createDefaultConnection;

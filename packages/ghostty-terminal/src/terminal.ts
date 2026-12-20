@@ -110,7 +110,7 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
       viewportCols: () => this.cols,
       viewportRows: () => this.rows,
       scrollLines: (amount) => this.scrollLines(amount),
-      alternateWheel: options.alternateWheel,
+      alternateMouse: options.alternateMouse,
       canScrollLines: (direction) => this.canScrollLines(direction),
       flushPendingOutput: () => this.output.flush(),
     });
@@ -554,15 +554,8 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
   }
 
   handleViewportGesture(gesture: GhosttyViewportGesture): boolean {
-    if (this.disposed) {
-      return false;
-    }
-
-    if (this.consumeGestureAsPanX(gesture)) {
-      return true;
-    }
-
-    return this.input.handleViewportGesture(gesture);
+    if (this.disposed) return false;
+    return this.consumeGestureAsPanX(gesture) || this.input.handleViewportGesture(gesture);
   }
 
   // 桌面端：纵向滚轮仍是 scrollback（语义不变），横向滚轮 / Shift+滚轮平移 X。
@@ -766,6 +759,8 @@ export class GhosttyTerminalController implements CompatibleTerminalLike {
       isAnyEventTrackingEnabled: () => this.input.isModeEnabled(GHOSTTY_MODE_ANY_MOUSE),
       pointerMods: (event) => pointerLikeEventToGhosttyMods(event),
       emitMouseInput: (request) => this.input.emitMouseInput(request),
+      isAlternateMouseClickEnabled: () => this.input.isAlternateMouseClickEnabled(),
+      emitAlternateMouseClick: (point) => this.input.emitAlternateMouseClick(point),
       clearSelection: () => this.clearSelectionState(),
       cellAtClient: (clientX, clientY) => this.renderCoordinator.hitTest(clientX, clientY),
       linkAtClient: (clientX, clientY) => this.renderCoordinator.linkAt(clientX, clientY),

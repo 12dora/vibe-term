@@ -28,9 +28,11 @@ import {
   type InputRoutingState,
   type MouseInputRequest,
   type MouseInputState,
+  type PointerClientPoint,
   createMouseInputState,
 } from './terminal-pointer';
 import { resetPointerGesture, resetReportedPointerGesture } from './terminal-pointer-gesture';
+import { alternateClickReport } from './terminal-pointer-shared';
 import type {
   GhosttyCellDimensions,
   GhosttyTerminalModeSnapshot,
@@ -58,7 +60,7 @@ export type InputBridgeHost = {
   viewportRows(): number;
   // biome-ignore lint/suspicious/noConfusingVoidType: Compatibility with legacy hosts that return void
   scrollLines(amount: number): boolean | void;
-  alternateWheel?: () => boolean;
+  alternateMouse?: () => boolean;
   canScrollLines?(direction: number): boolean;
   // 读写内核状态前把挂起（隐藏 pane）期间攒下的输出先解析掉。
   flushPendingOutput(): void;
@@ -302,6 +304,25 @@ export class TerminalInputBridge {
     return true;
   }
 
+  isAlternateMouseClickEnabled(): boolean {
+    this.host.flushPendingOutput();
+    return (
+      !this.host.isInputDisabled() &&
+      !this.routingState().mouseReporting &&
+      this.isAltScreenActive() &&
+      Boolean(this.host.alternateMouse?.())
+    );
+  }
+
+  emitAlternateMouseClick(point: PointerClientPoint): boolean {
+    if (!this.isAlternateMouseClickEnabled()) return false;
+    const payload = alternateClickReport(this.host, point);
+    if (!payload) return false;
+    this.mouseReports.flush();
+    this.host.emitData(payload);
+    return true;
+  }
+
   private encodeMouseInput(request: MouseInputRequest): string | null {
     if (this.host.isInputDisabled()) {
       return null;
@@ -386,7 +407,7 @@ export class TerminalInputBridge {
     if (
       gesture.source !== 'wheel' ||
       this.host.isInputDisabled() ||
-      !this.host.alternateWheel?.()
+      !this.host.alternateMouse?.()
     ) {
       this.wheel.y.pixels = 0;
       return true;

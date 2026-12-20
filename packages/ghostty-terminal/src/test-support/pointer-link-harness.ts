@@ -4,6 +4,7 @@ import { afterAll, beforeAll } from 'bun:test';
 import { createPointerListeners } from '../terminal-pointer-handlers';
 import {
   type MouseInputRequest,
+  type PointerClientPoint,
   type PointerEventContext,
   type TerminalLinkHit,
   createMouseInputState,
@@ -52,9 +53,11 @@ export type Harness = {
   context: PointerEventContext;
   opened: TerminalLinkHit[];
   reports: MouseInputRequest[];
+  alternateClicks: PointerClientPoint[];
   calls: string[];
   cursor: Array<[boolean, string | null]>;
   linkLookups: () => number;
+  focusCount: () => number;
 };
 
 // 第 0 行第 0–4 列是链接，其余格子没有；每格 CELL 像素见方。
@@ -62,12 +65,19 @@ export function createHarness(options: {
   hit: TerminalLinkHit;
   reporting?: boolean;
   inputDisabled?: boolean;
+  alternateClick?: boolean | (() => boolean);
 }): Harness {
   const opened: TerminalLinkHit[] = [];
   const reports: MouseInputRequest[] = [];
+  const alternateClicks: PointerClientPoint[] = [];
   const calls: string[] = [];
   const cursor: Array<[boolean, string | null]> = [];
   let lookups = 0;
+  let focuses = 0;
+  const alternateClickEnabled = (): boolean =>
+    typeof options.alternateClick === 'function'
+      ? options.alternateClick()
+      : Boolean(options.alternateClick);
   const cellAt = (x: number, y: number) => ({
     line: Math.floor(y / CELL),
     col: Math.floor(x / CELL),
@@ -75,13 +85,23 @@ export function createHarness(options: {
   const context: PointerEventContext = {
     mouse: createMouseInputState(),
     isInputDisabled: () => options.inputDisabled ?? false,
-    focusTerminal: () => {},
+    focusTerminal: () => {
+      focuses += 1;
+    },
     showScrollbarTransient: () => {},
     getInputRoutingState: () => ({ mouseReporting: options.reporting ?? false }),
     isAnyEventTrackingEnabled: () => false,
     pointerMods: () => 0,
     emitMouseInput: (request) => {
       reports.push(request);
+      return true;
+    },
+    isAlternateMouseClickEnabled: alternateClickEnabled,
+    emitAlternateMouseClick: (point) => {
+      if (!alternateClickEnabled()) {
+        return false;
+      }
+      alternateClicks.push({ clientX: point.clientX, clientY: point.clientY });
       return true;
     },
     clearSelection: () => calls.push('clearSelection'),
@@ -98,7 +118,16 @@ export function createHarness(options: {
     finishPointerSelection: () => calls.push('finishSelection'),
     handleViewportGesture: () => false,
   };
-  return { context, opened, reports, calls, cursor, linkLookups: () => lookups };
+  return {
+    context,
+    opened,
+    reports,
+    alternateClicks,
+    calls,
+    cursor,
+    linkLookups: () => lookups,
+    focusCount: () => focuses,
+  };
 }
 
 export type EventInit = {

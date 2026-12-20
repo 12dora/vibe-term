@@ -68,23 +68,23 @@ describe('pane mouse flags', () => {
       known: true,
       tracking: 'button',
       sgr: true,
-      wheelFallback: false,
+      codexFallback: false,
       verifiedAt: 42,
     });
   });
 
-  test('applying flags enables wheelFallback only for exact codex basename', () => {
+  test('applying flags enables codexFallback only for exact codex basename', () => {
     const state = unknownMouseState();
     const noMouse = { standard: false, button: false, all: false, sgr: false };
     applyMouseFlags(state, { ...noMouse, currentCommand: 'codex' }, 10);
-    expect(state).toMatchObject({ known: true, tracking: 'none', wheelFallback: true });
+    expect(state).toMatchObject({ known: true, tracking: 'none', codexFallback: true });
 
     applyMouseFlags(state, { ...noMouse, currentCommand: '/usr/local/bin/codex' }, 20);
-    expect(state.wheelFallback).toBe(true);
+    expect(state.codexFallback).toBe(true);
 
     for (const command of ['codex-cli', 'bash', null]) {
       applyMouseFlags(state, { ...noMouse, currentCommand: command }, 30);
-      expect(state.wheelFallback).toBe(false);
+      expect(state.codexFallback).toBe(false);
     }
   });
 });
@@ -102,9 +102,13 @@ describe('mouseReportAllowed', () => {
     }
   });
 
-  test('wheelFallback allows wheel only when tracking is none', () => {
-    const state = { ...known('none'), wheelFallback: true };
+  test('codexFallback allows wheel and exact SGR left press/release only when tracking is none', () => {
+    const state = { ...known('none'), codexFallback: true };
     expect(mouseReportAllowed(state, 'wheel', true)).toBe(true);
+    expect(mouseReportAllowed(state, { kind: 'press', sgrLeftClick: true }, true)).toBe(true);
+    expect(mouseReportAllowed(state, { kind: 'release', sgrLeftClick: true }, true)).toBe(true);
+    expect(mouseReportAllowed(state, { kind: 'press', sgrLeftClick: false }, true)).toBe(false);
+    expect(mouseReportAllowed(state, { kind: 'release', sgrLeftClick: false }, true)).toBe(false);
     for (const kind of ['press', 'release', 'hover', 'drag'] as const) {
       expect(mouseReportAllowed(state, kind, true)).toBe(false);
     }

@@ -1,3 +1,4 @@
+import type { InputBridgeHost } from './terminal-input-bridge';
 // terminal-pointer 与 terminal-pointer-handlers 共用的按钮常量、输入状态与 context 契约。
 // 单独成叶子模块，避免注册层（terminal-pointer）与监听器层（terminal-pointer-handlers）互相 import。
 
@@ -46,6 +47,7 @@ export type MouseInputState = {
   suppressSyntheticUntil: number;
   lastMotionCell: { col: number; row: number } | null;
   pendingLink: PendingLinkClick | null;
+  pendingAlternateClick: TerminalCellPoint | null;
   linkHover: LinkHoverKey | null;
 };
 
@@ -77,6 +79,8 @@ export type PointerEventContext = {
     metaKey?: boolean;
   }): number;
   emitMouseInput(request: MouseInputRequest): boolean;
+  isAlternateMouseClickEnabled?(): boolean;
+  emitAlternateMouseClick?(point: PointerClientPoint): boolean;
   clearSelection(): void;
   cellAtClient(clientX: number, clientY: number): TerminalCellPoint | null;
   linkAtClient(clientX: number, clientY: number): TerminalLinkHit | null;
@@ -95,8 +99,48 @@ export function createMouseInputState(): MouseInputState {
     suppressSyntheticUntil: 0,
     lastMotionCell: null,
     pendingLink: null,
+    pendingAlternateClick: null,
     linkHover: null,
   };
+}
+
+export function isSameCell(a: TerminalCellPoint, b: TerminalCellPoint | null): boolean {
+  return b !== null && a.line === b.line && a.col === b.col;
+}
+
+export function isSingleClickEvent(event: { detail?: number }): boolean {
+  return (event.detail ?? 0) < 2;
+}
+
+export function isUnmodifiedMouseEvent(event: {
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  metaKey: boolean;
+}): boolean {
+  return !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
+}
+
+export function stationaryClickSurvivesMove(
+  context: PointerEventContext,
+  event: MouseEvent,
+  origin: TerminalCellPoint
+): boolean {
+  return (
+    (event.buttons & 1) !== 0 &&
+    isSameCell(origin, context.cellAtClient(event.clientX, event.clientY))
+  );
+}
+
+export function isStationaryClickRelease(
+  context: PointerEventContext,
+  event: MouseEvent,
+  origin: TerminalCellPoint
+): boolean {
+  return (
+    isSingleClickEvent(event) &&
+    isSameCell(origin, context.cellAtClient(event.clientX, event.clientY))
+  );
 }
 
 export function mouseButtonFromEvent(event: MouseEvent): number | null {
@@ -124,4 +168,20 @@ export function mouseButtonFromButtons(buttons: number): number | null {
   }
 
   return null;
+}
+
+export function alternateClickReport(
+  host: InputBridgeHost,
+  point: PointerClientPoint
+): string | null {
+  const rect = host.screenBounds();
+  if (!rect) return null;
+  const x = point.clientX - rect.left;
+  const y = point.clientY - rect.top;
+  const cell = host.cellDimensions();
+  if (x < 0 || x >= rect.width || y < 0 || y >= rect.height || cell.width <= 0 || cell.height <= 0)
+    return null;
+  const col = Math.min(Math.max(1, host.viewportCols()), Math.floor(x / cell.width) + 1);
+  const row = Math.min(Math.max(1, host.viewportRows()), Math.floor(y / cell.height) + 1);
+  return `\x1b[<0;${col};${row}M\x1b[<0;${col};${row}m`;
 }

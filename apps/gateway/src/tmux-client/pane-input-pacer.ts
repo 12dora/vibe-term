@@ -1,7 +1,7 @@
 import { isQueueFullError } from './input-command-window';
 import { InputSubmission } from './input-submission';
 import { MouseReportingScanner } from './mouse-reporting-scanner';
-import { type MouseSequence, splitMouseSequences } from './mouse-sequence';
+import type { MouseSequence } from './mouse-sequence';
 import {
   PaneMouseGate,
   type PaneMouseLane,
@@ -79,6 +79,7 @@ export interface PaneInputPacerOptions {
    * 能一次消化小块多事件，逐帧等待反而让快速滚动慢一拍。
    */
   outputGate?: boolean;
+  codexHeader?: (paneId: string, bytes: Uint8Array, column: number) => Promise<Uint8Array | null>;
   /** 丢弃 pane 未请求的鼠标上报时的调试日志（每 pane 每分钟至多一条） */
   debug?: (message: string) => void;
 }
@@ -102,7 +103,7 @@ export class PaneInputPacer {
     private readonly warn: (message: string) => void = console.warn,
     private readonly onError: (error: unknown) => void = (error) =>
       console.error('[tmux][input-lane] write failed:', error),
-    options: PaneInputPacerOptions = {}
+    private readonly options: PaneInputPacerOptions = {}
   ) {
     this.outputGate = options.outputGate ?? false;
     const debug = options.debug ?? ((message: string) => console.debug(message));
@@ -144,9 +145,7 @@ export class PaneInputPacer {
       return rejected;
     }
     const lane = this.getLane(paneId);
-    const sequences = splitMouseSequences(bytes)?.filter((mouse) =>
-      this.mouseGate.admit(paneId, lane, mouse)
-    );
+    const sequences = this.mouseGate.prepare(paneId, lane, bytes);
     if (sequences?.length === 0) return Promise.resolve();
     const completions = (sequences ?? [null]).map(
       (mouse) =>
@@ -428,12 +427,30 @@ export class PaneInputPacer {
       this.onError(error);
     };
     try {
-      const result = this.write(paneId, entry.bytes, ack, entry.submission);
+      const result = this.dispatch(paneId, lane, entry, ack);
       if (result) void result.then(ack, fail);
       else ack();
     } catch (error) {
       fail(error);
     }
+  }
+
+  private dispatch(paneId: string, lane: PaneLane, entry: InputEntry, ack: () => void) {
+    const { bytes, mouse, submission } = entry;
+    if (mouse && !this.mouseGate.stillAllowed(lane, mouse)) return;
+    if (
+      mouse?.headerColumn &&
+      this.options.codexHeader &&
+      lane.reporting.state.codexFallback &&
+      lane.reporting.state.tracking === 'none'
+    ) {
+      const epoch = lane.mouseQueryEpoch;
+      return this.options.codexHeader(paneId, bytes, mouse.headerColumn).then((payload) => {
+        if (!payload || epoch !== lane.mouseQueryEpoch || !submission.isValid()) return;
+        return this.write(paneId, payload, ack, submission);
+      });
+    }
+    return this.write(paneId, bytes, ack, submission);
   }
 
   private isCurrent(paneId: string, lane: PaneLane): boolean {

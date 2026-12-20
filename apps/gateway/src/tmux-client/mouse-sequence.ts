@@ -6,6 +6,8 @@ export type MouseReportKind = 'press' | 'release' | 'hover' | 'drag' | 'wheel';
 export interface MouseSequence {
   bytes: Uint8Array;
   kind: MouseReportKind;
+  sgrLeftClick: boolean;
+  headerColumn?: number;
   droppable: boolean;
   motionKey: string | null;
 }
@@ -31,6 +33,7 @@ interface ParsedReport {
   end: number;
   code: number;
   release: boolean;
+  sgr: boolean;
   /** SGR 才区分 M/m；旧编码只有 M */
   final: 'M' | 'm';
 }
@@ -61,7 +64,7 @@ function parseSgr(data: Uint8Array, start: number): ParsedReport | null {
   const final = data[triple.end];
   if (final !== UPPER_M && final !== LOWER_M) return null;
   const release = final === LOWER_M;
-  return { end: triple.end + 1, code: triple.code, release, final: release ? 'm' : 'M' };
+  return { end: triple.end + 1, code: triple.code, release, sgr: true, final: release ? 'm' : 'M' };
 }
 
 /** X10/普通编码：ESC [ M Cb Cx Cy，三个字节都至少是 32 */
@@ -83,7 +86,7 @@ function parseUrxvt(data: Uint8Array, start: number): ParsedReport | null {
 /** 旧编码没有释放按键号：低两位为 3 且不是移动即释放 */
 function legacyReport(code: number, end: number): ParsedReport {
   const release = (code & 32) === 0 && (code & 64) === 0 && (code & 3) === 3;
-  return { end, code, release, final: 'M' };
+  return { end, code, release, sgr: false, final: 'M' };
 }
 
 function parseReport(data: Uint8Array, offset: number): ParsedReport | null {
@@ -100,6 +103,7 @@ function toSequence(data: Uint8Array, offset: number, report: ParsedReport): Mou
   return {
     bytes: data.slice(offset, report.end),
     kind,
+    sgrLeftClick: report.sgr && code === 0,
     motionKey:
       final === 'M' && code <= 255 && (code & 32) !== 0 && (code & 64) === 0
         ? `${code}:${final}`

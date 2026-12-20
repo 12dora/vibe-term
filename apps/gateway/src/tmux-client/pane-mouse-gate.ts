@@ -1,6 +1,7 @@
 import { isCodexCommand } from '@vibeterm/shared';
+import { pairHeaderClick } from './codex-click';
 import type { MouseReportingScanner } from './mouse-reporting-scanner';
-import type { MouseSequence } from './mouse-sequence';
+import { type MouseSequence, splitMouseSequences } from './mouse-sequence';
 import {
   type PaneMouseFlags,
   applyMouseFlags,
@@ -55,15 +56,29 @@ export class PaneMouseGate {
     this.query = query;
   }
 
+  prepare(paneId: string, lane: PaneMouseLane, data: Uint8Array) {
+    const reports = splitMouseSequences(data);
+    if (!reports) return null;
+    const state = lane.reporting.state;
+    const items =
+      state.codexFallback && state.tracking === 'none' ? pairHeaderClick(data, reports) : reports;
+    return items.filter((report) => this.admit(paneId, lane, report));
+  }
+
+  stillAllowed(lane: PaneMouseLane, report: MouseSequence): boolean {
+    const state = lane.reporting.state;
+    if (state.codexFallback && lane.reporting.alternate === false && state.tracking === 'none')
+      return false;
+    return mouseReportAllowed(state, report, this.query !== null);
+  }
+
   admit(paneId: string, lane: PaneMouseLane, sequence: MouseSequence): boolean {
     const state = lane.reporting.state;
     const verifiedAt = state.known ? state.verifiedAt : null;
     if (verifiedAt === null || this.host.now() - verifiedAt >= MOUSE_QUERY_INTERVAL_MS) {
       this.refresh(paneId, lane);
     }
-    const staleWheel =
-      state.wheelFallback && lane.reporting.alternate === false && state.tracking === 'none';
-    if (!staleWheel && mouseReportAllowed(state, sequence.kind, this.query !== null)) return true;
+    if (this.stillAllowed(lane, sequence)) return true;
     this.noteDrop(paneId, lane, sequence);
     return false;
   }
@@ -80,9 +95,9 @@ export class PaneMouseGate {
       lane.mouseQueryInFlight = false;
       if (!flags || !this.host.isLive(paneId, lane) || lane.mouseQueryEpoch !== epoch) return;
       const state = lane.reporting.state;
-      const previouslyDisabled = state.known && state.tracking === 'none';
+      const previouslyDisabled = state.tracking === 'none';
       applyMouseFlags(state, flags, this.host.now());
-      if (state.tracking === 'none' && (!state.wheelFallback || !previouslyDisabled)) {
+      if (state.tracking === 'none' && (!state.codexFallback || !previouslyDisabled)) {
         this.host.onDisabled(paneId, lane);
       }
     };
@@ -95,14 +110,14 @@ export class PaneMouseGate {
     lane.mouseQueryEpoch += 1;
     if (isPlainShellCommand(command)) {
       state.tracking = 'none';
-      state.wheelFallback = false;
+      state.codexFallback = false;
       state.known = true;
       this.host.onDisabled(paneId, lane);
       return;
     }
-    const hadWheelFallback = state.wheelFallback;
-    state.wheelFallback = isCodexCommand(command);
-    if (hadWheelFallback && !state.wheelFallback && state.tracking === 'none') {
+    const hadFallback = state.codexFallback;
+    state.codexFallback = isCodexCommand(command);
+    if (hadFallback && !state.codexFallback && state.tracking === 'none') {
       this.host.onDisabled(paneId, lane);
     }
     state.verifiedAt = null;

@@ -72,7 +72,7 @@ export class MouseReportingScanner {
   private applyMode(mode: number, set: boolean): boolean {
     if ([1049, 1047, 47].includes(mode)) {
       this.alternate = set;
-      if (!set && this.state.wheelFallback) {
+      if (!set && this.state.codexFallback) {
         this.state.known = true;
         this.state.tracking = 'none';
         return true;
@@ -102,7 +102,7 @@ export class MouseReportingScanner {
     Object.assign(this.state, unknownMouseState(), {
       known: true,
       verifiedAt: this.state.verifiedAt,
-      wheelFallback: this.state.wheelFallback,
+      codexFallback: this.state.codexFallback,
     });
   }
 }

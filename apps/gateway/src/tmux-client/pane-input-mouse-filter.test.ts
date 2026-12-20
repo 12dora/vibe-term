@@ -14,7 +14,12 @@ const flags = (all: boolean, currentCommand = 'claude', button = false): PaneMou
   currentCommand,
 });
 
-function harness(options: { query?: boolean } = {}) {
+function harness(
+  options: {
+    query?: boolean;
+    codexHeader?: (id: string, bytes: Uint8Array, col: number) => Promise<Uint8Array | null>;
+  } = {}
+) {
   const clock = new TestClock();
   const writes: Array<{ text: string; submission: InputSubmission }> = [];
   const acks: Array<() => void> = [];
@@ -34,7 +39,7 @@ function harness(options: { query?: boolean } = {}) {
     clock,
     () => {},
     undefined,
-    { debug: (message) => debugs.push(message) }
+    { debug: (message) => debugs.push(message), codexHeader: options.codexHeader }
   );
   if (options.query !== false) {
     pacer.setMouseQuery(
@@ -204,7 +209,7 @@ describe('pane mouse filter', () => {
     expect(h.texts()).toEqual([mouse(35)]);
   });
 
-  test('codex without mouse flags permits wheel only and rejects clicks, hover, and drag', async () => {
+  test('codex without mouse flags permits wheel and exact SGR left press/release only', async () => {
     const h = harness();
     h.pacer.refreshMouseState('%1');
     await h.answer({
@@ -214,15 +219,32 @@ describe('pane mouse filter', () => {
       sgr: false,
       currentCommand: '/usr/local/bin/codex',
     });
-    for (const report of [mouse(0), mouse(0, 1, 'm'), mouse(32), mouse(35), mouse(64), mouse(65)]) {
+    for (const report of [
+      mouse(0),
+      mouse(0, 1, 'm'),
+      mouse(1),
+      mouse(2),
+      mouse(2, 1, 'm'),
+      mouse(4),
+      mouse(8),
+      mouse(16),
+      mouse(16, 1, 'm'),
+      mouse(32),
+      mouse(35),
+      `\x1b[M${String.fromCharCode(32, 33, 33)}`,
+      `\x1b[M${String.fromCharCode(35, 33, 33)}`,
+      '\x1b[32;1;1M',
+      mouse(64),
+      mouse(65),
+    ]) {
       h.send(report);
       h.ackAll();
     }
-    expect(h.texts()).toEqual([mouse(64), mouse(65)]);
-    expect(h.pacer.mouseReportsDropped).toBe(4);
+    expect(h.texts()).toEqual([mouse(0), mouse(0, 1, 'm'), mouse(64), mouse(65)]);
+    expect(h.pacer.mouseReportsDropped).toBe(12);
   });
 
-  test('non-exact codex basename without mouse flags drops wheel reports', async () => {
+  test('non-exact codex basename without mouse flags drops wheel and SGR left click reports', async () => {
     const h = harness();
     h.pacer.refreshMouseState('%1');
     await h.answer({
@@ -232,12 +254,14 @@ describe('pane mouse filter', () => {
       sgr: false,
       currentCommand: 'codex-cli',
     });
+    h.send(mouse(0));
+    h.send(mouse(0, 1, 'm'));
     h.send(mouse(64));
     expect(h.texts()).toEqual([]);
-    expect(h.pacer.mouseReportsDropped).toBe(1);
+    expect(h.pacer.mouseReportsDropped).toBe(3);
   });
 
-  test('periodic refresh while scrolling in codex preserves queued wheel reports', async () => {
+  test('periodic refresh while interacting in codex preserves queued wheel and SGR left click reports', async () => {
     const h = harness();
     h.pacer.refreshMouseState('%1');
     await h.answer({
@@ -248,7 +272,8 @@ describe('pane mouse filter', () => {
       currentCommand: 'codex',
     });
     h.clock.tick(2_000);
-    h.send(mouse(64, 1));
+    h.send(mouse(0, 1));
+    h.send(mouse(0, 1, 'm'));
     h.send(mouse(64, 2));
     expect(h.queries).toHaveLength(2);
     await h.answer({
@@ -259,38 +284,42 @@ describe('pane mouse filter', () => {
       currentCommand: 'codex',
     });
     h.ackAll();
-    expect(h.texts()).toEqual([mouse(64, 1), mouse(64, 2)]);
+    expect(h.texts()).toEqual([mouse(0, 1), mouse(0, 1, 'm'), mouse(64, 2)]);
   });
 
   test('handles shell, codex, and non-codex command transitions safely', async () => {
     const h = harness();
     h.pacer.refreshMouseState('%1');
     await h.answer(flags(false, 'bash'));
+    h.send(mouse(0, 1));
     h.send(mouse(64, 1));
     expect(h.texts()).toEqual([]);
 
     h.pacer.noteCurrentCommand('%1', 'codex');
-    h.send(mouse(0, 2));
+    h.send(mouse(2, 2));
     h.send(mouse(35, 3));
-    h.send(mouse(64, 4));
+    h.send(mouse(0, 4));
+    h.send(mouse(0, 4, 'm'));
     h.send(mouse(64, 5));
-    expect(h.texts()).toEqual([mouse(64, 4)]);
+    expect(h.texts()).toEqual([mouse(0, 4)]);
 
     h.pacer.noteCurrentCommand('%1', 'bash');
     h.ackAll();
+    h.send(mouse(0, 6));
     h.send(mouse(64, 6));
-    expect(h.texts()).toEqual([mouse(64, 4)]);
+    expect(h.texts()).toEqual([mouse(0, 4)]);
 
     h.pacer.noteCurrentCommand('%1', '/opt/homebrew/bin/codex');
     h.send(mouse(64, 7));
-    h.send(mouse(64, 8));
+    h.send(mouse(0, 8));
     h.pacer.noteCurrentCommand('%1', 'vim');
     h.ackAll();
+    h.send(mouse(0, 9));
     h.send(mouse(64, 9));
-    expect(h.texts()).toEqual([mouse(64, 4), mouse(64, 7)]);
+    expect(h.texts()).toEqual([mouse(0, 4), mouse(64, 7)]);
   });
 
-  test('transition from tracking app to codex flushes queued non-wheel reports', async () => {
+  test('transition from tracking app to codex flushes queued non-fallback reports', async () => {
     const h = harness();
     h.pacer.refreshMouseState('%1');
     await h.answer(flags(true, 'claude'));
@@ -307,9 +336,12 @@ describe('pane mouse filter', () => {
     });
     h.ackAll();
     h.send(mouse(35, 3));
-    h.send(mouse(64, 4));
+    h.send(mouse(2, 3));
+    h.send(mouse(0, 4));
     h.ackAll();
-    expect(h.texts()).toEqual([mouse(0, 1), mouse(64, 4)]);
+    h.send(mouse(64, 5));
+    h.ackAll();
+    expect(h.texts()).toEqual([mouse(0, 1), mouse(0, 4), mouse(64, 5)]);
   });
 
   test('ignores stale mouse flag queries settled after foreground command transitions', async () => {
@@ -323,6 +355,7 @@ describe('pane mouse filter', () => {
       sgr: false,
       currentCommand: 'codex',
     });
+    h.send(mouse(0, 1));
     h.send(mouse(64, 1));
     expect(h.texts()).toEqual([]);
 
@@ -330,9 +363,11 @@ describe('pane mouse filter', () => {
     h.pacer.refreshMouseState('%1');
     h.pacer.noteCurrentCommand('%1', 'codex');
     await h.answer(flags(false, 'bash'));
+    h.send(mouse(0, 2));
+    h.ackAll();
     h.send(mouse(64, 2));
     h.ackAll();
-    expect(h.texts()).toEqual([mouse(64, 2)]);
+    expect(h.texts()).toEqual([mouse(0, 2), mouse(64, 2)]);
 
     h.clock.tick(2_000);
     h.pacer.refreshMouseState('%1');
@@ -344,8 +379,9 @@ describe('pane mouse filter', () => {
       sgr: false,
       currentCommand: 'codex',
     });
+    h.send(mouse(0, 3));
     h.send(mouse(64, 3));
-    expect(h.texts()).toEqual([mouse(64, 2)]);
+    expect(h.texts()).toEqual([mouse(0, 2), mouse(64, 2)]);
   });
 });
 
@@ -365,14 +401,46 @@ describe('keyboard submissions', () => {
   });
 });
 
-test('leaving the alternate screen discards queued Codex wheels before the command changes', async () => {
+test('leaving the alternate screen discards queued Codex fallback reports before the command changes', async () => {
   const h = harness();
   h.pacer.refreshMouseState('%1');
   await h.answer(flags(false, 'codex'));
   h.send(mouse(64));
+  h.send(mouse(0, 2));
+  h.send(mouse(0, 2, 'm'));
   h.send(mouse(64, 2));
   h.pacer.onOutput('%1', encode('\x1b[?1049l'));
+  h.send(mouse(0, 3));
+  h.send(mouse(0, 3, 'm'));
   h.send(mouse(64, 3));
   h.ackAll();
   expect(h.texts()).toEqual([mouse(64)]);
+});
+
+test('Codex 关闭按钮将同格按下和抬起作为整体转发或取消', async () => {
+  for (const action of ['close', null]) {
+    const h = harness({
+      codexHeader: async (_id, _bytes, col) => {
+        expect(col).toBe(12);
+        return action ? encode(action) : null;
+      },
+    });
+    h.pacer.refreshMouseState('%1');
+    await h.answer(flags(false, 'codex'));
+    const done = h.pacer.sendInputBytes('%1', encode(mouse(0, 12) + mouse(0, 12, 'm')));
+    await Promise.resolve();
+    h.ackAll();
+    await done;
+    expect(h.texts()).toEqual(action ? [action] : []);
+  }
+});
+
+test('首次校准为 Codex 后丢弃队列中不支持的按键，保留滚轮', async () => {
+  const h = harness();
+  h.send(mouse(64, 1));
+  h.send(mouse(2, 2));
+  h.send(mouse(65, 3));
+  await h.answer(flags(false, 'codex'));
+  h.ackAll();
+  expect(h.texts()).toEqual([mouse(64, 1), mouse(65, 3)]);
 });

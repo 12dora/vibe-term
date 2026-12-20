@@ -1,16 +1,14 @@
 // 鼠标侧的链接判定：按下（修饰键立即打开 / 无修饰记下待定链接）、拖动取消、松开打开、悬停光标。
 // 是否打开一律交给 shouldOpenLink；这里只做判定，手势状态由 terminal-pointer-gesture 统一改写。
 import { classifyLinkModifiers, shouldOpenLink } from './link-open-policy';
-import type {
-  PendingLinkClick,
-  PointerEventContext,
-  TerminalCellPoint,
-  TerminalLinkHit,
+import {
+  type PendingLinkClick,
+  type PointerEventContext,
+  type TerminalLinkHit,
+  isSameCell,
+  isSingleClickEvent,
+  isStationaryClickRelease,
 } from './terminal-pointer-shared';
-
-function isSameCell(a: TerminalCellPoint, b: TerminalCellPoint | null): boolean {
-  return b !== null && a.line === b.line && a.col === b.col;
-}
 
 /** 与 openLinkAt 同一口径：输入关闭（只读视图）时鼠标从不上报给应用，按上报关闭判定。 */
 export function effectiveMouseReporting(context: PointerEventContext): boolean {
@@ -43,22 +41,10 @@ export function linkPressAction(
   }
   return {
     kind: 'pending',
-    pending: event.detail < 2 ? { ...point, hit } : null,
+    pending: isSingleClickEvent(event) ? { ...point, hit } : null,
     // 吞掉与否看应用是否开了上报（不看输入是否关闭）：只读视图下上报分支同样会吃掉这次按下。
     swallow: context.getInputRoutingState().mouseReporting,
   };
-}
-
-// 拖动离开按下的格子或主键已抬起：待定链接作废。
-export function pendingLinkSurvivesMove(
-  context: PointerEventContext,
-  event: MouseEvent,
-  pending: PendingLinkClick
-): boolean {
-  return (
-    (event.buttons & 1) !== 0 &&
-    isSameCell(pending, context.cellAtClient(event.clientX, event.clientY))
-  );
 }
 
 // 主键松开：同一格、非双击、策略仍允许时打开。
@@ -68,8 +54,7 @@ export function linkReleaseOpens(
   pending: PendingLinkClick
 ): boolean {
   return (
-    event.detail < 2 &&
-    isSameCell(pending, context.cellAtClient(event.clientX, event.clientY)) &&
+    isStationaryClickRelease(context, event, pending) &&
     shouldOpenLink({
       hit: pending.hit,
       trigger: 'release',

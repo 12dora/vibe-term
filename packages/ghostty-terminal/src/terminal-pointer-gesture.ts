@@ -3,11 +3,7 @@
 // - 只对上报过 press 的按键上报 release / 带按键的 motion，绝不发孤立事件；
 // - 丢失的 mouseup 在下一次任意按下/移动/松开时按 event.buttons 收尾（补发 release / 结束选区）；
 // - 没有按键按下时 isPointerDragActive 为 false。
-import {
-  linkPressAction,
-  linkReleaseOpens,
-  pendingLinkSurvivesMove,
-} from './terminal-pointer-links';
+import { linkPressAction, linkReleaseOpens } from './terminal-pointer-links';
 import {
   GHOSTTY_MOUSE_BUTTON_LEFT,
   GHOSTTY_MOUSE_BUTTON_MIDDLE,
@@ -15,7 +11,11 @@ import {
   type MouseInputRequest,
   type MouseInputState,
   type PointerEventContext,
+  isSingleClickEvent,
+  isStationaryClickRelease,
+  isUnmodifiedMouseEvent,
   mouseButtonFromEvent,
+  stationaryClickSurvivesMove,
 } from './terminal-pointer-shared';
 
 // 同时按着多个上报键时 motion 带哪一个：与 xterm 一致左 > 中 > 右。
@@ -56,6 +56,7 @@ export function isPointerDragActive(mouse: MouseInputState): boolean {
 export function resetReportedPointerGesture(mouse: MouseInputState): void {
   mouse.pressedButtons.clear();
   mouse.pendingLink = null;
+  mouse.pendingAlternateClick = null;
   if (mouse.primary !== 'selection') {
     mouse.primary = 'none';
   }
@@ -65,6 +66,7 @@ export function resetReportedPointerGesture(mouse: MouseInputState): void {
 export function resetPointerGesture(mouse: MouseInputState): void {
   mouse.pressedButtons.clear();
   mouse.pendingLink = null;
+  mouse.pendingAlternateClick = null;
   mouse.primary = 'none';
 }
 
@@ -108,6 +110,7 @@ function settleLostReleases(context: PointerEventContext, event: MouseEvent, hel
     const primary = mouse.primary;
     mouse.primary = 'none';
     mouse.pendingLink = null;
+    mouse.pendingAlternateClick = null;
     if (primary === 'selection') {
       context.finishPointerSelection(event);
     }
@@ -121,6 +124,7 @@ function settleLostReleases(context: PointerEventContext, event: MouseEvent, hel
 
 function beginPrimary(context: PointerEventContext, event: MouseEvent): void {
   const mouse = context.mouse;
+  mouse.pendingAlternateClick = null;
   const link = linkPressAction(context, event);
   if (link?.kind === 'open') {
     mouse.primary = 'opened';
@@ -139,6 +143,14 @@ function beginPrimary(context: PointerEventContext, event: MouseEvent): void {
     mouse.primary = 'reported';
     pressReported(context, event, GHOSTTY_MOUSE_BUTTON_LEFT);
     return;
+  }
+  if (
+    !mouse.pendingLink &&
+    isSingleClickEvent(event) &&
+    isUnmodifiedMouseEvent(event) &&
+    context.isAlternateMouseClickEnabled?.()
+  ) {
+    mouse.pendingAlternateClick = context.cellAtClient(event.clientX, event.clientY);
   }
   mouse.primary = 'selection';
   context.beginPointerSelection(event);
@@ -164,8 +176,14 @@ export function beginPointerGesture(context: PointerEventContext, event: MouseEv
 
 export function movePointerGesture(context: PointerEventContext, event: MouseEvent): void {
   const mouse = context.mouse;
-  if (mouse.pendingLink && !pendingLinkSurvivesMove(context, event, mouse.pendingLink)) {
+  if (mouse.pendingLink && !stationaryClickSurvivesMove(context, event, mouse.pendingLink)) {
     mouse.pendingLink = null;
+  }
+  if (
+    mouse.pendingAlternateClick &&
+    !stationaryClickSurvivesMove(context, event, mouse.pendingAlternateClick)
+  ) {
+    mouse.pendingAlternateClick = null;
   }
   settleLostReleases(context, event, event.buttons);
   if (mouse.primary === 'selection') {
@@ -178,17 +196,25 @@ export function movePointerGesture(context: PointerEventContext, event: MouseEve
   }
 }
 
-// 主键松开：被吞/修饰键打开的手势静默结束；本地模式下打开的链接不留下选区。
+// 主键松开：被吞/修饰键打开的手势静默结束；本地模式下打开的链接或备用屏单击不留下选区。
 function endPrimary(context: PointerEventContext, event: MouseEvent): void {
   const mouse = context.mouse;
-  const { primary, pendingLink } = mouse;
+  const { primary, pendingLink, pendingAlternateClick } = mouse;
   mouse.primary = 'none';
   mouse.pendingLink = null;
+  mouse.pendingAlternateClick = null;
   const opens = pendingLink !== null && linkReleaseOpens(context, event, pendingLink);
+  const alternateClick =
+    !opens &&
+    primary === 'selection' &&
+    pendingAlternateClick !== null &&
+    isUnmodifiedMouseEvent(event) &&
+    isStationaryClickRelease(context, event, pendingAlternateClick);
   if (primary === 'reported') {
     releaseReported(context, event, GHOSTTY_MOUSE_BUTTON_LEFT);
   } else if (primary === 'selection') {
-    if (opens) {
+    const sentAlternateClick = alternateClick && Boolean(context.emitAlternateMouseClick?.(event));
+    if (opens || sentAlternateClick) {
       context.clearSelection();
     } else {
       context.finishPointerSelection(event);

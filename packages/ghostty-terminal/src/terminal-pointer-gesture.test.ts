@@ -296,6 +296,7 @@ function runSequence(seed: number, physical: Physical): void {
   expect(appPressed.size).toBe(0);
   expect(isPointerDragActive(harness.context.mouse)).toBe(false);
   expect(harness.context.mouse.pendingLink).toBeNull();
+  expect(harness.context.mouse.pendingAlternateClick).toBeNull();
 }
 
 describe('任意按键交错序列下的上报不变式', () => {
@@ -329,5 +330,120 @@ describe('任意按键交错序列下的上报不变式', () => {
         }
       }
     }
+  });
+});
+
+describe('备用屏无修饰原地单击（alternateMouse）', () => {
+  test('同格无修饰单击（含格内微抖动）上报备用屏点击、聚焦并清掉临时选区', () => {
+    const harness = createHarness({ hit: EXPLICIT, alternateClick: true });
+    const listeners = createPointerListeners(harness.context);
+
+    listeners.mousedown(mouse({ x: 72, y: 24 }));
+    listeners.dragMove(mouse({ x: 78, y: 26, buttons: 1 }));
+    listeners.dragUp(mouse({ x: 76, y: 25, buttons: 0 }));
+
+    expect(harness.alternateClicks).toEqual([{ clientX: 76, clientY: 25 }]);
+    expect(harness.calls).toEqual(['beginSelection', 'updateSelection', 'clearSelection']);
+    expect(harness.focusCount()).toBe(1);
+    expect(harness.context.mouse.pendingAlternateClick).toBeNull();
+  });
+
+  test('跨格拖拽（即使拖回原格）与异格松开保留本地选区、不发单击', () => {
+    const draggedBack = createHarness({ hit: EXPLICIT, alternateClick: true });
+    const listeners = createPointerListeners(draggedBack.context);
+    listeners.mousedown(mouse({ x: 75, y: 25 }));
+    listeners.dragMove(mouse({ x: 95, y: 25, buttons: 1 }));
+    listeners.dragMove(mouse({ x: 75, y: 25, buttons: 1 }));
+    listeners.dragUp(mouse({ x: 75, y: 25, buttons: 0 }));
+    expect(draggedBack.alternateClicks).toEqual([]);
+    expect(draggedBack.calls).toEqual([
+      'beginSelection',
+      'updateSelection',
+      'updateSelection',
+      'finishSelection',
+    ]);
+
+    const releasedElsewhere = createHarness({ hit: EXPLICIT, alternateClick: true });
+    const otherListeners = createPointerListeners(releasedElsewhere.context);
+    otherListeners.mousedown(mouse({ x: 75, y: 25 }));
+    otherListeners.dragUp(mouse({ x: 85, y: 25, buttons: 0 }));
+    expect(releasedElsewhere.alternateClicks).toEqual([]);
+    expect(releasedElsewhere.calls).toEqual(['beginSelection', 'finishSelection']);
+  });
+
+  test('双击、三击、修饰键与非左键不发备用屏单击', () => {
+    for (const init of [
+      { x: PLAIN_X, detail: 2 },
+      { x: PLAIN_X, detail: 3 },
+      { x: PLAIN_X, shift: true },
+      { x: PLAIN_X, modifier: true },
+      { x: PLAIN_X, alt: true },
+      { x: PLAIN_X, meta: true },
+      { x: PLAIN_X, button: 2, buttons: 2 },
+    ]) {
+      const harness = createHarness({ hit: EXPLICIT, alternateClick: true });
+      const listeners = createPointerListeners(harness.context);
+      listeners.mousedown(mouse(init));
+      listeners.dragUp(mouse({ ...init, buttons: 0 }));
+      expect(harness.alternateClicks).toEqual([]);
+    }
+
+    const addedShiftBeforeUp = createHarness({ hit: EXPLICIT, alternateClick: true });
+    const listeners = createPointerListeners(addedShiftBeforeUp.context);
+    listeners.mousedown(mouse({ x: PLAIN_X }));
+    listeners.dragUp(mouse({ x: PLAIN_X, shift: true, buttons: 0 }));
+    expect(addedShiftBeforeUp.alternateClicks).toEqual([]);
+    expect(addedShiftBeforeUp.calls).toEqual(['beginSelection', 'finishSelection']);
+  });
+
+  test('链接策略与原生鼠标上报优先，不发备用屏单击', () => {
+    for (const hit of [EXPLICIT, DETECTED]) {
+      const linkHarness = createHarness({ hit, alternateClick: true });
+      const listeners = createPointerListeners(linkHarness.context);
+      listeners.mousedown(mouse({ x: LINK_X }));
+      listeners.dragUp(mouse({ x: LINK_X, buttons: 0 }));
+      expect(linkHarness.opened).toEqual([hit]);
+      expect(linkHarness.alternateClicks).toEqual([]);
+    }
+
+    const reportingHarness = createHarness({
+      hit: EXPLICIT,
+      reporting: true,
+      alternateClick: true,
+    });
+    const reportingListeners = createPointerListeners(reportingHarness.context);
+    reportingListeners.mousedown(mouse({ x: PLAIN_X }));
+    reportingListeners.dragUp(mouse({ x: PLAIN_X, buttons: 0 }));
+    expect(actions(reportingHarness)).toEqual([
+      ['press', 1],
+      ['release', 1],
+    ]);
+    expect(reportingHarness.alternateClicks).toEqual([]);
+  });
+
+  test('点击中途切换程序或丢失 mouseup 时不发备用屏单击', () => {
+    let active = true;
+    const switchedOff = createHarness({ hit: EXPLICIT, alternateClick: () => active });
+    const offListeners = createPointerListeners(switchedOff.context);
+    offListeners.mousedown(mouse({ x: PLAIN_X }));
+    active = false;
+    offListeners.dragUp(mouse({ x: PLAIN_X, buttons: 0 }));
+    expect(switchedOff.alternateClicks).toEqual([]);
+    expect(switchedOff.calls).toEqual(['beginSelection', 'finishSelection']);
+
+    let startedLate = false;
+    const switchedOn = createHarness({ hit: EXPLICIT, alternateClick: () => startedLate });
+    const onListeners = createPointerListeners(switchedOn.context);
+    onListeners.mousedown(mouse({ x: PLAIN_X }));
+    startedLate = true;
+    onListeners.dragUp(mouse({ x: PLAIN_X, buttons: 0 }));
+    expect(switchedOn.alternateClicks).toEqual([]);
+
+    const lostUp = createHarness({ hit: EXPLICIT, alternateClick: true });
+    const lostListeners = createPointerListeners(lostUp.context);
+    lostListeners.mousedown(mouse({ x: PLAIN_X }));
+    lostListeners.dragMove(mouse({ x: PLAIN_X, buttons: 0 }));
+    expect(lostUp.alternateClicks).toEqual([]);
+    expect(lostUp.context.mouse.pendingAlternateClick).toBeNull();
   });
 });

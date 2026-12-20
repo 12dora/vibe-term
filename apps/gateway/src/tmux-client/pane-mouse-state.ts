@@ -1,6 +1,6 @@
 import { isCodexCommand } from '@vibeterm/shared';
 import type { ControlModeCommandQueue } from './control-mode-capture';
-import type { MouseReportKind } from './mouse-sequence';
+import type { MouseReportKind, MouseSequence } from './mouse-sequence';
 import { isTmuxPaneId } from './snapshot-format';
 
 export type MouseTracking = 'none' | 'normal' | 'button' | 'any';
@@ -10,7 +10,7 @@ export interface PaneMouseState {
   sgr: boolean;
   utf8: boolean;
   urxvt: boolean;
-  wheelFallback: boolean;
+  codexFallback: boolean;
   /** false 表示还没见过 DECSET/DECRST 或 tmux 标志，tracking 不可信 */
   known: boolean;
   /** 最近一次按 tmux 标志校准的时间，未校准为 null */
@@ -56,7 +56,7 @@ export function unknownMouseState(): PaneMouseState {
     sgr: false,
     utf8: false,
     urxvt: false,
-    wheelFallback: false,
+    codexFallback: false,
     known: false,
     verifiedAt: null,
   };
@@ -92,7 +92,7 @@ export function trackingFromFlags(flags: PaneMouseFlags): MouseTracking {
 export function applyMouseFlags(state: PaneMouseState, flags: PaneMouseFlags, now: number): void {
   state.tracking = trackingFromFlags(flags);
   state.sgr = flags.sgr;
-  state.wheelFallback = isCodexCommand(flags.currentCommand);
+  state.codexFallback = isCodexCommand(flags.currentCommand);
   state.known = true;
   state.verifiedAt = now;
 }
@@ -103,11 +103,15 @@ export function applyMouseFlags(state: PaneMouseState, flags: PaneMouseFlags, no
  */
 export function mouseReportAllowed(
   state: PaneMouseState,
-  kind: MouseReportKind,
+  report: MouseReportKind | Pick<MouseSequence, 'kind' | 'sgrLeftClick'>,
   holdUnknownMotion: boolean
 ): boolean {
+  const kind = typeof report === 'string' ? report : report.kind;
+  const sgrLeftClick = typeof report === 'string' ? false : report.sgrLeftClick;
   if (!state.known) return !(holdUnknownMotion && (kind === 'hover' || kind === 'drag'));
-  if (state.tracking === 'none') return state.wheelFallback && kind === 'wheel';
+  if (state.tracking === 'none') {
+    return state.codexFallback && (kind === 'wheel' || sgrLeftClick);
+  }
   if (kind === 'hover') return state.tracking === 'any';
   if (kind === 'drag') return state.tracking === 'any' || state.tracking === 'button';
   return true;

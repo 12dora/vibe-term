@@ -45,6 +45,34 @@ describe('splitMouseSequences encodings', () => {
     expect(splitMouseSequences(encode(sgr(35)))?.[0]?.motionKey).toBe('35:M');
   });
 
+  test('marks exact SGR unmodified left press/release only', () => {
+    for (const allowed of [sgr(0, 'M'), sgr(0, 'm')]) {
+      expect(splitMouseSequences(encode(allowed))?.[0]?.sgrLeftClick).toBe(true);
+    }
+    for (const rejected of [
+      sgr(1, 'M'),
+      sgr(1, 'm'),
+      sgr(2, 'M'),
+      sgr(2, 'm'),
+      sgr(3, 'M'),
+      sgr(4, 'M'),
+      sgr(4, 'm'),
+      sgr(8, 'M'),
+      sgr(16, 'M'),
+      sgr(16, 'm'),
+      sgr(32, 'M'),
+      sgr(35, 'M'),
+      sgr(64, 'M'),
+      sgr(128, 'M'),
+      x10(0),
+      x10(3),
+      urxvt(0),
+      urxvt(3),
+    ]) {
+      expect(splitMouseSequences(encode(rejected))?.[0]?.sgrLeftClick).toBe(false);
+    }
+  });
+
   test('X10 reports are recognised and classified', () => {
     const text = x10(0) + x10(3) + x10(35) + x10(32) + x10(64);
     const sequences = splitMouseSequences(encode(text));

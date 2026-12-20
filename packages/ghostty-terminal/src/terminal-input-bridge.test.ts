@@ -75,9 +75,13 @@ function createHarness(
   modes: ReadonlySet<number> = MOUSE_REPORTING_MODES,
   scrollResult?: boolean,
   hostOverrides?: {
-    alternateWheel?: () => boolean;
+    alternateMouse?: () => boolean;
     canScrollLines?: (direction: number) => boolean;
     isInputDisabled?: () => boolean;
+    cellDimensions?: () => { width: number; height: number };
+    screenBounds?: () => { left: number; top: number; width: number; height: number } | null;
+    viewportCols?: () => number;
+    viewportRows?: () => number;
   }
 ): Harness {
   const mouseCalls: MouseEncodeOptions[] = [];
@@ -112,19 +116,21 @@ function createHarness(
 
   const handles: TerminalHandles = { terminal: 1, keyEncoder: 2, mouseEncoder: 3 };
   const host: InputBridgeHost = {
-    cellDimensions: () => ({ width: CELL_WIDTH, height: CELL_HEIGHT }),
-    screenBounds: () => ({ left: 0, top: 0, width: 960, height: 480 }),
+    cellDimensions:
+      hostOverrides?.cellDimensions ?? (() => ({ width: CELL_WIDTH, height: CELL_HEIGHT })),
+    screenBounds:
+      hostOverrides?.screenBounds ?? (() => ({ left: 0, top: 0, width: 960, height: 480 })),
     isInputDisabled: hostOverrides?.isInputDisabled ?? (() => false),
     emitData: (data: string) => {
       emitted.push(data);
     },
-    viewportCols: () => 80,
-    viewportRows: () => 24,
+    viewportCols: hostOverrides?.viewportCols ?? (() => 80),
+    viewportRows: hostOverrides?.viewportRows ?? (() => 24),
     scrollLines: (amount: number) => {
       scrolled.push(amount);
       return scrollResult;
     },
-    alternateWheel: hostOverrides?.alternateWheel,
+    alternateMouse: hostOverrides?.alternateMouse,
     canScrollLines: hostOverrides?.canScrollLines,
     flushPendingOutput: () => {
       flushes.count += 1;
@@ -741,17 +747,21 @@ describe('TerminalInputBridge 鼠标跟踪纠正（假内核）', () => {
     const hit = { kind: 'url' as const, url: 'https://example.com', explicit: true };
     bridge.mouse.primary = 'swallowed';
     bridge.mouse.pendingLink = { line: 0, col: 0, hit };
+    bridge.mouse.pendingAlternateClick = { line: 1, col: 2 };
     bridge.mouse.pressedButtons.add(2);
 
     bridge.clearMouseTrackingModes();
 
     expect(bridge.mouse.primary as string).toBe('none');
     expect(bridge.mouse.pendingLink).toBeNull();
+    expect(bridge.mouse.pendingAlternateClick).toBeNull();
     expect(bridge.mouse.pressedButtons.size).toBe(0);
 
     bridge.mouse.primary = 'selection';
+    bridge.mouse.pendingAlternateClick = { line: 1, col: 2 };
     bridge.clearMouseTrackingModes();
     expect(bridge.mouse.primary).toBe('selection');
+    expect(bridge.mouse.pendingAlternateClick).toBeNull();
   });
 });
 
@@ -871,7 +881,7 @@ describe('Mac 触控板滚动与防误输入', () => {
 
 test('备用屏只向明确支持滚轮的前台应用发送纵向 SGR，切换程序后停止', () => {
   let enabled = true;
-  const h = createHarness(new Set([1049]), undefined, { alternateWheel: () => enabled });
+  const h = createHarness(new Set([1049]), undefined, { alternateMouse: () => enabled });
   for (let i = 0; i < 4; i++) {
     h.bridge.handleViewportGesture(wheel(1, -4));
     h.bridge.handleViewportGesture(wheel(1, 0));
@@ -881,4 +891,84 @@ test('备用屏只向明确支持滚轮的前台应用发送纵向 SGR，切换�
   h.clock.advance(50);
   expect(h.emitted).toEqual(['\x1b[<64;1;1M']);
   expect(h.scrolled).toEqual([]);
+});
+
+describe('备用屏左键单击（alternateMouse）', () => {
+  test('按屏幕偏移、小数 cell 尺寸与视口尺寸换算精确 1-based SGR 按下与抬起', () => {
+    const h = createHarness(new Set([1049]), undefined, {
+      alternateMouse: () => true,
+      screenBounds: () => ({ left: 100, top: 50, width: 690, height: 375 }),
+      cellDimensions: () => ({ width: 8.5, height: 15.5 }),
+      viewportCols: () => 80,
+      viewportRows: () => 24,
+    });
+
+    expect(h.bridge.isAlternateMouseClickEnabled()).toBeTrue();
+    expect(h.bridge.emitAlternateMouseClick({ clientX: 100, clientY: 50 })).toBeTrue();
+    expect(h.bridge.emitAlternateMouseClick({ clientX: 699, clientY: 88 })).toBeTrue();
+    expect(h.bridge.emitAlternateMouseClick({ clientX: 788, clientY: 424 })).toBeTrue();
+    expect(h.bridge.emitAlternateMouseClick({ clientX: 99, clientY: 50 })).toBeFalse();
+    expect(h.bridge.emitAlternateMouseClick({ clientX: 790, clientY: 50 })).toBeFalse();
+
+    expect(h.emitted).toEqual([
+      '\x1b[<0;1;1M\x1b[<0;1;1m',
+      '\x1b[<0;71;3M\x1b[<0;71;3m',
+      '\x1b[<0;80;24M\x1b[<0;80;24m',
+    ]);
+  });
+
+  test('先冲刷合并窗口里挂起的滚轮上报，再发送左键单击', () => {
+    const h = createHarness(new Set([1049]), undefined, { alternateMouse: () => true });
+
+    h.bridge.handleViewportGesture(wheel(0, -CELL_HEIGHT));
+    h.clock.advance(4);
+    h.bridge.handleViewportGesture(wheel(0, CELL_HEIGHT));
+    expect(h.emitted).toEqual(['\x1b[<64;1;1M']);
+
+    expect(h.bridge.emitAlternateMouseClick({ clientX: 18, clientY: 32 })).toBeTrue();
+    expect(h.emitted).toEqual(['\x1b[<64;1;1M', '\x1b[<65;1;1M', '\x1b[<0;3;3M\x1b[<0;3;3m']);
+  });
+
+  test('主屏、原生上报、禁用 stdin 与切换程序后都不发备用屏单击', () => {
+    const mainScreen = createHarness(new Set(), undefined, { alternateMouse: () => true });
+    expect(mainScreen.bridge.isAlternateMouseClickEnabled()).toBeFalse();
+    expect(mainScreen.bridge.emitAlternateMouseClick({ clientX: 10, clientY: 10 })).toBeFalse();
+    expect(mainScreen.emitted).toEqual([]);
+
+    const nativeReporting = createHarness(new Set([1049, 1000, 1006]), undefined, {
+      alternateMouse: () => true,
+    });
+    expect(nativeReporting.bridge.isAlternateMouseClickEnabled()).toBeFalse();
+    expect(
+      nativeReporting.bridge.emitAlternateMouseClick({ clientX: 10, clientY: 10 })
+    ).toBeFalse();
+    expect(nativeReporting.emitted).toEqual([]);
+
+    const disabled = createHarness(new Set([1049]), undefined, {
+      alternateMouse: () => true,
+      isInputDisabled: () => true,
+    });
+    expect(disabled.bridge.isAlternateMouseClickEnabled()).toBeFalse();
+    expect(disabled.bridge.emitAlternateMouseClick({ clientX: 10, clientY: 10 })).toBeFalse();
+    expect(disabled.emitted).toEqual([]);
+
+    let codexActive = true;
+    const switched = createHarness(new Set([1049]), undefined, {
+      alternateMouse: () => codexActive,
+    });
+    expect(switched.bridge.isAlternateMouseClickEnabled()).toBeTrue();
+    codexActive = false;
+    expect(switched.bridge.isAlternateMouseClickEnabled()).toBeFalse();
+    expect(switched.bridge.emitAlternateMouseClick({ clientX: 10, clientY: 10 })).toBeFalse();
+    expect(switched.emitted).toEqual([]);
+  });
+
+  test('resetPointerGesture 清空 pendingAlternateClick', () => {
+    const h = createHarness(new Set([1049]), undefined, { alternateMouse: () => true });
+    h.bridge.mouse.pendingAlternateClick = { line: 2, col: 4 };
+
+    h.bridge.resetPointerGesture();
+
+    expect(h.bridge.mouse.pendingAlternateClick).toBeNull();
+  });
 });

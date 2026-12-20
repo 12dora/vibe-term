@@ -127,6 +127,24 @@ export function applyTerminalRenderSuspension(
   if (typeof method === 'function') method.call(terminal, suspended);
 }
 
+export function isAlternateMouseEnabled(
+  canForwardInput: boolean,
+  session:
+    | {
+        windows: ReadonlyArray<{
+          panes: ReadonlyArray<{ id: string; currentCommand?: string | null }>;
+        }>;
+      }
+    | null
+    | undefined,
+  paneId: string
+): boolean {
+  if (!canForwardInput || !session) return false;
+  return session.windows.some((win) =>
+    win.panes.some((pane) => pane.id === paneId && isCodexCommand(pane.currentCommand))
+  );
+}
+
 interface BootRefs {
   generationHost: RefObject<HTMLDivElement | null>;
   surface: RefObject<TerminalSurface<TerminalRenderTarget> | null>;
@@ -210,18 +228,12 @@ function buildRenderTarget(
         cols: grid.cols,
         rows: grid.rows,
         theme: ctx.refs.terminalTheme.current,
-        alternateWheel: () => {
-          if (!canForwardInput()) return false;
-          const session =
-            ctx.runtime.stores.tmux.getState().snapshots[ctx.refs.deviceId.current]?.session;
-          return (
-            session?.windows.some((win) =>
-              win.panes.some(
-                (pane) => pane.id === ctx.refs.paneId.current && isCodexCommand(pane.currentCommand)
-              )
-            ) ?? false
-          );
-        },
+        alternateMouse: () =>
+          isAlternateMouseEnabled(
+            canForwardInput(),
+            ctx.runtime.stores.tmux.getState().snapshots[ctx.refs.deviceId.current]?.session,
+            ctx.refs.paneId.current
+          ),
         disableStdin: ctx.refs.inputMode.current === 'editor',
       });
     },
