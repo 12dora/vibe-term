@@ -1,4 +1,4 @@
-# 2.24.2
+# 2.24.3
 
 _2026-12-20_
 
@@ -6,7 +6,8 @@ _2026-12-20_
 
 ### Bug Fixes
 
-- In Codex, you can now click × to close the `/btw` side chat with the default keyboard shortcuts. Dragging to select text still works.
+- Fixed an issue in Codex where scrolling with a trackpad or mouse wheel could stop working after the first scroll.
+- Reconnecting now restores the current light or dark theme if it changed while you were offline.
 
 ---
 
@@ -14,4 +15,5 @@ _2026-12-20_
 
 ### 问题修复
 
-- 使用 Codex 默认快捷键时，点击「×」即可关闭 `/btw` 侧聊，拖动鼠标仍可选择文本。
+- 修复在 Codex 中使用触控板或鼠标滚轮时，滚动一次后可能失效的问题。
+- 断网期间其他设备切换了深浅色模式，重新连接后会自动同步。
