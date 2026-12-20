@@ -91,3 +91,14 @@ export function exitCodeOf(error: unknown): number {
 export function hintOf(error: unknown): string | undefined {
   return error instanceof CliError ? error.hint : undefined;
 }
+
+export function codeFromBody(body: string): string | null {
+  try {
+    const parsed = JSON.parse(body) as { code?: unknown; error?: unknown };
+    if (typeof parsed.code === 'string') return parsed.code;
+    if (typeof parsed.error === 'string') return parsed.error;
+  } catch {
+    // 非 JSON
+  }
+  return null;
+}

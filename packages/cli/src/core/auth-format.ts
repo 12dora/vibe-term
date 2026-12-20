@@ -1,11 +1,13 @@
 // 登录历史的表格字段，以及保留时间 / 策略时长的人读格式。
 
 import {
+  LOGIN_RECORD_METHODS,
   LOGIN_RECORD_PAGE_DEFAULT_LIMIT,
   LOGIN_RECORD_PAGE_MAX_LIMIT,
   LOGIN_RECORD_RETENTION_CHOICES,
   type LoginRecordRetentionDays,
   isLoginRecordRetentionDays,
+  normalizeLoginRecordClient,
 } from '@vibeterm/shared';
 import { UsageError } from './errors';
 import type { Column } from './output';
@@ -48,16 +50,15 @@ export function formatLoginTime(at: number): string {
 }
 
 export function describeClient(client: string | null | undefined): string {
-  if (client === 'web' || client === 'cli') return client;
-  return 'unknown';
+  return normalizeLoginRecordClient(client);
 }
 
 export function describeMethod(
   method: string | null | undefined,
   second: string | null | undefined
 ): string {
-  if (method === 'passkey') return 'passkey';
-  if (method !== 'root') return method || '-';
+  if (method === LOGIN_RECORD_METHODS.passkey) return 'passkey';
+  if (method !== LOGIN_RECORD_METHODS.root) return method || '-';
   if (second === 'totp') return 'password+totp';
   if (second === 'passkey') return 'password+passkey';
   return 'password';

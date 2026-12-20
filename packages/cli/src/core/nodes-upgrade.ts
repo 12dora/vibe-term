@@ -3,6 +3,7 @@
 import type { MeshNode } from '@vibeterm/api-client/auth/types';
 import { SELF_NODE_ID } from '@vibeterm/api-client/node-url';
 import { type UpgradeStatus, compareSemver } from '@vibeterm/shared';
+import { isUpgradeBusyState } from '@vibeterm/shared/system';
 import { type FlagValues, flagBool, flagString } from './args';
 import { dash, rejectExtra, sleep } from './cmd';
 import type { CliContext } from './context';
@@ -169,7 +170,7 @@ function pollTerminal(
   const auth = authJobOutcome(node, poll.status.error ?? undefined);
   if (auth) return auth;
   if (poll.status.error === 'UPGRADE_CANCELLED') return outcome(node, 'cancelled');
-  if (poll.status.state === 'downloading' || poll.status.state === 'executing') return 'busy';
+  if (isUpgradeBusyState(poll.status.state)) return 'busy';
   if (poll.status.state === 'idle' && poll.status.error) {
     return outcome(node, 'failed', { error: poll.status.error });
   }

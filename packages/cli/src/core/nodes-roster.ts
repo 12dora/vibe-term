@@ -1,7 +1,7 @@
 // 读 mesh 名册、拼 relay join 命令。
 
 import { SELF_NODE_ID } from '@vibeterm/api-client/node-url';
-import type { MeshNode } from '@vibeterm/shared';
+import { type MeshNode, isMeshDirectLinkTransport } from '@vibeterm/shared';
 import { isTrustedPublicUrl } from '@vibeterm/shared/net';
 import { fetchAuthMode } from './auth';
 import type { CliContext } from './context';
@@ -201,7 +201,7 @@ function isLanHost(hostPort: string): boolean {
 export function nodeAddressOf(node: MeshNode & { status?: string }): string {
   if (node.status === 'pending') return '-';
   const transport = node.transport ?? null;
-  if (transport === 'ws-secure' || transport === 'dc') {
+  if (isMeshDirectLinkTransport(transport)) {
     const live = displayHost(node.peerAddress);
     if (live) return live;
   }

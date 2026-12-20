@@ -3,8 +3,9 @@
 //   根展示名为 `/` 时必须用 `<rootId>:` 形式，斜杠形式会和本地绝对路径撞车。
 // - `cp`（isLocalPath / parseCpFileRef）：scp 语义，冒号前不含 `/` 才是远端 `<node>:<path>`，其余一律本地。
 
-import { VIRTUAL_FS_ROOT_ID, VIRTUAL_HOME_ROOT_ID } from '@vibeterm/shared';
+import { VIRTUAL_FS_ROOT_ID, VIRTUAL_HOME_ROOT_ID, isDotEntry } from '@vibeterm/shared';
 import { UsageError } from './errors';
+import { SELF_NODE_ALIASES } from './self-alias';
 
 export { VIRTUAL_FS_ROOT_ID };
 
@@ -13,7 +14,6 @@ export { VIRTUAL_HOME_ROOT_ID };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NODE_ID_RE = /^[0-9a-f]{32}$/;
-const NODE_ALIASES = new Set(['self', 'local', 'entry', '.']);
 
 export interface RemoteFileRef {
   /** 未写为 null，由 `--node` 或 entry 自身补上。 */
@@ -49,7 +49,7 @@ export function isLocalPath(input: string): boolean {
 }
 
 function hasLegacyLocalPrefix(raw: string): boolean {
-  if (raw === '.' || raw === '..') return true;
+  if (isDotEntry(raw)) return true;
   if (raw.startsWith('/') || raw.startsWith('./') || raw.startsWith('../') || raw.startsWith('~')) {
     return true;
   }
@@ -125,7 +125,7 @@ function isRootToken(value: string): boolean {
 }
 
 function isNodeToken(value: string): boolean {
-  return NODE_ID_RE.test(value) || NODE_ALIASES.has(value.toLowerCase());
+  return NODE_ID_RE.test(value) || SELF_NODE_ALIASES.has(value.toLowerCase());
 }
 
 function splitRootAndRel(rest: string): { root: string; relpath: string } {

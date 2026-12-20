@@ -4,6 +4,7 @@
 // 会话 cookie；CLI 不使用任何本机 mesh 身份或主密钥。
 
 import { SELF_NODE_ID, resolveNodeUrl } from '@vibeterm/api-client/node-url';
+import { isAbortOrTimeoutError } from '@vibeterm/shared/async';
 import {
   SESSION_RENEWED_HEADER,
   SET_SESSION_HEADER,
@@ -376,8 +377,7 @@ function describeRequest(method: string | undefined, url: string): string {
 }
 
 function describeFetchError(error: unknown): string {
-  const name = (error as { name?: string } | null)?.name;
-  if (name === 'TimeoutError' || name === 'AbortError') return 'request timed out';
+  if (isAbortOrTimeoutError(error)) return 'request timed out';
   return error instanceof Error ? error.message : String(error);
 }
 

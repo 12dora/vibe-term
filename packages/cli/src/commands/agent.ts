@@ -1,5 +1,6 @@
 // `vibeterm agent`：AI agent 会话，对齐 GUI 与 `packages/api-client/src/agent.ts`。
 
+import { AGENT_WRITE_MODES, isAgentWriteMode } from '@vibeterm/shared';
 import type {
   AgentConfirmationDto,
   AgentMessageDto,
@@ -78,8 +79,8 @@ function queueItemPath(id: string): string {
 }
 
 function parseWriteMode(raw: string): AgentWriteMode {
-  if (raw === 'confirm' || raw === 'auto') return raw;
-  throw new UsageError(`invalid write mode: ${raw}`, 'use confirm|auto');
+  if (isAgentWriteMode(raw)) return raw;
+  throw new UsageError(`invalid write mode: ${raw}`, `use ${AGENT_WRITE_MODES.join('|')}`);
 }
 
 async function readText(

@@ -8,6 +8,7 @@ import { type FlagValues, flagString } from '../core/args';
 import type { CliContext } from '../core/context';
 import { NotFoundError, UsageError } from '../core/errors';
 import { type ParsedTarget, parsePeerTarget } from '../core/resolve';
+import { SELF_NODE_ALIASES } from '../core/self-alias';
 import { locatePane, locateWindow } from '../core/term-target';
 import {
   type OpenedDeviceSession,
@@ -52,10 +53,7 @@ function sameOpenedDevice(opened: OpenedDeviceSession, dst: ParsedTarget): boole
   if (!deviceOk) return false;
   if (!dst.node) return true;
   const alias = dst.node.toLowerCase();
-  if (
-    (alias === 'self' || alias === 'local' || alias === 'entry' || alias === '.') &&
-    opened.nodeId === 'self'
-  ) {
+  if (SELF_NODE_ALIASES.has(alias) && opened.nodeId === 'self') {
     return true;
   }
   return alias === opened.nodeName.toLowerCase() || dst.node === opened.nodeId;

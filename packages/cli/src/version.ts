@@ -4,17 +4,10 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { RELEASE_PACKAGE_NAMES } from '../../shared/src/version';
 
 // 构建期注入（packages/app 打包时可 define）。未注入时为 undefined，用 typeof 守卫。
 declare const VIBETERM_MONOREPO_VERSION: string | undefined;
-
-/** 发布包的名字；`../package.json` 命中其一即认为拿到了 monorepo 版本。 */
-const RELEASE_PACKAGE_NAMES: ReadonlySet<string> = new Set([
-  'vibeterm-cli',
-  'vibeterm',
-  'tmex-cli',
-  'tmex',
-]);
 
 /**
  * 四种布局都要能找到版本：
@@ -38,7 +31,7 @@ function versionFromPackages(moduleDir: string): string | null {
   for (const candidate of CANDIDATES) {
     const pkg = readPackage(resolve(moduleDir, candidate));
     if (!pkg?.version) continue;
-    if (pkg.name && RELEASE_PACKAGE_NAMES.has(pkg.name)) return pkg.version;
+    if (pkg.name && RELEASE_PACKAGE_NAMES.some((name) => name === pkg.name)) return pkg.version;
     fallback ??= pkg.version;
   }
   return fallback;

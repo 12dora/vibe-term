@@ -12,7 +12,9 @@ import {
   signPop,
 } from '@vibeterm/shared/auth';
 import { POP_HEADER } from '@vibeterm/shared/http/mesh-headers';
-import { AuthError } from './errors';
+import { AuthError, codeFromBody } from './errors';
+
+export { codeFromBody };
 
 export const POP_REQUIRED = 'POP_REQUIRED';
 export const POP_INVALID = 'POP_INVALID';
@@ -157,17 +159,6 @@ export async function isPopUnauthorizedResponse(response: Response): Promise<boo
   } catch {
     return false;
   }
-}
-
-export function codeFromBody(body: string): string | null {
-  try {
-    const parsed = JSON.parse(body) as { code?: unknown; error?: unknown };
-    if (typeof parsed.code === 'string') return parsed.code;
-    if (typeof parsed.error === 'string') return parsed.error;
-  } catch {
-    // 非 JSON
-  }
-  return null;
 }
 
 /** WS 关闭 reason 是裸码；本地 exec 升级失败则是 HTTP 401 JSON。 */

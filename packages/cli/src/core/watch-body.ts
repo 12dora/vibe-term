@@ -1,13 +1,10 @@
 // Watch 规则创建 / 编辑请求体。
 
+import { WATCH_FIRE_MODES, WATCH_NO_MATCH_BEHAVIORS, WATCH_TRIGGER_TYPES } from '@vibeterm/shared';
 import type { FlagValues } from './args';
 import { flagBool, flagNumber, flagString } from './args';
 import { mergeBody, parseOnOff, resolveJsonBody } from './cmd';
 import { UsageError } from './errors';
-
-const TRIGGERS = new Set(['match', 'unchanged', 'llm']);
-const FIRE_MODES = new Set(['once', 'repeat']);
-const NO_MATCH = new Set(['reset', 'ignore']);
 
 function setString(
   body: Record<string, unknown>,
@@ -29,16 +26,17 @@ function setNumber(
   if (value !== undefined) body[key] = value;
 }
 
-function enumFlag(
+function enumFlag<T extends string>(
   flags: FlagValues,
   flag: string,
-  allowed: Set<string>,
-  message: string
-): string | undefined {
+  allowed: readonly T[]
+): T | undefined {
   const value = flagString(flags, flag);
   if (!value) return undefined;
-  if (!allowed.has(value)) throw new UsageError(message);
-  return value;
+  if (!allowed.includes(value as T)) {
+    throw new UsageError(`--${flag} must be ${allowed.join('|')}`);
+  }
+  return value as T;
 }
 
 function applyWatchFlags(flags: FlagValues): Record<string, unknown> {
@@ -46,12 +44,7 @@ function applyWatchFlags(flags: FlagValues): Record<string, unknown> {
   setString(body, flags, 'name', 'name');
   setString(body, flags, 'device', 'deviceId');
   setString(body, flags, 'pane', 'paneId');
-  const trigger = enumFlag(
-    flags,
-    'trigger-type',
-    TRIGGERS,
-    '--trigger-type must be match|unchanged|llm'
-  );
+  const trigger = enumFlag(flags, 'trigger-type', WATCH_TRIGGER_TYPES);
   if (trigger) body.triggerType = trigger;
   setString(body, flags, 'pattern', 'pattern');
   setString(body, flags, 'flags', 'patternFlags');
@@ -59,10 +52,10 @@ function applyWatchFlags(flags: FlagValues): Record<string, unknown> {
   if (flagBool(flags, 'disabled')) body.enabled = false;
   setNumber(body, flags, 'interval', 'intervalSeconds');
   setNumber(body, flags, 'cooldown', 'cooldownSeconds');
-  const fireMode = enumFlag(flags, 'fire-mode', FIRE_MODES, '--fire-mode must be once|repeat');
+  const fireMode = enumFlag(flags, 'fire-mode', WATCH_FIRE_MODES);
   if (fireMode) body.fireMode = fireMode;
   setNumber(body, flags, 'unchanged-minutes', 'unchangedMinutes');
-  const noMatch = enumFlag(flags, 'no-match', NO_MATCH, '--no-match must be reset|ignore');
+  const noMatch = enumFlag(flags, 'no-match', WATCH_NO_MATCH_BEHAVIORS);
   if (noMatch) body.noMatchBehavior = noMatch;
   setString(body, flags, 'prompt', 'conditionPrompt');
   setNumber(body, flags, 'extract-group', 'extractGroup');
@@ -96,7 +89,7 @@ function requireWatchFields(
     throw new UsageError('missing --device');
   if (required.pane && typeof merged.paneId !== 'string') throw new UsageError('missing --pane');
   if (required.trigger && typeof merged.triggerType !== 'string') {
-    throw new UsageError('missing --trigger-type match|unchanged|llm');
+    throw new UsageError(`missing --trigger-type ${WATCH_TRIGGER_TYPES.join('|')}`);
   }
 }
 

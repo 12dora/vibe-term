@@ -3,6 +3,7 @@
 import { flagBool, flagString, parseArgv } from '../core/args';
 import type { CliContext } from '../core/context';
 import { InterruptError, UsageError } from '../core/errors';
+import { installSignalAbort } from '../core/signal-abort';
 import { runCopy } from '../core/transfer-copy';
 import { type OnConflict, cancelTransferJob, listTransferJobs } from '../core/transfer-peer';
 import { CopyProgress } from '../core/transfer-progress';
@@ -64,20 +65,6 @@ function progressMode(ctx: CliContext, flags: ReturnType<typeof parseArgv>['flag
   return { json, human: progress && !json, progress };
 }
 
-function installAbort(): { signal: AbortSignal; dispose: () => void } {
-  const controller = new AbortController();
-  const onAbort = (): void => controller.abort();
-  process.on('SIGINT', onAbort);
-  process.on('SIGTERM', onAbort);
-  return {
-    signal: controller.signal,
-    dispose: () => {
-      process.off('SIGINT', onAbort);
-      process.off('SIGTERM', onAbort);
-    },
-  };
-}
-
 async function run(ctx: CliContext, argv: string[]): Promise<number | undefined> {
   const { flags, positionals } = parseArgv(expandShort(argv), FLAGS);
   if (positionals[0] === 'jobs') return runJobs(ctx, positionals.slice(1));
@@ -88,7 +75,7 @@ async function run(ctx: CliContext, argv: string[]): Promise<number | undefined>
     );
   }
   const progress = new CopyProgress(ctx.out, progressMode(ctx, flags));
-  const abort = installAbort();
+  const abort = installSignalAbort();
   try {
     const result = await runCopy(
       ctx,

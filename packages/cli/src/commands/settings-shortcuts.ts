@@ -2,6 +2,7 @@ import {
   TERMINAL_SHORTCUT_ACTIONS,
   type TerminalShortcutAction,
   type TerminalShortcutItem,
+  parseEscapeSequence,
 } from '@vibeterm/shared';
 import { flagString } from '../core/args';
 import { type SubHandler, rejectExtra, requireArg } from '../core/cmd';
@@ -12,41 +13,6 @@ import { jsonSelf, print } from './settings-http';
 interface ShortcutDoc {
   items: TerminalShortcutItem[];
   useIcons: boolean;
-}
-
-function parseShortcutKeys(raw: string): string {
-  return raw.replace(/\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|.)/g, (_match, g: string) => {
-    if (g[0] === 'x' && g.length === 3) {
-      return String.fromCharCode(Number.parseInt(g.slice(1), 16));
-    }
-    if (g[0] === 'u' && g.length === 5) {
-      return String.fromCharCode(Number.parseInt(g.slice(1), 16));
-    }
-    switch (g) {
-      case 'r':
-        return '\r';
-      case 'n':
-        return '\n';
-      case 't':
-        return '\t';
-      case 'e':
-        return '\x1b';
-      case '0':
-        return '\x00';
-      case 'a':
-        return '\x07';
-      case 'b':
-        return '\x08';
-      case 'f':
-        return '\x0c';
-      case 'v':
-        return '\x0b';
-      case '\\':
-        return '\\';
-      default:
-        return g;
-    }
-  });
 }
 
 function shortcutDoc(payload: unknown): ShortcutDoc {
@@ -85,7 +51,7 @@ function newShortcut(flags: Parameters<SubHandler>[1]): TerminalShortcutItem {
   const icon = flagString(flags, 'icon');
   if (keys) {
     if (!label) throw new UsageError('shortcuts add requires --label');
-    const payload = parseShortcutKeys(keys);
+    const payload = parseEscapeSequence(keys);
     if (!payload) throw new UsageError('--keys is empty');
     return { id: crypto.randomUUID(), type: 'send', label, payload };
   }

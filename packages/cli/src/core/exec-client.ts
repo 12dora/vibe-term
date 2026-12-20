@@ -21,7 +21,9 @@ export const EXEC_JSON_BODY_BUDGET = JSON_BODY_MAX_BYTES - 4096;
 export const EXEC_MIN_MAX_BYTES = 1024;
 export const EXEC_MAX_MAX_BYTES = 8 * 1024 * 1024;
 export const EXEC_INLINE_HINT_BYTES = 64 * 1024;
+export const EXEC_STREAMS = ['stdout', 'stderr'] as const;
 
+export type ExecStreamName = (typeof EXEC_STREAMS)[number];
 export type ExecReason = 'exit' | 'timeout' | 'error';
 
 export interface ExecResult {
@@ -189,9 +191,13 @@ export function emptyExecResult(): ExecResult {
   };
 }
 
+function isExecStream(value: unknown): value is ExecStreamName {
+  return typeof value === 'string' && (EXEC_STREAMS as readonly string[]).includes(value);
+}
+
 function applyChunk(
   result: ExecResult,
-  stream: 'stdout' | 'stderr',
+  stream: ExecStreamName,
   raw: unknown,
   collect?: ExecCollect
 ): Uint8Array {
@@ -217,7 +223,7 @@ function applyChunk(
 function applyTailChunk(
   result: ExecResult,
   collect: ExecCollect,
-  stream: 'stdout' | 'stderr',
+  stream: ExecStreamName,
   bytes: Uint8Array,
   tail: number
 ): void {
@@ -231,7 +237,7 @@ function applyTailChunk(
 function flushStreamDecoder(
   result: ExecResult,
   collect: ExecCollect | undefined,
-  stream: 'stdout' | 'stderr'
+  stream: ExecStreamName
 ): void {
   if (!collect || collect.tailBytes !== undefined) return;
   const omit = stream === 'stdout' ? collect.omitStdout : collect.omitStderr;
@@ -241,8 +247,7 @@ function flushStreamDecoder(
 }
 
 function applyExit(result: ExecResult, row: ExecEvent, collect?: ExecCollect): 'done' {
-  flushStreamDecoder(result, collect, 'stdout');
-  flushStreamDecoder(result, collect, 'stderr');
+  for (const stream of EXEC_STREAMS) flushStreamDecoder(result, collect, stream);
   result.exitCode = typeof row.code === 'number' ? row.code : null;
   result.signal = typeof row.signal === 'string' ? row.signal : null;
   result.durationMs = typeof row.durationMs === 'number' ? row.durationMs : null;
@@ -283,7 +288,7 @@ export async function applyExecEvent(
   if (streamJson && !isPing) streamJson(event);
   if (!event || typeof event !== 'object') return 'continue';
   const row = event as ExecEvent;
-  if (row.type === 'stdout' || row.type === 'stderr') {
+  if (isExecStream(row.type)) {
     const bytes = applyChunk(result, row.type, row.base64, collect);
     if (live) await live[row.type](bytes);
     return 'continue';

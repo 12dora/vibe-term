@@ -1,6 +1,11 @@
 // 分享日志分页与 TTY 回放：解码与 FE `replay-decode` / `use-replay-log` 对齐。
 
-import type { ShareLogEntry, ShareLogKind, ShareLogPage } from '@vibeterm/shared/share';
+import {
+  type ShareLogEntry,
+  type ShareLogKind,
+  type ShareLogPage,
+  base64ByteLength,
+} from '@vibeterm/shared/share';
 import { InterruptError, UsageError, throwIfAborted } from './errors';
 import type { HttpClient } from './http';
 import { REPLAY_TTY_RESTORE_BYTES, ReplayVtFilter } from './replay-vt';
@@ -9,6 +14,7 @@ import { sharePath } from './share-target';
 export const SGR_RESET = '\x1b[0m';
 export const SGR_RESET_BYTES = new TextEncoder().encode(SGR_RESET);
 export { REPLAY_TTY_RESTORE, REPLAY_TTY_RESTORE_BYTES } from './replay-vt';
+export { installSignalAbort as installReplayAbort } from './signal-abort';
 
 export interface ShareLogQuery {
   after?: number;
@@ -81,15 +87,10 @@ export function concatBytes(chunks: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
-/** 与 FE `base64ByteLength` 相同：不算 padding 之外的解码。 */
-export function shareLogDataSize(data: string): number {
-  if (data.length === 0) return 0;
-  const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
-  return Math.max(0, Math.floor((data.length * 3) / 4) - padding);
-}
+export { base64ByteLength as shareLogDataSize };
 
 export function formatShareLogLine(entry: ShareLogEntry): string {
-  return `${entry.at} ${entry.paneId} ${entry.kind} ${shareLogDataSize(entry.data)}`;
+  return `${entry.at} ${entry.paneId} ${entry.kind} ${base64ByteLength(entry.data)}`;
 }
 
 export function shareLogQueryPath(id: string, query: ShareLogQuery = {}): string {
@@ -274,20 +275,6 @@ export async function sleepAbortable(ms: number, signal?: AbortSignal): Promise<
     }
     signal.addEventListener('abort', onAbort, { once: true });
   });
-}
-
-export function installReplayAbort(): { signal: AbortSignal; dispose: () => void } {
-  const controller = new AbortController();
-  const onAbort = (): void => controller.abort();
-  process.on('SIGINT', onAbort);
-  process.on('SIGTERM', onAbort);
-  return {
-    signal: controller.signal,
-    dispose: () => {
-      process.off('SIGINT', onAbort);
-      process.off('SIGTERM', onAbort);
-    },
-  };
 }
 
 export async function playShareReplay(

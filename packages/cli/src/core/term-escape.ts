@@ -23,6 +23,7 @@ export const DEFAULT_DETACH_KEY = '~.';
 /** `~.` → `{escapeChar:'~', detachChar:'.'}`；`none` / `off` 关闭转义。 */
 export function parseDetachKey(spec: string | undefined): DetachKey {
   const raw = (spec ?? DEFAULT_DETACH_KEY).trim();
+  // 霰弹豁免：CLI --detach-key 关闭转义键的取值口径，与 STUN 环境变量禁用口径各自独立演进。
   if (raw === 'none' || raw === 'off') return { escapeChar: '', detachChar: '' };
   const chars = [...raw];
   if (chars.length !== 2) {
@@ -49,6 +50,7 @@ export function escapeHelpLines(key: DetachKey): string[] {
 }
 
 function isLineBreak(char: string): boolean {
+  // 霰弹豁免：终端转义状态机的行首与切窗终止符判定，与回放展示和安装器密码输入口径独立。
   return char === '\r' || char === '\n';
 }
 

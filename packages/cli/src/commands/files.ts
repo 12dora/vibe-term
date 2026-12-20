@@ -2,7 +2,7 @@
 
 import type { BrowseDirectoryResponse } from '@vibeterm/shared';
 import { flagBool, flagString, parseArgv } from '../core/args';
-import { parseOnOff } from '../core/cmd';
+import { isEnableDisableAction, parseOnOff } from '../core/cmd';
 import type { CliContext } from '../core/context';
 import { UsageError } from '../core/errors';
 import {
@@ -83,7 +83,7 @@ async function runRoots(
     return printRoots(ctx, await reorderFileRoots(ctx.http, nodeId, ids));
   }
   if (action === 'set') return setRoot(ctx, nodeId, flags, positionals);
-  if (action === 'enable' || action === 'disable') {
+  if (isEnableDisableAction(action)) {
     if (positionals.length > 2) throw new UsageError(`unexpected argument: ${positionals[2]}`);
     return setRootEnabled(ctx, nodeId, positionals[1], action === 'enable');
   }

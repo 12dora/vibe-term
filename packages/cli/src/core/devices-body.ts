@@ -1,6 +1,6 @@
 // 设备创建 / 编辑请求体：旗标镜像 GUI 表单字段。
 
-import { DEVICE_TYPES } from '@vibeterm/shared';
+import { AUTH_MODES, DEVICE_TYPES } from '@vibeterm/shared';
 import type { FlagValues } from './args';
 import { flagNumber, flagString } from './args';
 import { mergeBody, readSecretField, resolveJsonBody } from './cmd';
@@ -8,7 +8,7 @@ import type { CliContext } from './context';
 import { UsageError } from './errors';
 
 const DEVICE_TYPE_SET = new Set<string>(DEVICE_TYPES);
-const AUTH_MODES = new Set(['password', 'key', 'agent', 'configRef', 'auto']);
+const AUTH_MODE_SET = new Set<string>(AUTH_MODES);
 
 function setString(
   body: Record<string, unknown>,
@@ -44,8 +44,8 @@ function applyDeviceFlags(flags: FlagValues): Record<string, unknown> {
   const authMode = enumFlag(
     flags,
     'auth-mode',
-    AUTH_MODES,
-    '--auth-mode must be password|key|agent|configRef|auto'
+    AUTH_MODE_SET,
+    `--auth-mode must be ${AUTH_MODES.join('|')}`
   );
   if (authMode) body.authMode = authMode;
   setString(body, flags, 'session', 'session');

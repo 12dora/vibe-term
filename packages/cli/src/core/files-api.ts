@@ -9,10 +9,14 @@ import {
   mkdirPath,
 } from '@vibeterm/api-client/file-resources';
 import { SELF_NODE_ID } from '@vibeterm/api-client/node-url';
-import { type BrowseDirectoryResponse, isVirtualFileRoot } from '@vibeterm/shared';
+import {
+  type BrowseDirectoryResponse,
+  isFileNotFoundErrorCode,
+  isVirtualFileRoot,
+} from '@vibeterm/shared';
 import { fetchAuthMode } from './auth';
 import type { CliContext } from './context';
-import { CliError, NetworkError, NotFoundError, UsageError } from './errors';
+import { CliError, NetworkError, NotFoundError, UsageError, codeFromBody } from './errors';
 import { VIRTUAL_FS_ROOT_ID, VIRTUAL_HOME_ROOT_ID, joinRootPath } from './files-path';
 import type { HttpClient, RequestOptions } from './http';
 import { httpStatusError } from './http';
@@ -66,18 +70,6 @@ export function filesQuery(endpoint: string, rootId: string, path?: string): str
   return `/api/files/${endpoint}?${params.toString()}`;
 }
 
-function errorCode(body: string): string | null {
-  try {
-    const parsed = JSON.parse(body) as { code?: unknown; error?: unknown };
-    if (typeof parsed.code === 'string') return parsed.code;
-    if (typeof parsed.error === 'string') return parsed.error;
-  } catch {
-    // 非 JSON
-  }
-  return null;
-}
-
-const NOT_FOUND_CODES = new Set(['not_found', 'root_not_found', 'device_not_found']);
 /** 网关全局 404 的稳定业务码（apps/gateway/src/api/index.ts）。 */
 const ROUTE_NOT_FOUND_CODE = 'route_not_found';
 /** 更旧的节点只回本地化文案；英文站点是 `Not found`，只保留这一层兜底。 */
@@ -113,7 +105,7 @@ export function mapFilesStatusError(
   body: string,
   http?: HttpClient
 ): CliError {
-  if (errorCode(body) === RSYNC_MISSING_LOCAL_CODE) {
+  if (codeFromBody(body) === RSYNC_MISSING_LOCAL_CODE) {
     return new NetworkError(RSYNC_MISSING_LOCAL_MESSAGE);
   }
   return http
@@ -161,10 +153,10 @@ export class MkdirUnsupportedError extends CliError {
  */
 export function isMissingRoute(status: number, text: string): boolean {
   if (status !== 404) return false;
-  const code = errorCode(text);
+  const code = codeFromBody(text);
   if (code === ROUTE_NOT_FOUND_CODE) return true;
   if (code === null) return true;
-  if (NOT_FOUND_CODES.has(code)) return false;
+  if (isFileNotFoundErrorCode(code)) return false;
   return LEGACY_ROUTE_NOT_FOUND_TEXT.test(code);
 }
 

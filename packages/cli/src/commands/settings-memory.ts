@@ -4,6 +4,7 @@ import {
   WINDOW_MEMORY_INTERVAL_MAX_SEC,
   WINDOW_MEMORY_INTERVAL_MIN_SEC,
   WINDOW_MEMORY_MB_MAX,
+  WINDOW_MEMORY_SETTINGS_KEYS,
   type WindowMemorySettings,
 } from '@vibeterm/shared';
 import { type FlagValues, flagNumber, flagString } from '../core/args';
@@ -11,14 +12,6 @@ import { type SubHandler, emit, parseOnOff, rejectExtra, requireArg } from '../c
 import type { CliContext } from '../core/context';
 import { UsageError } from '../core/errors';
 import { jsonSelf } from './settings-http';
-
-const RECORD_KEYS = [
-  'enabled',
-  'memoryHighMb',
-  'memoryMaxMb',
-  'memorySwapMaxMb',
-  'sampleIntervalSec',
-] as const;
 
 function requireInt(value: number, label: string, min: number, max: number): number {
   if (!Number.isInteger(value) || value < min || value > max) {
@@ -112,8 +105,10 @@ function printRecord(ctx: CliContext, payload: unknown): void {
     }
     const rec = payload as Record<string, unknown>;
     const keys = [
-      ...RECORD_KEYS.filter((key) => key in rec),
-      ...Object.keys(rec).filter((key) => !(RECORD_KEYS as readonly string[]).includes(key)),
+      ...WINDOW_MEMORY_SETTINGS_KEYS.filter((key) => key in rec),
+      ...Object.keys(rec).filter(
+        (key) => !(WINDOW_MEMORY_SETTINGS_KEYS as readonly string[]).includes(key)
+      ),
     ];
     const width = Math.max(...keys.map((key) => key.length));
     for (const key of keys) {

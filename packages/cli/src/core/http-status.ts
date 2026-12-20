@@ -1,7 +1,14 @@
 // HTTP 状态码 → CLI 错误。从 http.ts 拆出以保持该文件 ≤ 500 行。
 
 import { SELF_NODE_ID } from '@vibeterm/api-client/node-url';
-import { AuthError, CliError, EXIT_GENERIC, NotFoundError, PermissionError } from './errors';
+import {
+  AuthError,
+  CliError,
+  EXIT_GENERIC,
+  NotFoundError,
+  PermissionError,
+  codeFromBody,
+} from './errors';
 import { isPopErrorCode, popAuthError, popCodeFromMessage } from './session-pop';
 import type { CookieJar } from './session-store';
 import type { TokenSource } from './token-store';
@@ -33,17 +40,6 @@ export function hasEntryCredential(jar: CookieJar, tokens?: TokenSource | null):
   return Boolean(tokens?.get(SELF_NODE_ID));
 }
 
-function reasonFromBody(body: string): string | null {
-  try {
-    const parsed = JSON.parse(body) as { error?: unknown; code?: unknown };
-    if (typeof parsed.code === 'string') return parsed.code;
-    if (typeof parsed.error === 'string') return parsed.error;
-  } catch {
-    // 非 JSON 体：没有业务码
-  }
-  return null;
-}
-
 /** 入口代操作的 401 体会带目标 `nodeId`；比请求自身的 `self` 更准。 */
 function nodeIdFromBody(body: string): string | null {
   try {
@@ -70,7 +66,7 @@ function isAuthErrorCode(code: string | null): boolean {
 
 /** 401，或 403 且业务码属于会话失效（`via_mismatch` / `expired` / `revoked` / `SESSION_*`）。 */
 export function isSessionAuthFailure(status: number, body: string): boolean {
-  const code = reasonFromBody(body);
+  const code = codeFromBody(body);
   if (isPopErrorCode(code)) return false;
   if (status === 401) return true;
   if (status !== 403) return false;
@@ -197,7 +193,7 @@ export function httpStatusError(
   body: string,
   ctx?: HttpStatusContext
 ): CliError {
-  const code = reasonFromBody(body);
+  const code = codeFromBody(body);
   if (code && isPopErrorCode(code)) return popAuthError(code);
   const session = sessionStatusError(nodeId, status, body, code, ctx);
   if (session) return session;
@@ -209,7 +205,7 @@ export function httpStatusError(
 export function loginRequiredError(nodeId: string, body: string): AuthError {
   const pop = popCodeFromMessage(body);
   if (pop) return popAuthError(pop);
-  const reason = reasonFromBody(body);
+  const reason = codeFromBody(body);
   const hintNode = nodeIdFromBody(body) ?? nodeId;
   const target = hintNode === SELF_NODE_ID ? '' : ` --node ${hintNode}`;
   const known = reason && REJECTED_SESSION_REASONS.has(reason);

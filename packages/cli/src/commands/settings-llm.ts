@@ -1,4 +1,11 @@
-import { type SubHandler, confirmOrYes, mergeBody, rejectExtra, requireArg } from '../core/cmd';
+import {
+  type SubHandler,
+  confirmOrYes,
+  isEnableDisableAction,
+  mergeBody,
+  rejectExtra,
+  requireArg,
+} from '../core/cmd';
 import { UsageError } from '../core/errors';
 import {
   llmDefaultBody,
@@ -82,7 +89,7 @@ async function llmProviders(
     );
     return;
   }
-  if (action === 'enable' || action === 'disable') {
+  if (isEnableDisableAction(action)) {
     rejectExtra(positionals, 2);
     print(
       ctx,

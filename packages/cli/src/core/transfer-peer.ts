@@ -1,6 +1,7 @@
 // 节点 ↔ 节点：B 上换 grant，A 上建任务，跟 NDJSON events 直到 end。
 // events 流可能在非终态结束（队列溢出只发 `{type:'end'}`，或连接断开）——之后轮询 GET job。
 
+import { isTerminalTransferState } from '@vibeterm/shared';
 import { sleepOrAbort } from '@vibeterm/shared/async';
 import type { CliContext } from './context';
 import { CliError, InterruptError, UsageError, throwIfAborted } from './errors';
@@ -10,7 +11,6 @@ import { type CopyProgress, emitTrackedProgress } from './transfer-progress';
 
 export type OnConflict = 'skip' | 'overwrite' | 'rename';
 
-const TERMINAL_STATES = new Set(['done', 'failed', 'cancelled']);
 const POLL_MS = 200;
 
 export interface TransferGrant {
@@ -107,7 +107,7 @@ export async function copyPeer(
 }
 
 function isTerminal(snapshot: TransferJobSnapshot): boolean {
-  return snapshot.finishedAt != null || TERMINAL_STATES.has(snapshot.state);
+  return snapshot.finishedAt != null || isTerminalTransferState(snapshot.state);
 }
 
 async function followJob(

@@ -12,7 +12,7 @@ import type {
 import { type FlagValues, flagBool, flagNumber, flagString, parseArgv } from '../core/args';
 import type { CliContext } from '../core/context';
 import { InterruptError, NetworkError, NotFoundError, UsageError } from '../core/errors';
-import type { DeviceSessionEvents } from '../core/pane-session';
+import { type DeviceSessionEvents, type Waiter, nextValue } from '../core/pane-session';
 import { readAllStdin } from '../core/prompt';
 import { runAttach } from '../core/term-attach';
 import { ByteCollector, IdleWatcher } from '../core/term-collect';
@@ -43,36 +43,6 @@ const FLAGS = {
 
 const TARGET_HINT = 'target syntax: [<node>/]<device>[:<window>[.<pane>]]';
 const ACK_WAIT_MS = 1_500;
-
-interface Waiter<T> {
-  resolve(value: T): void;
-  reject(error: Error): void;
-}
-
-function nextValue<T>(waiters: Array<Waiter<T>>, timeoutMs: number, message: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const drop = (): void => {
-      const index = waiters.indexOf(waiter);
-      if (index >= 0) waiters.splice(index, 1);
-      clearTimeout(timer);
-    };
-    const waiter: Waiter<T> = {
-      resolve: (value) => {
-        drop();
-        resolve(value);
-      },
-      reject: (error) => {
-        drop();
-        reject(error);
-      },
-    };
-    const timer = setTimeout(() => {
-      drop();
-      reject(new NetworkError(message));
-    }, timeoutMs);
-    waiters.push(waiter);
-  });
-}
 
 /** 每条非交互子命令共用的会话面：连设备、定位 pane、订阅、取画面、发按键。 */
 class PaneStream {

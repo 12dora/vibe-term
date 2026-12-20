@@ -19,9 +19,38 @@ import { NetworkError, NotFoundError } from './errors';
 
 export const SCREEN_BYTE_LIMIT = 512 * 1024;
 
-interface Waiter<T> {
+export interface Waiter<T> {
   resolve(value: T): void;
   reject(error: Error): void;
+}
+
+export function nextValue<T>(
+  waiters: Array<Waiter<T>>,
+  timeoutMs: number,
+  message: string
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const drop = (): void => {
+      const index = waiters.indexOf(waiter);
+      if (index >= 0) waiters.splice(index, 1);
+      clearTimeout(timer);
+    };
+    const waiter: Waiter<T> = {
+      resolve: (value) => {
+        drop();
+        resolve(value);
+      },
+      reject: (error) => {
+        drop();
+        reject(error);
+      },
+    };
+    const timer = setTimeout(() => {
+      drop();
+      reject(new NetworkError(message));
+    }, timeoutMs);
+    waiters.push(waiter);
+  });
 }
 
 /** 会话被销毁后用来判定「消失类」谓词的空树。 */
@@ -78,7 +107,7 @@ export class DeviceSession {
   /** 连设备并等到第一份会话树；超时抛网络错误。 */
   async connect(timeoutMs: number): Promise<TmuxSession> {
     this.transport.send({ type: 'connect-device', deviceId: this.deviceId });
-    await this.await_<undefined>(
+    await nextValue<undefined>(
       this.connectWaiters,
       timeoutMs,
       `device ${this.deviceId} did not connect`
@@ -89,7 +118,7 @@ export class DeviceSession {
   /** 等一份（新的）会话树。已有树时立即返回。 */
   async awaitTree(timeoutMs: number): Promise<TmuxSession> {
     if (this.tree) return this.tree;
-    return this.await_(this.treeWaiters, timeoutMs, `device ${this.deviceId} sent no tmux session`);
+    return nextValue(this.treeWaiters, timeoutMs, `device ${this.deviceId} sent no tmux session`);
   }
 
   /** 等到 `predicate` 在会话树上成立；用于控制命令的落地确认。 */
@@ -119,7 +148,7 @@ export class DeviceSession {
     predicate: (session: TmuxSession) => boolean
   ): Promise<TmuxSession> {
     try {
-      return await this.await_(this.treeWaiters, timeoutMs, `timed out waiting for ${what}`);
+      return await nextValue(this.treeWaiters, timeoutMs, `timed out waiting for ${what}`);
     } catch (error) {
       if (error instanceof NotFoundError && predicate(EMPTY_SESSION)) return EMPTY_SESSION;
       throw error;
@@ -266,30 +295,5 @@ export class DeviceSession {
     // 会话没了：再等下去也只会等到超时，直接把「目标不存在」交回调用方。
     const gone = new NotFoundError(`the tmux session on device ${this.deviceId} is gone`);
     for (const waiter of this.treeWaiters.splice(0)) waiter.reject(gone);
-  }
-
-  private await_<T>(waiters: Array<Waiter<T>>, timeoutMs: number, message: string): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
-      const drop = (): void => {
-        const index = waiters.indexOf(waiter);
-        if (index >= 0) waiters.splice(index, 1);
-        clearTimeout(timer);
-      };
-      const waiter: Waiter<T> = {
-        resolve: (value) => {
-          drop();
-          resolve(value);
-        },
-        reject: (error) => {
-          drop();
-          reject(error);
-        },
-      };
-      const timer = setTimeout(() => {
-        drop();
-        reject(new NetworkError(message));
-      }, timeoutMs);
-      waiters.push(waiter);
-    });
   }
 }

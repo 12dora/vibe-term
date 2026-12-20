@@ -9,6 +9,9 @@ import { SELF_NODE_ID, isValidNodeId, normalizeNodeId } from '@vibeterm/api-clie
 import { AuthError, NotFoundError, UsageError } from './errors';
 import type { HttpClient } from './http';
 import { type MeshRoster, fetchMeshRoster } from './roster-source';
+import { isSelfAlias } from './self-alias';
+
+export { isSelfAlias };
 
 export interface TargetPart {
   /** 原文；可能是序号也可能是名字。 */
@@ -98,13 +101,6 @@ export interface ResolvedNode {
   /** entry 自身（`self`）。 */
   isSelf: boolean;
   row: MeshNode | null;
-}
-
-const SELF_ALIASES: ReadonlySet<string> = new Set(['self', 'local', 'entry', '.']);
-
-/** `self` / `local` / `entry` / `.` 只在解析 **node** 时是入口别名，不能当设备名去碰名册。 */
-export function isSelfAlias(ref: string): boolean {
-  return SELF_ALIASES.has(ref.trim().toLowerCase());
 }
 
 export class Resolver {

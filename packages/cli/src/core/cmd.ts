@@ -1,6 +1,7 @@
 // 命令组共用的子命令分发、确认、JSON body 与打印小工具。
 
 import { readFile } from 'node:fs/promises';
+import { parseBoolFlag } from '../../../shared/src/env/parse';
 import type { FlagSpec, FlagValues } from './args';
 import { flagBool, flagString, parseArgv } from './args';
 import type { CliContext } from './context';
@@ -69,10 +70,13 @@ export function parseDurationMs(raw: string): number {
 }
 
 export function parseOnOff(raw: string): boolean {
-  const value = raw.trim().toLowerCase();
-  if (value === 'on' || value === 'true' || value === '1' || value === 'yes') return true;
-  if (value === 'off' || value === 'false' || value === '0' || value === 'no') return false;
+  const parsed = parseBoolFlag(raw);
+  if (parsed !== undefined) return parsed;
   throw new UsageError(`expected on|off, got ${raw}`);
+}
+
+export function isEnableDisableAction(action: string): action is 'enable' | 'disable' {
+  return action === 'enable' || action === 'disable';
 }
 
 export function parseJsonText(text: string, label: string): unknown {

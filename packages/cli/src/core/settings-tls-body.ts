@@ -1,5 +1,6 @@
 // `settings tls set` 的请求体：字段与 GUI `tls-form.ts` / `acme-dns-fields.tsx` → `TlsApi.update` 对齐。
 
+import { TLS_DNS_PROVIDERS, TLS_MODES, isTlsDnsProviderId, isTlsMode } from '@vibeterm/shared/net';
 import type { FlagValues } from './args';
 import { flagNumber, flagString } from './args';
 import { mergeBody, parseOnOff, readSecretField } from './cmd';
@@ -7,21 +8,16 @@ import type { CliContext } from './context';
 import { UsageError } from './errors';
 import { optionalObjectBody, splitCsv } from './settings-body';
 
-const TLS_MODES = new Set(['none', 'external', 'selfsigned', 'acme']);
 const TLS_CHALLENGES = new Set(['http-01', 'dns-01']);
-const TLS_DNS_PROVIDERS = new Set(['cloudflare', 'dnspod']);
 const DEFAULT_TLS_PORT = 9443;
 const DEFAULT_TLS_BIND_HOST = '0.0.0.0';
 
 function requireTlsMode(raw: string | undefined): string {
   if (!raw) {
-    throw new UsageError(
-      'tls set requires --mode or --body',
-      'use --mode none|external|selfsigned|acme'
-    );
+    throw new UsageError('tls set requires --mode or --body', `use --mode ${TLS_MODES.join('|')}`);
   }
-  if (!TLS_MODES.has(raw)) {
-    throw new UsageError(`unknown tls mode: ${raw}`, 'use none|external|selfsigned|acme');
+  if (!isTlsMode(raw)) {
+    throw new UsageError(`unknown tls mode: ${raw}`, `use ${TLS_MODES.join('|')}`);
   }
   return raw;
 }
@@ -55,8 +51,11 @@ async function acmeDnsFields(
 ): Promise<Record<string, unknown>> {
   if (challenge !== 'dns-01') return {};
   const provider = flagString(flags, 'dns-provider') ?? 'cloudflare';
-  if (!TLS_DNS_PROVIDERS.has(provider)) {
-    throw new UsageError(`unknown --dns-provider: ${provider}`, 'use cloudflare|dnspod');
+  if (!isTlsDnsProviderId(provider)) {
+    throw new UsageError(
+      `unknown --dns-provider: ${provider}`,
+      `use ${TLS_DNS_PROVIDERS.join('|')}`
+    );
   }
   const token = await readSecretField(ctx, flags, {
     flag: 'dns-token',

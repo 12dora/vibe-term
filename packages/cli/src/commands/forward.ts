@@ -4,6 +4,7 @@
 import { flagBool, flagString, flagStrings, parseArgv } from '../core/args';
 import type { CliContext } from '../core/context';
 import { InterruptError, NotFoundError, UsageError, errorText } from '../core/errors';
+import { installSignalHandlers } from '../core/exec-channel-pty';
 import { resolveMeshId } from '../core/files-api';
 import { ephemeralForwardName, isReclaimableForward } from '../core/forward-names';
 import {
@@ -309,8 +310,6 @@ export async function holdForwards(
   }
 }
 
-const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
-
 /** 首个信号 → abort；清理期间再来一个 → 放弃等待并以 130 退出。 */
 function installSignals(): {
   signal: AbortSignal;
@@ -323,18 +322,11 @@ function installSignals(): {
     force = reject;
   });
   forced.catch(() => undefined);
-  const onSignal = (): void => {
+  const dispose = installSignalHandlers(() => {
     if (controller.signal.aborted) force(new InterruptError());
     else controller.abort();
-  };
-  for (const name of SIGNALS) process.on(name, onSignal);
-  return {
-    signal: controller.signal,
-    forced,
-    dispose: () => {
-      for (const name of SIGNALS) process.off(name, onSignal);
-    },
-  };
+  });
+  return { signal: controller.signal, forced, dispose };
 }
 
 function printPersistHint(ctx: CliContext, entries: readonly ForwardEntry[]): void {

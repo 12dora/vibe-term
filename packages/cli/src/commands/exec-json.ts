@@ -9,8 +9,10 @@ import {
   EXEC_INLINE_HINT_BYTES,
   EXEC_MAX_MAX_BYTES,
   EXEC_MIN_MAX_BYTES,
+  EXEC_STREAMS,
   EXEC_STREAM_CLOSED,
   ExecStreamClosedError,
+  type ExecStreamName,
 } from '../core/exec-client';
 import type { RemoteRunSinks } from '../core/remote-run';
 import { fdWriter, isOutputClosed } from '../core/remote-run-io';
@@ -34,8 +36,6 @@ export type OutputPlan = {
 };
 
 type Collectors = { stdout: StreamCollector; stderr: StreamCollector };
-type StreamName = 'stdout' | 'stderr';
-const STREAMS: readonly StreamName[] = ['stdout', 'stderr'];
 
 type JsonLines = {
   emit: (row: unknown) => Promise<void>;
@@ -70,7 +70,7 @@ function base64Of(bytes: Uint8Array): string {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
 }
 
-function pathOf(files: ExecFiles, name: StreamName): string | null {
+function pathOf(files: ExecFiles, name: ExecStreamName): string | null {
   return name === 'stdout' ? files.stdoutPath : files.stderrPath;
 }
 
@@ -82,7 +82,7 @@ function jsonPayload(result: ExecChannelResult, files: ExecFiles, c: Collectors)
     truncated: { stdout: c.stdout.truncated, stderr: c.stderr.truncated },
     reason: result.reason,
   };
-  for (const name of STREAMS) {
+  for (const name of EXEC_STREAMS) {
     const path = pathOf(files, name);
     if (path) {
       row[`${name}Path`] = path;
@@ -95,7 +95,7 @@ function jsonPayload(result: ExecChannelResult, files: ExecFiles, c: Collectors)
 }
 
 function hintLargeInline(ctx: CliContext, files: ExecFiles, c: Collectors): void {
-  for (const name of STREAMS) {
+  for (const name of EXEC_STREAMS) {
     if (pathOf(files, name) === null && c[name].bytes > EXEC_INLINE_HINT_BYTES) {
       ctx.out.warn(
         `${name} is ${c[name].bytes} bytes; pass --tail N or --${name}-file <path> to keep JSON small`
@@ -140,7 +140,7 @@ function errorCodeOf(error: unknown): string {
 }
 
 function streamEvents(emit: JsonLines['emit'], files: ExecFiles, collectors: Collectors) {
-  const sink = (name: StreamName) => async (bytes: Uint8Array) => {
+  const sink = (name: ExecStreamName) => async (bytes: Uint8Array) => {
     await writeSink(files[name], bytes);
     collectors[name].push(bytes);
     await emit({ type: name, base64: base64Of(bytes) });
@@ -180,7 +180,7 @@ function streamClosedRow(error: ExecStreamClosedError, files: ExecFiles): Record
 export function jsonOutput(ctx: CliContext, json: JsonPlan, files: ExecFiles): OutputPlan {
   const lines = jsonLineWriter(ctx.out.stdoutStream());
   const { emit } = lines;
-  const collect = (name: StreamName) =>
+  const collect = (name: ExecStreamName) =>
     new StreamCollector({
       inline: !pathOf(files, name) && !json.stream,
       maxBytes: json.maxBytes,
