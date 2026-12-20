@@ -1,5 +1,6 @@
 import type { GhosttyBindings } from './ghostty-wasm';
 import { GraphemeWidthProbe } from './grapheme-width';
+import { isSpacerCell } from './render-state-cell';
 import { GHOSTTY_MODE_ALT_SCREEN_LEGACY } from './terminal-constants';
 import type { TerminalInputBridge } from './terminal-input-bridge';
 import type { RenderSnapshot, TerminalRenderCoordinator } from './terminal-render-coordinator';
@@ -48,7 +49,7 @@ export function readPredictionCell(
   if (!cell) {
     return null;
   }
-  if (cell.widthKind === 'spacer-tail' || cell.widthKind === 'spacer-head') {
+  if (isSpacerCell(cell)) {
     return { text: '', wide: false };
   }
 
@@ -76,7 +77,7 @@ export function findAppCursor(
     for (let col = 0; col < end; col += 1) {
       const cell = cells[col];
       if (!cell.style.inverse) continue;
-      if (cell.widthKind === 'spacer-tail' || cell.widthKind === 'spacer-head') continue;
+      if (isSpacerCell(cell)) continue;
       const next = col + (cell.widthKind === 'wide' ? 2 : 1);
       if (isInverseAt(cells, col - 1) || isInverseAt(cells, next)) continue;
       if (found) return null;

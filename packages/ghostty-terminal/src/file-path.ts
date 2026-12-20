@@ -12,6 +12,7 @@ export interface FileLinkContext {
 export function normalizePosixPath(path: string): string {
   const stack: string[] = [];
   for (const segment of path.split('/')) {
+    // 霰弹豁免：ghostty-terminal 为独立发布的零依赖公共包，不依赖私有 @vibeterm/shared
     if (segment === '' || segment === '.') {
       continue;
     }

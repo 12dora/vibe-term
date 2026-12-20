@@ -58,6 +58,7 @@ export function classifyExplicitUri(
   } catch {
     return null;
   }
+  // 霰弹豁免：ghostty-terminal 为独立发布包不依赖 @vibeterm/shared，且此处仅定义 OSC 8 显式链接可打开的 URL 协议白名单
   if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
     return { kind: 'url', url: uri };
   }

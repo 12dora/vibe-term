@@ -1,4 +1,5 @@
 import { PANE_MODE_FLAGS_PRESENT, decodePaneModes } from '@vibeterm/shared';
+import { concatBytes } from '@vibeterm/shared/link';
 import type { GatewayPaneHistoryPage, GatewayPaneScreenSnapshot } from '@vibeterm/ws-client';
 import type { GhosttyTerminalModeSnapshot, createTerminalController } from 'ghostty-terminal';
 import type {
@@ -80,18 +81,6 @@ function historyPageChunk(page: GatewayPaneHistoryPage): Uint8Array {
   return chunk;
 }
 
-function concatChunks(chunks: readonly Uint8Array[]): Uint8Array {
-  let total = 0;
-  for (const chunk of chunks) total += chunk.byteLength;
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return merged;
-}
-
 /**
  * 首屏 + history 的完整重写载荷：清屏前缀、按行号升序的 history、快照正文。
  * 一次性拼好再交给终端，避免每页一次 WASM write 与一次渲染调度。
@@ -112,7 +101,7 @@ export function buildCanonicalSnapshotPayload(
   const chunks: Uint8Array[] = [NORMAL_SCREEN_PREFIX];
   for (const page of historyPages) chunks.push(historyPageChunk(page));
   chunks.push(body);
-  return concatChunks(chunks);
+  return concatBytes(chunks);
 }
 
 /**

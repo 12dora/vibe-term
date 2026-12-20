@@ -1,5 +1,6 @@
 import { isBlockElement } from './canvas-block-elements';
 import { colorToCss } from './canvas-renderer-metrics';
+import { isSpacerCell } from './render-state-cell';
 import type {
   GhosttyColorRgb,
   GhosttyRenderCell,
@@ -26,9 +27,7 @@ export function fontVariantIndex(style: GhosttyRenderCellStyle): number {
   return (style.italic ? 1 : 0) | (style.bold ? 2 : 0);
 }
 
-export function isSpacerCell(cell: GhosttyRenderCell): boolean {
-  return cell.widthKind === 'spacer-tail' || cell.widthKind === 'spacer-head';
-}
+export { isSpacerCell };
 
 export function hasVisibleGlyph(cell: GhosttyRenderCell): boolean {
   return !isSpacerCell(cell) && cell.text !== '' && !cell.style.invisible;

@@ -187,46 +187,7 @@ export function keyEventToTerminalSequence(e: KeyChord): CapturedShortcut | null
   return null;
 }
 
-/**
- * 解析手填的转义串：\xHH \uHHHH \r \n \t \e \0 \a \b \f \v \\ 等，
- * 其余 \X 保留 X 本身。
- */
-export function parseEscapeSequence(input: string): string {
-  return input.replace(/\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|.)/g, (_match, g: string) => {
-    // 仅完整的 \xHH / \uHHHH 才解析为字符；非法转义（如 \xGG、行尾 \x）落到 switch 当字面，
-    // 避免被兜底 `.` 吃成单字符后误入 hex 分支、parseInt('') = NaN 注入 NUL。
-    if (g[0] === 'x' && g.length === 3) {
-      return String.fromCharCode(Number.parseInt(g.slice(1), 16));
-    }
-    if (g[0] === 'u' && g.length === 5) {
-      return String.fromCharCode(Number.parseInt(g.slice(1), 16));
-    }
-    switch (g) {
-      case 'r':
-        return '\r';
-      case 'n':
-        return '\n';
-      case 't':
-        return '\t';
-      case 'e':
-        return '\x1b';
-      case '0':
-        return '\x00';
-      case 'a':
-        return '\x07';
-      case 'b':
-        return '\x08';
-      case 'f':
-        return '\x0c';
-      case 'v':
-        return '\x0b';
-      case '\\':
-        return '\\';
-      default:
-        return g;
-    }
-  });
-}
+export { parseEscapeSequence } from '@vibeterm/shared';
 
 /**
  * 把控制序列转成可读转义串供输入框展示（parseEscapeSequence 的逆向，用于行内编辑）。

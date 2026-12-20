@@ -54,8 +54,7 @@ export function isPasteShortcut(event: KeyboardEvent): boolean {
   return Boolean(isMacPlatform() ? event.metaKey : event.ctrlKey);
 }
 
-// 与 @vibeterm/shared 的 browser-clipboard 同实现：本包是零依赖的可独立发布包，
-// 不能引入 workspace 私有包，故保留本地副本。
+// 霰弹豁免：可独立发布的零依赖终端包不能依赖私有 @vibeterm/shared，保留独立副本。
 export async function writeTextToClipboard(text: string): Promise<void> {
   if (!text) {
     return;

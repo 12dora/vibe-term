@@ -120,10 +120,14 @@ function materializeCodepoints(buffer: number[], length: number): number[] {
   return buffer.slice(0, length);
 }
 
+export function isSpacerCell(cell: GhosttyRenderCell): boolean {
+  return cell.widthKind === 'spacer-tail' || cell.widthKind === 'spacer-head';
+}
+
 export function buildRowText(cells: GhosttyRenderCell[]): string {
   let text = '';
   for (const cell of cells) {
-    if (cell.widthKind === 'spacer-tail' || cell.widthKind === 'spacer-head') {
+    if (isSpacerCell(cell)) {
       continue;
     }
     if (cell.text) {
