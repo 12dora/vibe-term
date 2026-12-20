@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc -p tsconfig.node.json && tsc && vite build",
     "budget": "bun run scripts/check-bundle-budget.ts",
     "test:unit": "bun test src/",
     "build:analyze": "ANALYZE=1 vite build",

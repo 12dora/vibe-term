@@ -24,6 +24,5 @@
       "@vibeterm/ui/*": ["../../packages/ui/src/components/*"]
     }
   },
-  "include": ["src"],
-  "references": [{ "path": "./tsconfig.node.json" }]
+  "include": ["src"]
 }
