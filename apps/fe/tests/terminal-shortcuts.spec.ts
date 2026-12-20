@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import type { TerminalShortcutSettings } from '@vibeterm/shared';
+import { createLocalDevice } from './helpers/device';
 import { createTwoPaneSession, ensureCleanSession } from './helpers/tmux';
 
 // 终端自定义快捷键编辑器：默认列表 / 实时预览 / 图标开关（苹果符号）/ 添加动作 / 保存生效。
@@ -77,4 +79,126 @@ test('terminal custom shortcuts: preview, icon toggle, add action, save persists
     await request.delete(`/api/devices/${device.id}`);
     ensureCleanSession(sessionName);
   }
+});
+
+test.describe('touch phone virtual shortcut keyboard', () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true });
+
+  test('pick chords, edit in place, save bytes without text focus or overflow', async ({
+    page,
+    request,
+  }) => {
+    const fetchSettings = async () =>
+      (
+        (await (await request.get('/api/settings/terminal-shortcuts')).json()) as {
+          settings: TerminalShortcutSettings;
+        }
+      ).settings;
+    const prior = await fetchSettings();
+    const initialCount = prior.items.length;
+    const sessionName = `vibeterm-e2e-sc-touch-${Date.now()}`;
+    createTwoPaneSession(sessionName);
+    const deviceId = await createLocalDevice(request, sessionName, `e2e-sc-touch-${Date.now()}`);
+    const assertNoTextFocus = async () =>
+      expect(
+        await page.evaluate(() => {
+          const el = document.activeElement as HTMLElement | null;
+          return Boolean(el && (/^(INPUT|TEXTAREA)$/.test(el.tagName) || el.isContentEditable));
+        })
+      ).toBe(false);
+
+    try {
+      await page.goto(`/devices/${deviceId}`);
+      await expect(page.getByTestId('device-page')).toBeVisible();
+      await page.getByTestId('keyboard-behavior-open-button').tap();
+      await expect(page.getByTestId('keyboard-behavior-sheet')).toBeVisible();
+      await page.getByTestId('terminal-shortcuts-editor').scrollIntoViewIfNeeded();
+      await expect(page.getByTestId('terminal-shortcuts-editor')).toBeVisible();
+      const rows = page.locator(
+        '[data-testid="shortcut-editor-list"] [data-testid^="shortcut-editor-row-"]'
+      );
+      await expect(rows).toHaveCount(initialCount);
+      const capture = page.getByTestId('shortcut-capture-input');
+      const keyboard = page.getByTestId('shortcut-keyboard');
+      const ctrl = page.getByTestId('shortcut-keyboard-ctrl');
+      const confirm = page.getByTestId('shortcut-keyboard-confirm');
+      const pickCtrl = async (key: ReturnType<typeof page.locator>) => {
+        if ((await ctrl.getAttribute('aria-pressed')) !== 'true') await ctrl.tap();
+        await key.tap();
+        await assertNoTextFocus();
+        await confirm.tap();
+        await expect(keyboard).toBeHidden();
+      };
+
+      await capture.scrollIntoViewIfNeeded();
+      await capture.tap();
+      await expect(keyboard).toBeVisible();
+      await expect(page.getByTestId('shortcut-key-ArrowLeft')).toBeVisible();
+      await assertNoTextFocus();
+      expect(
+        await page.evaluate(() => {
+          const kb = document.querySelector('[data-testid="shortcut-keyboard"]');
+          return {
+            doc: document.documentElement.scrollWidth > window.innerWidth,
+            kb: kb ? kb.scrollWidth > kb.clientWidth + 1 : true,
+          };
+        })
+      ).toEqual({ doc: false, kb: false });
+
+      await pickCtrl(page.getByTestId('shortcut-key-ArrowLeft'));
+      await expect(rows).toHaveCount(initialCount + 1);
+      await capture.scrollIntoViewIfNeeded();
+      await capture.tap();
+      await expect(keyboard).toBeVisible();
+      await pickCtrl(page.locator('[data-testid="shortcut-key-d" i]').first());
+      await expect(rows).toHaveCount(initialCount + 2);
+
+      const editedId = (await rows.nth(initialCount + 1).getAttribute('data-testid'))?.replace(
+        'shortcut-editor-row-',
+        ''
+      );
+      expect(editedId).toBeTruthy();
+      const editedLabel = page.getByTestId(`shortcut-editor-label-${editedId}`);
+      const editedPayload = page.getByTestId(`shortcut-editor-payload-${editedId}`);
+      const labelBefore = await editedLabel.inputValue();
+      const payloadBefore = await editedPayload.inputValue();
+      const editBtn = page.getByTestId(`shortcut-keyboard-edit-${editedId}`);
+      await editBtn.scrollIntoViewIfNeeded();
+      await editBtn.tap();
+      await expect(keyboard).toBeVisible();
+      await assertNoTextFocus();
+      await page.getByTestId('shortcut-key-ArrowUp').tap();
+      await expect(confirm).toBeEnabled();
+      await keyboard.locator('[data-slot="sheet-close"]').tap();
+      await expect(keyboard).toBeHidden();
+      await expect(rows).toHaveCount(initialCount + 2);
+      await expect(editedLabel).toHaveValue(labelBefore);
+      await expect(editedPayload).toHaveValue(payloadBefore);
+      await assertNoTextFocus();
+      await editBtn.tap();
+      await expect(keyboard).toBeVisible();
+      await assertNoTextFocus();
+      await expect(confirm).toBeDisabled();
+      await pickCtrl(page.getByTestId('shortcut-key-ArrowRight'));
+      await expect(rows).toHaveCount(initialCount + 2);
+      await page.getByTestId('shortcut-save').scrollIntoViewIfNeeded();
+      await page.getByTestId('shortcut-save').tap();
+      await expect.poll(async () => (await fetchSettings()).items.length).toBe(initialCount + 2);
+      const saved = await fetchSettings();
+      expect(saved.useIcons).toBe(prior.useIcons);
+      expect(saved.items.slice(0, initialCount).map((i) => i.id)).toEqual(
+        prior.items.map((i) => i.id)
+      );
+      expect(saved.items.slice(initialCount).map((i) => i.payload)).toEqual([
+        '\x1b[1;5D',
+        '\x1b[1;5C',
+      ]);
+    } finally {
+      await request.patch('/api/settings/terminal-shortcuts', {
+        data: { items: prior.items, useIcons: prior.useIcons },
+      });
+      await request.delete(`/api/devices/${deviceId}`);
+      ensureCleanSession(sessionName);
+    }
+  });
 });
