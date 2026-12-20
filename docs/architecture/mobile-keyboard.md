@@ -77,6 +77,7 @@ i18n：`terminal.keyboardBehavior.*`（三语）。旧版 iOS（`offsetTop>0`）
 - `packages/terminal-ui/src/utils/terminal-input-focus.ts`：焦点入口统一。`refocusTerminalInput()` 承载全部**隐式**回焦（挂载自动聚焦、分屏切焦点 pane、复制/粘贴/取消选区后回焦），触屏一律跳过；`focusTerminalInput` / `blurTerminalInput` / `isTerminalInputFocused` 供显式入口使用。
 - `packages/panels/src/device-console/terminal-keyboard-button.tsx`：快捷键栏最左侧的「隐藏键盘」按钮，**只收不开**——只在终端输入元素持有焦点时渲染（document 上的 focusin/focusout 同步），`onMouseDown` 阻止默认避免按钮自身抢焦点。只在触屏渲染（`TerminalStage` 的 `isMobile`），direct 模式才有。
 - `packages/panels/src/device-console/terminal-shortcuts-slot.tsx`：`ShortcutsBar` 增 `keyboardToggle`；有它时即使一条快捷键都没配置也渲染 `.terminal-shortcuts-strip`，键盘避让测量的浮条高度因此始终包含该按钮。
+- 快捷键配置作用域与保存（`terminal-shortcuts-scope.tsx`、`TerminalShortcutsEditor.tsx`）：已认证会话下全节点共用入口 gateway 的快捷键 API 与缓存（点击发送仍作用于当前活跃 pane），分享访客不请求该接口而回退默认配置。编辑器采用草稿态显式保存，有未保存变更时底部操作栏吸底（`sticky`，设置卡片以 `overflow-clip` 避免裁切失效）。
 - i18n：`terminal.hideKeyboard`。
 
 ## 3. 选区工具条与复制方式

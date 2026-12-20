@@ -1,12 +1,7 @@
 // 终端快捷键编辑器的数据层：草稿态、与服务器基线的对齐、增删改排序与保存。
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  type ApiClient,
-  fetchTerminalShortcuts,
-  terminalShortcutsQueryKey,
-  updateTerminalShortcuts,
-} from '@vibeterm/api-client';
+import { useMutation } from '@tanstack/react-query';
+import { updateTerminalShortcuts } from '@vibeterm/api-client';
 import {
   DEFAULT_TERMINAL_SHORTCUTS,
   type TerminalShortcutAction,
@@ -14,7 +9,6 @@ import {
   type TerminalShortcutSettings,
   type UpdateTerminalShortcutSettingsRequest,
 } from '@vibeterm/shared';
-import { useRuntime } from '@vibeterm/stores/react';
 import {
   type CapturedShortcut,
   keyEventToTerminalSequence,
@@ -30,8 +24,11 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { SETTINGS_STALE_MS } from './settings-query';
 import { ARROW_ROW, BOTTOM_ACTION_ROW, PAGE_ROWS } from './shortcut-keyboard-model';
+import {
+  type ResolvedTerminalShortcutsTarget,
+  useTerminalShortcutsQuery,
+} from './terminal-shortcuts-query';
 
 export interface ShortcutDraftSnapshot {
   items: TerminalShortcutItem[];
@@ -328,42 +325,54 @@ function useShortcutDraft(
 }
 
 interface SaveMutationParams {
-  draft: ShortcutDraftSnapshot;
   adopt: (next: ShortcutDraftSnapshot) => void;
-  apiClient: ApiClient;
+  target: ResolvedTerminalShortcutsTarget;
   shortcutsQueryKey: readonly unknown[];
+  loadShortcuts?: TerminalShortcutsEditorProps['loadShortcuts'];
   saveShortcuts?: TerminalShortcutsEditorProps['saveShortcuts'];
 }
 
 function useShortcutSaveMutation({
-  draft,
   adopt,
-  apiClient,
+  target: { apiClient, queryClient, isShareViewer },
   shortcutsQueryKey,
+  loadShortcuts,
   saveShortcuts,
 }: SaveMutationParams) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
+  const shouldReconcile = !saveShortcuts && !loadShortcuts && !isShareViewer;
 
-  return useMutation({
-    mutationFn: async (): Promise<TerminalShortcutSettings> => {
-      const updates: UpdateTerminalShortcutSettingsRequest = {
-        items: draft.items,
-        useIcons: draft.useIcons,
-      };
-      if (!saveShortcuts) return updateTerminalShortcuts(updates, apiClient);
-      const saved = (await saveShortcuts(updates)) as TerminalShortcutSettings | undefined;
-      return saved ?? { ...updates, updatedAt: new Date().toISOString() };
+  return useMutation(
+    {
+      mutationFn: async (
+        updates: UpdateTerminalShortcutSettingsRequest
+      ): Promise<TerminalShortcutSettings> => {
+        if (!saveShortcuts) {
+          if (isShareViewer) {
+            throw new Error(t('settings.terminal.shortcuts.saveFailed'));
+          }
+          return updateTerminalShortcuts(updates, apiClient);
+        }
+        const saved = (await saveShortcuts(updates)) as TerminalShortcutSettings | undefined;
+        return saved ?? { ...updates, updatedAt: new Date().toISOString() };
+      },
+      onSuccess: async (saved) => {
+        await queryClient.cancelQueries({ queryKey: shortcutsQueryKey, exact: true });
+        queryClient.setQueryData(shortcutsQueryKey, saved);
+        adopt({ items: saved.items, useIcons: saved.useIcons });
+        if (shouldReconcile) {
+          void queryClient.invalidateQueries({ queryKey: shortcutsQueryKey, exact: true });
+        }
+        toast.success(t('settings.terminal.shortcuts.saved'));
+      },
+      onError: (err) => {
+        toast.error(
+          err instanceof Error ? err.message : t('settings.terminal.shortcuts.saveFailed')
+        );
+      },
     },
-    onSuccess: (saved) => {
-      queryClient.setQueryData(shortcutsQueryKey, saved);
-      adopt({ items: saved.items, useIcons: saved.useIcons });
-      toast.success(t('settings.terminal.shortcuts.saved'));
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : t('settings.terminal.shortcuts.saveFailed'));
-    },
-  });
+    queryClient
+  );
 }
 
 function useShortcutAddForm(
@@ -416,45 +425,43 @@ export function useTerminalShortcutsEditor({
   saveShortcuts,
   queryKey,
 }: TerminalShortcutsEditorProps = {}): TerminalShortcutsEditorModel {
-  const { apiClient } = useRuntime();
-  const shortcutsQueryKey = queryKey ?? terminalShortcutsQueryKey;
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: shortcutsQueryKey,
-    queryFn: () => (loadShortcuts ? loadShortcuts() : fetchTerminalShortcuts(apiClient)),
-    staleTime: SETTINGS_STALE_MS,
+  const { target, shortcutsQueryKey, enabled, query } = useTerminalShortcutsQuery({
+    loadShortcuts,
+    queryKey,
+    useAmbientFallback: Boolean(loadShortcuts || saveShortcuts || queryKey),
   });
-
   const [keyboardTarget, setKeyboardTarget] = useState<ShortcutKeyboardTarget | null>(null);
   const pickerOpen = keyboardTarget !== null;
   const { items, setItems, useIcons, setUseIcons, baseline, dirty, adopt } = useShortcutDraft(
-    data,
+    query.data,
     pickerOpen
   );
   const mutation = useShortcutSaveMutation({
-    draft: { items, useIcons },
     adopt,
-    apiClient,
+    target,
     shortcutsQueryKey,
+    loadShortcuts,
     saveShortcuts,
   });
-
   const addForm = useShortcutAddForm((label, payload) =>
     setItems((prev) => appendSendShortcut(prev, label, payload, newShortcutId()))
   );
 
   return {
     ready: baseline !== null,
-    isLoading,
-    isError,
+    isLoading: query.isLoading,
+    isError: query.isError,
     retry: () => {
-      void refetch();
+      if (enabled) {
+        void query.refetch();
+      }
     },
     items,
     useIcons,
     setUseIcons,
     dirty,
     isSaving: mutation.isPending,
-    save: () => mutation.mutate(),
+    save: () => mutation.mutate({ items, useIcons }),
     reset: () => {
       const next = defaultShortcutDraft();
       setKeyboardTarget(null);

@@ -1,3 +1,4 @@
+import { cn } from '@vibeterm/ui';
 import { Button } from '@vibeterm/ui/button';
 import { RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -29,7 +30,14 @@ function ShortcutsLoadError({ onRetry }: { onRetry: () => void }) {
 function ShortcutsFooter({ model }: { model: TerminalShortcutsEditorModel }) {
   const { t } = useTranslation();
   return (
-    <div className="flex items-center justify-between gap-2 pt-1">
+    <div
+      className={cn(
+        'flex items-center justify-between gap-2',
+        model.dirty
+          ? 'sticky bottom-0 z-10 -mx-4 border-t border-border bg-card/95 px-4 pt-3 pb-[max(0.75rem,var(--vibeterm-safe-area-bottom))] backdrop-blur-sm'
+          : 'pt-1'
+      )}
+    >
       <Button
         type="button"
         variant="ghost"

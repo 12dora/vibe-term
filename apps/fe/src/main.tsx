@@ -1,6 +1,13 @@
-import { QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { PRODUCT_NAME, formatDisplayVersion } from '@vibeterm/shared';
-import { type CSSProperties, type ComponentType, StrictMode, useEffect, useState } from 'react';
+import {
+  type CSSProperties,
+  type ComponentType,
+  StrictMode,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { createRoot } from 'react-dom/client';
 import { Navigate, Outlet, RouterProvider, createBrowserRouter } from 'react-router';
 import type { ToasterProps } from 'sonner';
@@ -51,7 +58,10 @@ import { setupServiceWorker } from '@/sw/register';
 import { installSessionInterceptor } from '@vibeterm/api-client/auth/index';
 import { addResponseHook } from '@vibeterm/api-client/client';
 import { ConnectionIndicator } from '@vibeterm/panels';
-import { SettingsEventsInit } from '@vibeterm/panels/settings/events';
+import {
+  SettingsEventsInit,
+  TerminalShortcutsScopeContext,
+} from '@vibeterm/panels/settings/events';
 import { WatchEventsInit } from '@vibeterm/panels/watch';
 import {
   EXPLORER_ROUTE,
@@ -59,7 +69,7 @@ import {
   migrateLocalStorageKey,
   useNodeRuntime,
 } from '@vibeterm/stores';
-import { RuntimeProvider, useUIStore } from '@vibeterm/stores/react';
+import { RuntimeProvider, useRuntime, useUIStore } from '@vibeterm/stores/react';
 import { whenFirstTerminalScreenPainted } from '@vibeterm/terminal-ui/components/hooks/terminal-surface-lifecycle-signal';
 import { useKeyboardAvoidance } from '@vibeterm/terminal-ui/hooks/use-keyboard-avoidance';
 import { applyThemePreset, isThemePreset } from '@vibeterm/theme';
@@ -215,12 +225,15 @@ function ThemedToaster() {
 function RootLayout() {
   // 把选中等宽字体派生到 --font-mono（全应用统一）并按需懒加载 woff2
   useAppMonoFont();
+  const { apiClient } = useRuntime();
+  const queryClient = useQueryClient();
+  const shortcutsScope = useMemo(() => ({ apiClient, queryClient }), [apiClient, queryClient]);
   // 桌面端展开/折叠受控于持久化的 ui store，刷新后保留，且 setSidebarCollapsed 能真正开合侧栏
   // （UI 偏好是宿主级的，所有 node 共用一份，读 entry 运行时的即可）
   const sidebarCollapsed = useUIStore((state) => state.sidebarCollapsed);
   const setSidebarCollapsed = useUIStore((state) => state.setSidebarCollapsed);
   return (
-    <>
+    <TerminalShortcutsScopeContext.Provider value={shortcutsScope}>
       <SidebarProvider open={!sidebarCollapsed} onOpenChange={(open) => setSidebarCollapsed(!open)}>
         <StatusBarSync />
         <StandaloneLanding />
@@ -238,7 +251,7 @@ function RootLayout() {
         <LoginCodeDialogHost />
       </SidebarProvider>
       <RouteConnectionIndicator />
-    </>
+    </TerminalShortcutsScopeContext.Provider>
   );
 }
 

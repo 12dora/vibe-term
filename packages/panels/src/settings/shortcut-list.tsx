@@ -49,7 +49,6 @@ function ActionBadge({ action }: { action: TerminalShortcutAction }) {
   );
 }
 
-/** label 行内编辑用本地草稿，失焦时才回写：否则每敲一个字符都要重排整张列表并重算 dirty */
 function LabelInput({
   item,
   onLabelChange,
@@ -61,16 +60,10 @@ function LabelInput({
   placeholder: string;
   className: string;
 }) {
-  const [labelDraft, setLabelDraft] = useState(item.label);
-  useEffect(() => {
-    setLabelDraft(item.label);
-  }, [item.label]);
-
   return (
     <Input
-      value={labelDraft}
-      onChange={(e) => setLabelDraft(e.target.value)}
-      onBlur={() => onLabelChange(item.id, labelDraft)}
+      value={item.label}
+      onChange={(e) => onLabelChange(item.id, e.target.value)}
       placeholder={placeholder}
       className={className}
       data-testid={`shortcut-editor-label-${item.id}`}

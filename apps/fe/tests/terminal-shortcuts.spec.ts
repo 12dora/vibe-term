@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { TerminalShortcutSettings } from '@vibeterm/shared';
 import { createLocalDevice } from './helpers/device';
 import { createTwoPaneSession, ensureCleanSession } from './helpers/tmux';
+import { attachCanonicalCommandCollector } from './helpers/ws-borsh';
 
 // 终端自定义快捷键编辑器：默认列表 / 实时预览 / 图标开关（苹果符号）/ 添加动作 / 保存生效。
 test.use({ viewport: { width: 1024, height: 900 } });
@@ -99,6 +100,7 @@ test.describe('touch phone virtual shortcut keyboard', () => {
     const sessionName = `vibeterm-e2e-sc-touch-${Date.now()}`;
     createTwoPaneSession(sessionName);
     const deviceId = await createLocalDevice(request, sessionName, `e2e-sc-touch-${Date.now()}`);
+    const commands = attachCanonicalCommandCollector(page);
     const assertNoTextFocus = async () =>
       expect(
         await page.evaluate(() => {
@@ -193,6 +195,30 @@ test.describe('touch phone virtual shortcut keyboard', () => {
         '\x1b[1;5D',
         '\x1b[1;5C',
       ]);
+
+      const sheet = page.getByTestId('keyboard-behavior-sheet');
+      const sheetClose = sheet.locator('[data-slot="sheet-close"]');
+      await sheetClose.scrollIntoViewIfNeeded();
+      await sheetClose.tap();
+      await expect(sheet).toBeHidden();
+
+      const barButton = page
+        .getByTestId('terminal-shortcuts-row')
+        .getByTestId(`terminal-shortcut-${editedId}`);
+      await barButton.scrollIntoViewIfNeeded();
+      await expect(barButton).toBeVisible();
+      await expect(barButton).toBeEnabled({ timeout: 20_000 });
+      await expect(barButton).toHaveAttribute('title', 'CTRL-→');
+      await expect(barButton).toHaveText(saved.useIcons ? '⌃→' : 'CTRL-→');
+
+      await barButton.tap();
+      await expect
+        .poll(() =>
+          commands.inputs.some(
+            (input) => input.deviceId === deviceId && input.data.toString('utf8') === '\x1b[1;5C'
+          )
+        )
+        .toBe(true);
     } finally {
       await request.patch('/api/settings/terminal-shortcuts', {
         data: { items: prior.items, useIcons: prior.useIcons },

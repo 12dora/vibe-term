@@ -1,3 +1,4 @@
+import { useRuntime } from '@vibeterm/stores/react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@vibeterm/ui/sheet';
 import { useTranslation } from 'react-i18next';
 import { TerminalSettingsPanel } from './terminal-settings-panel';
@@ -12,6 +13,7 @@ interface TerminalSettingsSheetProps {
 // 大屏（触屏 PC / iPad）居中限宽；内容较高，超出时内部滚动。
 export function TerminalSettingsSheet({ open, onOpenChange }: TerminalSettingsSheetProps) {
   const { t } = useTranslation();
+  const runtime = useRuntime();
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -25,7 +27,7 @@ export function TerminalSettingsSheet({ open, onOpenChange }: TerminalSettingsSh
           <SheetDescription>{t('settings.terminal.savedInBrowser')}</SheetDescription>
         </SheetHeader>
         <div className="px-4 pb-4">
-          <TerminalSettingsPanel />
+          <TerminalSettingsPanel showShortcuts={!runtime.features.shareViewer} />
         </div>
       </SheetContent>
     </Sheet>

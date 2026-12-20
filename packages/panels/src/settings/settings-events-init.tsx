@@ -67,3 +67,8 @@ export function SettingsEventsInit() {
 
   return null;
 }
+
+export {
+  type TerminalShortcutsScope,
+  TerminalShortcutsScopeContext,
+} from './terminal-shortcuts-scope';

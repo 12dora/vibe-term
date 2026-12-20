@@ -9,7 +9,7 @@ import { lazyChunk } from '@/lazy-chunk';
 import { preloadChunk, startIdleChunkPreload } from '@/lib/chunk-preload';
 import { useRouteNodeId } from '@/node/node-runtime-boundary';
 import { nodeQueryClient } from '@/node/node-runtimes';
-import { parseApiError } from '@vibeterm/api-client';
+import { SELF_NODE_ID, parseApiError } from '@vibeterm/api-client';
 import { useOptionalRuntime, useRuntime } from '@vibeterm/stores/react';
 import { cn } from '@vibeterm/ui';
 import { Button } from '@vibeterm/ui/button';
@@ -173,6 +173,7 @@ export default function SettingsPage() {
     (tab: SettingsTab) => {
       preloadChunk(TAB_CHUNK_LOADERS[tab]);
       if (!runtime) return;
+      if (tab === 'terminal' && routeNodeId !== SELF_NODE_ID) return;
       prefetchTabData(
         nodeQueryClient(routeNodeId),
         tab,

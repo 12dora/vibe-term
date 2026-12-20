@@ -1,4 +1,5 @@
 import { type Page, expect, test } from '@playwright/test';
+import { DEFAULT_TERMINAL_SHORTCUTS, type TerminalShortcutSettings } from '@vibeterm/shared';
 import {
   type MeshState,
   createDeviceOnNode,
@@ -272,5 +273,112 @@ test('mesh: terminal on the joined node echoes through the entry', async ({ page
   } finally {
     if (deviceId) await deleteDeviceOnNode(page, state, state.remoteNodeId, deviceId);
     killRemoteTmuxSession(state, sessionName);
+  }
+});
+
+test('mesh: remote terminal shortcut bar and sheet use entry settings', async ({ page }) => {
+  const sessionName = `vibeterm-mesh-sc-${Date.now()}`;
+  const marker = 'VTSC_REMOTE_TEST';
+  const entryPath = '/api/settings/terminal-shortcuts';
+  const remotePath = `/n/${state.remoteNodeId}/api/settings/terminal-shortcuts`;
+  const readShortcuts = async (path: string) => {
+    const res = await page.request.get(meshUrl(state, path));
+    expect(res.ok(), `GET ${path}: ${res.status()}`).toBeTruthy();
+    return ((await res.json()) as { settings: TerminalShortcutSettings }).settings;
+  };
+  const pollFirst = () => expect.poll(async () => (await readShortcuts(entryPath)).items[0]);
+  createRemoteTmuxSession(state, sessionName);
+  let deviceId: string | undefined;
+  let entryShortcutsEdited = false;
+
+  try {
+    await loginWithPassword(page, state);
+    await signInToNodeFromDevicesPage(page, state.remoteNodeId);
+    deviceId = await createDeviceOnNode(page, state, state.remoteNodeId, {
+      name: sessionName,
+      session: sessionName,
+    });
+    const priorEntry = await readShortcuts(entryPath);
+    expect(priorEntry.items).toEqual(DEFAULT_TERMINAL_SHORTCUTS);
+    expect(priorEntry.useIcons).toBe(false);
+    const remoteBefore = await readShortcuts(remotePath);
+
+    await page.goto(meshUrl(state, '/settings?tab=terminal'), { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('terminal-shortcuts-editor')).toBeVisible({ timeout: 30_000 });
+    const enterLabel = page.getByTestId('shortcut-editor-label-enter');
+    await enterLabel.fill('ENTRY1');
+    await enterLabel.blur();
+    const enterPayload = page.getByTestId('shortcut-editor-payload-enter');
+    await enterPayload.fill(marker);
+    await enterPayload.blur();
+    await page.getByTestId('shortcut-editor-row-enter').locator('button').first().focus();
+    for (const key of ['Space', 'ArrowUp', 'Space']) await page.keyboard.press(key);
+    const firstRow = page.getByTestId('shortcut-editor-list').locator('> div').first();
+    await expect(firstRow).toHaveAttribute('data-testid', 'shortcut-editor-row-enter');
+    entryShortcutsEdited = true;
+    await page.getByTestId('shortcut-save').click();
+    await pollFirst().toMatchObject({ id: 'enter', label: 'ENTRY1', payload: marker });
+
+    await page.goto(meshUrl(state, `/n/${state.remoteNodeId}/devices/${deviceId}`), {
+      waitUntil: 'domcontentloaded',
+    });
+    const firstBottom = page.getByTestId('terminal-shortcuts-row').locator('button').first();
+    const expectFirstBottom = async (label: string) => {
+      await expect(firstBottom).toHaveAttribute('data-testid', 'terminal-shortcut-enter', {
+        timeout: 30_000,
+      });
+      await expect(firstBottom).toHaveText(label);
+    };
+    await expectFirstBottom('ENTRY1');
+    await expect(firstBottom).toBeEnabled({ timeout: 30_000 });
+    await firstBottom.click();
+    await expect.poll(() => readTerminalBuffer(page), { timeout: 30_000 }).toContain(marker);
+
+    await page.getByTestId('keyboard-behavior-open-button').click();
+    const sheet = page.getByTestId('keyboard-behavior-sheet');
+    const sheetLabel = sheet.getByTestId('shortcut-editor-label-enter');
+    await expect(sheetLabel).toHaveValue('ENTRY1');
+    await sheetLabel.fill('ENTRY2');
+    await sheetLabel.blur();
+    await sheet.getByTestId('shortcut-save').click();
+    await pollFirst().toMatchObject({ id: 'enter', label: 'ENTRY2' });
+
+    await sheet.locator('[data-slot="sheet-close"]').click();
+    await expect(sheet).toBeHidden();
+    await expectFirstBottom('ENTRY2');
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expectFirstBottom('ENTRY2');
+    expect(await readShortcuts(remotePath)).toEqual(remoteBefore);
+  } finally {
+    try {
+      if (entryShortcutsEdited) {
+        await page.goto(meshUrl(state, '/settings?tab=terminal'), {
+          waitUntil: 'domcontentloaded',
+        });
+        await expect(page.getByTestId('terminal-shortcuts-editor')).toBeVisible({
+          timeout: 30_000,
+        });
+        await page.getByTestId('shortcut-reset').click();
+        await expect(
+          page.getByTestId('shortcut-editor-list').locator('> div').first()
+        ).toHaveAttribute('data-testid', 'shortcut-editor-row-paste');
+        const saveButton = page.getByTestId('shortcut-save');
+        await expect(saveButton).toBeEnabled();
+        await saveButton.click();
+        await expect
+          .poll(async () => {
+            const restored = await readShortcuts(entryPath);
+            return { items: restored.items, useIcons: restored.useIcons };
+          })
+          .toEqual({ items: DEFAULT_TERMINAL_SHORTCUTS, useIcons: false });
+      }
+    } finally {
+      try {
+        if (deviceId) await deleteDeviceOnNode(page, state, state.remoteNodeId, deviceId);
+      } finally {
+        killRemoteTmuxSession(state, sessionName);
+      }
+    }
   }
 });

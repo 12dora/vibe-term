@@ -20,7 +20,7 @@ export function TerminalSettingsTab({ memoryLimits }: { memoryLimits?: ReactNode
       </Card>
 
       {/* 卡片二：自定义快捷键——保存在服务器、多端共享 */}
-      <Card className="border-0 ring-0">
+      <Card className="border-0 ring-0 overflow-clip">
         <CardHeader>
           <CardTitle>{t('settings.terminal.shortcuts.title')}</CardTitle>
           <CardDescription>{t('settings.terminal.shortcuts.savedOnServer')}</CardDescription>

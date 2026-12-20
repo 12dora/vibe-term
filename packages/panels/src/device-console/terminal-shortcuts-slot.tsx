@@ -1,13 +1,12 @@
 // 终端快捷键栏：从服务器配置渲染（send 类发送控制序列，action 类触发特殊动作）。
 // 单屏与分屏两种终端布局共用同一个浮层槽位。
 
-import { useQuery } from '@tanstack/react-query';
-import { fetchTerminalShortcuts, terminalShortcutsQueryKey } from '@vibeterm/api-client';
 import type { TerminalShortcutItem } from '@vibeterm/shared';
 import { useRuntime } from '@vibeterm/stores/react';
 import type { TerminalRef } from '@vibeterm/terminal-ui';
 import { type RefObject, memo, useMemo } from 'react';
 import { ShortcutButtonRow } from '../settings/ShortcutButtonRow';
+import { useTerminalShortcutsQuery } from '../settings/terminal-shortcuts-query';
 import { TerminalHideKeyboardButton } from './terminal-keyboard-button';
 
 export const ShortcutsBar = memo(function ShortcutsBar({
@@ -21,11 +20,9 @@ export const ShortcutsBar = memo(function ShortcutsBar({
   keyboardToggle?: RefObject<TerminalRef | null>;
 }) {
   const runtime = useRuntime();
-  const { data } = useQuery({
-    queryKey: terminalShortcutsQueryKey,
-    queryFn: () => fetchTerminalShortcuts(runtime.apiClient),
-    staleTime: 60_000,
-  });
+  const {
+    query: { data },
+  } = useTerminalShortcutsQuery({ staleTime: 60_000 });
   const agentUi = runtime.features.agentUi;
   // agent UI 关闭时在渲染前过滤 newAgentSession：服务端配置仍可能下发该按钮，
   // 渲染出来会成为点了没反应的死按钮
