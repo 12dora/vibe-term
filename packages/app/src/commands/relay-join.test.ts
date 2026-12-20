@@ -270,6 +270,10 @@ async function revokeJoiner(tenant: Tenant, redeemed: RedeemBody): Promise<void>
 
 type RelayOptions = {
   lookupStatus?: number;
+  lookupCode?: string;
+  lookupExp?: number;
+  lookupNow?: number;
+  lookupUsedAt?: number | null;
   /** enrollment lookup 回一个没有契约错误体的 404（老中继缺这条路由，或前面的代理页）。 */
   lookupMissingRoute?: boolean;
   /** enrollment lookup 回 404 RELAY_TENANT_NOT_FOUND。 */
@@ -417,17 +421,21 @@ function fakeRelay(tenant: Tenant, options: RelayOptions = {}) {
         return new Response('not found', { status: 404 });
       }
       if (options.lookupStatus) {
-        return new Response(JSON.stringify({ error: { code: 'RELAY_NOT_FOUND' } }), {
-          status: options.lookupStatus,
-          headers: { 'content-type': 'application/json' },
-        });
+        return new Response(
+          JSON.stringify({ error: { code: options.lookupCode ?? 'RELAY_NOT_FOUND' } }),
+          {
+            status: options.lookupStatus,
+            headers: { 'content-type': 'application/json' },
+          }
+        );
       }
       return new Response(
         JSON.stringify({
           authorization: encodeBase64url(tenant.authorizationBytes),
           authorization_sig: encodeBase64url(tenant.authorizationSig),
-          exp: Date.now() + 600_000,
-          used_at: null,
+          exp: options.lookupExp ?? Date.now() + 600_000,
+          used_at: options.lookupUsedAt ?? null,
+          ...(options.lookupNow !== undefined ? { now: options.lookupNow } : {}),
         }),
         { status: 200, headers: { 'content-type': 'application/json' } }
       );
@@ -1349,6 +1357,110 @@ describe('relay join --token waits for approval', () => {
     expect(logs[3]).toBe(t('relay.join.pending'));
     expect(logs[4]).toBe(t('relay.join.done'));
     expect(relay.keyLogFromSeqs).toEqual([logLength + 1, logLength + 1, logLength + 1]);
+  });
+
+  test('approval with the default SIGINT handler removes its listener so the CLI can exit', async () => {
+    const beforeSigint = process.listenerCount('SIGINT');
+    const tenant = await makeTenant([ENTRY_A]);
+    const relay = fakeRelay(tenant);
+    let current = 1_000_000;
+    const { logs, run } = await joinCommand(tenant, relay, [], {
+      now: () => current,
+      sleep: async (ms) => {
+        current += ms;
+        await admitJoiner(tenant, relay.redeemBodies[0]);
+      },
+      joinPollIntervalMs: 1_000,
+      joinWaitTimeoutMs: 5_000,
+    });
+
+    await run();
+
+    expect(logs.at(-1)).toBe(t('relay.join.done'));
+    expect(process.listenerCount('SIGINT')).toBe(beforeSigint);
+  });
+
+  test('near-expiry join code stops waiting at exp instead of lingering in a stale wait', async () => {
+    const tenant = await makeTenant([ENTRY_A]);
+    let current = 1_000_000;
+    const relay = fakeRelay(tenant, {
+      lookupExp: current + 2_000,
+      lookupNow: current,
+    });
+    const { logs, run } = await joinCommand(tenant, relay, [], {
+      now: () => current,
+      sleep: async (ms) => {
+        current += ms;
+      },
+      joinPollIntervalMs: 1_000,
+      joinWaitTimeoutMs: 60_000,
+      interruptSignal: NEVER_INTERRUPTED,
+    });
+
+    await expect(run()).rejects.toThrow(
+      t('relay.join.failed', { reason: t('relay.join.reason.codeExpired') })
+    );
+    expect(logs.at(-1)).toBe(t('relay.join.pending'));
+    expect(relay.keyLogFromSeqs).toHaveLength(3);
+  });
+
+  test('a valid join code stays usable under local clock skew when the relay reports now', async () => {
+    const tenant = await makeTenant([ENTRY_A]);
+    const relayNow = Date.now();
+    // 本机时钟比中继快 30 分钟：仍应按中继剩余有效期正常加入并在批准后成功退出。
+    let localNow = relayNow + 30 * 60_000;
+    const relay = fakeRelay(tenant, {
+      lookupExp: relayNow + 600_000,
+      lookupNow: relayNow,
+    });
+    const { logs, run } = await joinCommand(tenant, relay, [], {
+      now: () => localNow,
+      sleep: async (ms) => {
+        localNow += ms;
+        await admitJoiner(tenant, relay.redeemBodies[0]);
+      },
+      joinPollIntervalMs: 1_000,
+      joinWaitTimeoutMs: 60_000,
+      interruptSignal: NEVER_INTERRUPTED,
+    });
+
+    await run();
+
+    expect(logs.at(-1)).toBe(t('relay.join.done'));
+    expect(relay.redeemBodies).toHaveLength(1);
+  });
+
+  test('expired join code fails before redeem and never enters pending approval', async () => {
+    const tenant = await makeTenant([ENTRY_A]);
+    const relayRejected = fakeRelay(tenant, {
+      lookupStatus: 400,
+      lookupCode: 'RELAY_ENROLLMENT_EXPIRED',
+    });
+    const first = await joinCommand(tenant, relayRejected, [], waitIo());
+    await expect(first.run()).rejects.toThrow(
+      t('relay.join.failed', { reason: t('relay.join.reason.codeExpired') })
+    );
+    expect(relayRejected.redeemBodies).toHaveLength(0);
+    expect(readRelayUplink(first.joiner).kind).toBe('none');
+    expect(first.logs).not.toContain(t('relay.join.pending'));
+
+    // 老中继若对已过期记录仍回 200：CLI 在 lookup 阶段直接拒收，绝不 redeem 或进入等待批准。
+    const staleLookup = fakeRelay(tenant, { lookupExp: 1_000_000 });
+    const second = await joinCommand(tenant, staleLookup, [], waitIo());
+    await expect(second.run()).rejects.toThrow(
+      t('relay.join.failed', { reason: t('relay.join.reason.codeExpired') })
+    );
+    expect(staleLookup.redeemBodies).toHaveLength(0);
+    expect(readRelayUplink(second.joiner).kind).toBe('none');
+    expect(second.logs).not.toContain(t('relay.join.pending'));
+
+    const usedLookup = fakeRelay(tenant, { lookupUsedAt: 999_000 });
+    const third = await joinCommand(tenant, usedLookup, [], waitIo());
+    await expect(third.run()).rejects.toThrow(
+      t('relay.join.failed', { reason: t('relay.join.reason.codeUsed') })
+    );
+    expect(usedLookup.redeemBodies).toHaveLength(0);
+    expect(readRelayUplink(third.joiner).kind).toBe('none');
   });
 
   test('without approval the command fails after the window and says the request stays valid', async () => {

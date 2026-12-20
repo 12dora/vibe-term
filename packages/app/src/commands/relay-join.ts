@@ -42,7 +42,7 @@ import { shouldTryNextRelay } from './relay-join-failover';
 import { joinFailureMessage } from './relay-join-failure';
 import {
   type RelayRedeemResponse,
-  fetchEnrollmentUid,
+  fetchEnrollment,
   redeemAtRelay,
   relayHeaders,
 } from './relay-join-redeem';
@@ -114,6 +114,7 @@ type PreparedJoin = {
   certSig: Uint8Array;
   pop: string;
   uid: string;
+  expiresAt: number;
 };
 
 async function prepareRelayJoin(input: {
@@ -125,14 +126,15 @@ async function prepareRelayJoin(input: {
 }): Promise<PreparedJoin> {
   const identity = await ensureNodeIdentity(input.ctx.identityStore);
   const enrollPk = rootKeyFromSeed(input.decoded.enrollSk).publicKey;
-  const uid = await fetchEnrollmentUid({
+  const enrollment = await fetchEnrollment({
     entry: input.entry,
     enrollPk,
     fetcher: input.fetcher,
     timeoutMs: input.io.relayTimeoutMs,
+    now: input.io.now,
   });
   const cert = createNodeCertificate(input.decoded.enrollSk, {
-    uid,
+    uid: enrollment.uid,
     edPk: identity.edPublicKey,
     x25519Pk: identity.x25519PublicKey,
     enrollPk,
@@ -154,7 +156,8 @@ async function prepareRelayJoin(input: {
     certificate: cert.certificateBytes,
     certSig: cert.certSig,
     pop,
-    uid,
+    uid: enrollment.uid,
+    expiresAt: enrollment.expiresAt,
   };
 }
 
@@ -334,6 +337,7 @@ function admissionWatch(attempt: RelayAttempt, decoded: RelayJoinToken): RelayAd
     rootPublicKey: decoded.rootPublicKey,
     nodeIdHex: attempt.prepared.identity.nodeIdHex,
     records: [...attempt.redeemed.keyLog],
+    expiresAt: attempt.prepared.expiresAt,
   };
 }
 

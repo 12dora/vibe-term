@@ -1,4 +1,4 @@
-import { verifyKeyLogChain } from '../../../shared/src/auth';
+import { ENROLLMENT_TTL_MS, verifyKeyLogChain } from '../../../shared/src/auth';
 import type { RelayJoinTokenEntry, RelayKeyLogEntry } from '../../../shared/src/relay';
 import { t } from '../i18n';
 import type { FetchLike } from '../lib/fetch-like';
@@ -14,7 +14,7 @@ import type { RestartOutcome } from './restart';
 
 export const RELAY_JOIN_POLL_INTERVAL_MS = 3_000;
 /** 与网页端加入码的有效期一致。 */
-export const RELAY_JOIN_WAIT_TIMEOUT_MS = 10 * 60 * 1000;
+export const RELAY_JOIN_WAIT_TIMEOUT_MS = ENROLLMENT_TTL_MS;
 /** 约定俗成的 SIGINT 退出码（128 + 2）。 */
 export const INTERRUPT_EXIT_CODE = 130;
 
@@ -27,10 +27,11 @@ export type RelayAdmissionWatch = {
   rootPublicKey: Uint8Array;
   nodeIdHex: string;
   records: RelayKeyLogEntry[];
+  expiresAt?: number;
 };
 
 export class RelayJoinWaitError extends Error {
-  readonly code: 'approval_timeout' | 'interrupted';
+  readonly code: 'enrollment_expired' | 'approval_timeout' | 'interrupted';
 
   constructor(code: RelayJoinWaitError['code'], message: string) {
     super(message);
@@ -129,14 +130,12 @@ function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/**
- * Ctrl+C 只停止等待。监听器装上就不再摘：终端会把 SIGINT 同时发给父进程和本进程，
- * 父进程还会转发一次，第二个信号到达时若已无监听器会直接杀掉正在收尾的进程。
- */
-export function sigintAbortSignal(emitter: NodeJS.EventEmitter = process): AbortSignal {
+/** 终端和父进程可能各发一次 SIGINT，收到中断后保持监听直到进程退出。 */
+export function attachSigintAbort(emitter: NodeJS.EventEmitter = process) {
   const controller = new AbortController();
-  emitter.on('SIGINT', () => controller.abort());
-  return controller.signal;
+  const abort = () => controller.abort();
+  emitter.on('SIGINT', abort);
+  return { signal: controller.signal, dispose: () => emitter.off('SIGINT', abort) };
 }
 
 /**
@@ -148,23 +147,61 @@ export async function waitForRelayAdmission(
   io: CliIo,
   restart: RestartOutcome
 ): Promise<void> {
+  if (io.interruptSignal) return pollUntilAdmission(watch, io, restart, io.interruptSignal);
+  const guard = attachSigintAbort();
+  try {
+    return await pollUntilAdmission(watch, io, restart, guard.signal);
+  } finally {
+    if (!guard.signal.aborted) guard.dispose();
+  }
+}
+
+function pollOptions(io: CliIo, finalPoll: boolean): CliIo {
+  if (!finalPoll) return io;
+  return {
+    ...io,
+    relayTimeoutMs: Math.min(
+      io.relayTimeoutMs ?? RELAY_JOIN_POLL_INTERVAL_MS,
+      RELAY_JOIN_POLL_INTERVAL_MS
+    ),
+  };
+}
+
+async function pollUntilAdmission(
+  watch: RelayAdmissionWatch,
+  io: CliIo,
+  restart: RestartOutcome,
+  signal: AbortSignal
+): Promise<void> {
   const now = io.now ?? Date.now;
   const sleep = io.sleep ?? defaultSleep;
   const intervalMs = io.joinPollIntervalMs ?? RELAY_JOIN_POLL_INTERVAL_MS;
   const timeoutMs = io.joinWaitTimeoutMs ?? RELAY_JOIN_WAIT_TIMEOUT_MS;
-  const deadline = now() + timeoutMs;
-  const signal = io.interruptSignal ?? sigintAbortSignal();
+  const expiresAt = watch.expiresAt ?? Number.POSITIVE_INFINITY;
+  const deadline = Math.min(now() + timeoutMs, expiresAt);
   const onInterrupt = () => interrupted(restart);
   for (;;) {
-    const state = await abortable(() => pollOnce(watch, io, signal), signal, onInterrupt);
+    const finalPoll = now() >= expiresAt;
+    const pollIo = pollOptions(io, finalPoll);
+    const state = await abortable(() => pollOnce(watch, pollIo, signal), signal, onInterrupt);
     if (state === 'admitted') return;
     if (state === 'revoked') throw new JoinError('node_revoked', NODE_REVOKED_REJOIN_ERROR);
-    if (now() >= deadline) {
+    // 最后一次查询优先接受已落账的批准，避免把到期前已批准的设备误报为过期。
+    const current = now();
+    if (current >= expiresAt) {
+      if (!finalPoll) continue;
+      throw new RelayJoinWaitError('enrollment_expired', t('relay.join.reason.codeExpired'));
+    }
+    if (current >= deadline) {
       const minutes = Math.max(1, Math.round(timeoutMs / 60_000));
       const next = t(waitNextKey(restart));
       throw new RelayJoinWaitError('approval_timeout', t('relay.join.timeout', { minutes, next }));
     }
-    await abortable(() => sleep(intervalMs, signal), signal, onInterrupt);
+    await abortable(
+      () => sleep(Math.min(intervalMs, deadline - current), signal),
+      signal,
+      onInterrupt
+    );
   }
 }
 
@@ -192,11 +229,10 @@ export async function settleRelayAdmission(
   }
   try {
     await waitForRelayAdmission(watch, io, restart);
+    log(t(joinDoneKey(restart)));
   } catch (error) {
     if (!(error instanceof RelayJoinWaitError) || error.code !== 'interrupted') throw error;
     log(error.message);
     setExitCode(io, INTERRUPT_EXIT_CODE);
-    return;
   }
-  log(t(joinDoneKey(restart)));
 }

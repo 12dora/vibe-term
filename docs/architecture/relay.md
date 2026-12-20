@@ -421,10 +421,12 @@ user_key_log  type CHECK 追加 'set-relays'、'meta-key'、`rename-node`、`rea
 |---|---|
 | `POST /api/relay/tenants/:tenantId/enrollments` | body `{ id, enroll_pk, authorization, authorization_sig, exp }` → `201 { ok: true }`。与 uplink `relay.enroll.create` 共用创建逻辑：验当前根公钥、`exp` 上限、每租户未使用上限 32（`ENROLLMENT_QUOTA`）、16 条 / 60 s（`ENROLLMENT_RATE_LIMITED`）。同 `id` 同 payload 幂等；同 `id` 不同 payload → 409 `RELAY_ENROLLMENT_CONFLICT` |
 | `POST /api/relay/tenants/:tenantId/enrollments/redeem` | body `{ certificate, cert_sig, pop }`（都 b64url；**不上传 name**）→ `{ tenant_id, relays: [publicUrl], rtc, key_log: [{seq, blob}], has_more }`。`key_log` 是从 seq 1 起、累计不超过 8 MiB 的连续前缀；`has_more: true` 时新 CLI 在提交本机状态前分页 `GET …/keylog`（`from_seq`/`limit`）直到完整。旧 CLI 不翻页，日志超过前缀时会因锚点不在链上而失败（以前整包超过 16 MiB 也会失败） |
-| `GET /api/relay/tenants/:tenantId/enrollments/:enrollPkB64url` | → `{ authorization, authorization_sig, exp, used_at }` |
+| `GET /api/relay/tenants/:tenantId/enrollments/:enrollPkB64url` | → `{ authorization, authorization_sig, exp, used_at, now }` |
 
 lookup 这条路由是必需的：`applyAdmitNode` 硬性要求 `certificate.uid === authorization.uid`，
 而 r3 串里没有 uid，redeem 又是一次性的，加入方必须在造证书之前先读出租户 uid。
+
+查询和兑换均检查加入码有效期。新节点通过中继返回的 `exp` 和 `now` 计算剩余时间，旧中继未返回 `now` 时使用本机时间。等待批准沿用原到期时间，最后查询一次批准结果。未获批准的过期申请需要重新生成加入码。
 
 redeem 校验顺序：令牌 → enrollment 存在且属本租户 → `enroll_pk` 一致 → 未用过 → 未过期 → `cert_sig` →
 PoP（`encodeRedeemPopMessage`，用证书里的 `ed_pk` 验，必填）→ 节点已 revoked 则拒 → 同 node_id 已有不同公钥的行则拒（409 `RELAY_MEMBER_CONFLICT`）→ 新节点查 `maxNodes` 配额 →
