@@ -3,6 +3,7 @@
 // 路由层那条则走 static handler（loader 抛 Response，错误在渲染前就进了 router context）。
 
 import { describe, expect, test } from 'bun:test';
+import { isValidElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   type DataRouter,
@@ -38,6 +39,14 @@ function drive(boundary: AppErrorBoundary, initial: BoundaryState): void {
   };
 }
 
+function renderBoundary(boundary: AppErrorBoundary): string {
+  const element = boundary.render();
+  if (!isValidElement(element)) {
+    throw new Error('AppErrorBoundary.render() did not return a valid React element');
+  }
+  return renderToStaticMarkup(element);
+}
+
 describe('AppErrorBoundary', () => {
   test('子树抛错时换成友好卡片，孩子不再渲染', () => {
     const error = new Error('boom');
@@ -45,7 +54,7 @@ describe('AppErrorBoundary', () => {
 
     const boundary = new AppErrorBoundary({ children: <span data-testid="child" /> });
     drive(boundary, { error, attempt: 0 });
-    const html = renderToStaticMarkup(boundary.render());
+    const html = renderBoundary(boundary);
     expect(html).toContain('data-testid="app-error"');
     expect(html).toContain('appError.title');
     expect(html).toContain('data-testid="app-error-retry"');
@@ -59,7 +68,7 @@ describe('AppErrorBoundary', () => {
     boundary.retry();
 
     expect(boundary.state).toEqual({ error: null, attempt: 1 });
-    const html = renderToStaticMarkup(boundary.render());
+    const html = renderBoundary(boundary);
     expect(html).toContain('data-testid="child"');
     expect(html).not.toContain('data-testid="app-error"');
   });

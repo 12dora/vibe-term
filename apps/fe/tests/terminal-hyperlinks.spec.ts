@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Page, expect, test } from '@playwright/test';
+import { type APIRequestContext, type Page, expect, test } from '@playwright/test';
 import { createLocalDevice, waitForCanvasTerminal } from './helpers/device';
 import { createSinglePaneSession, ensureCleanSession, tmux } from './helpers/tmux';
 
@@ -117,7 +117,7 @@ function writeScript(dir: string, name: string, body: string): string {
 
 async function openSession(
   page: Page,
-  request: Parameters<Parameters<typeof test>[1]>[0]['request'],
+  request: APIRequestContext,
   tag: string
 ): Promise<{ sessionName: string; deviceId: string; sandbox: string }> {
   const sessionName = `vibeterm-e2e-hyperlinks-${tag}-${Date.now()}`;

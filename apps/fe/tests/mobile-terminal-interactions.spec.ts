@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { clickConsoleMoreItem } from './helpers/console-more';
 import { createTwoPaneSession, ensureCleanSession, tmux } from './helpers/tmux';
 import { attachCanonicalCommandCollector } from './helpers/ws-borsh';
@@ -6,7 +6,7 @@ import { attachCanonicalCommandCollector } from './helpers/ws-borsh';
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
 async function swipe(
-  page: Parameters<typeof test>[0]['page'],
+  page: Page,
   selector: string,
   from: { x: number; y: number },
   to: { x: number; y: number },

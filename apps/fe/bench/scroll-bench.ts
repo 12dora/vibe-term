@@ -6,7 +6,7 @@
 //   mesh 拓扑：--mesh <relay-boot state.json> --session <远端 tmux session>
 // 慢速 TUI 探针：tmux -L <socket> new-session -d -s r37slow "python3 scripts/slow-mouse-tui.py 30"
 // 详见 docs/development/performance-hot-paths.md「终端滚动」。
-import { chromium } from 'playwright';
+import { chromium } from '@playwright/test';
 
 type Args = Record<string, string | boolean>;
 const argv = process.argv.slice(2);
