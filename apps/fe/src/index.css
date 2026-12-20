@@ -7,6 +7,11 @@
 @plugin "tailwindcss-animate";
 
 @custom-variant dark (&:is(.dark *));
+@custom-variant short-landscape {
+  @media (min-width: 568px) and (max-height: 525px) {
+    @slot;
+  }
+}
 
 @import "../../../packages/theme/src/tokens.css";
 @import "../../../packages/theme/src/tokens.generated.css";
