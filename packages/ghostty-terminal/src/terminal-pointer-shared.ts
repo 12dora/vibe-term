@@ -170,18 +170,33 @@ export function mouseButtonFromButtons(buttons: number): number | null {
   return null;
 }
 
-export function alternateClickReport(
+export type AlternateMouseCell = { col: number; row: number };
+
+export function alternateMouseCell(
   host: InputBridgeHost,
   point: PointerClientPoint
-): string | null {
+): AlternateMouseCell | null {
   const rect = host.screenBounds();
   if (!rect) return null;
   const x = point.clientX - rect.left;
   const y = point.clientY - rect.top;
   const cell = host.cellDimensions();
-  if (x < 0 || x >= rect.width || y < 0 || y >= rect.height || cell.width <= 0 || cell.height <= 0)
+  if (
+    !(x >= 0 && x < rect.width && y >= 0 && y < rect.height && cell.width > 0 && cell.height > 0)
+  ) {
     return null;
-  const col = Math.min(Math.max(1, host.viewportCols()), Math.floor(x / cell.width) + 1);
-  const row = Math.min(Math.max(1, host.viewportRows()), Math.floor(y / cell.height) + 1);
-  return `\x1b[<0;${col};${row}M\x1b[<0;${col};${row}m`;
+  }
+  return {
+    col: Math.min(Math.max(1, host.viewportCols()), Math.floor(x / cell.width) + 1),
+    row: Math.min(Math.max(1, host.viewportRows()), Math.floor(y / cell.height) + 1),
+  };
+}
+
+export function alternateClickReport(
+  host: InputBridgeHost,
+  point: PointerClientPoint
+): string | null {
+  const cell = alternateMouseCell(host, point);
+  if (!cell) return null;
+  return `\x1b[<0;${cell.col};${cell.row}M\x1b[<0;${cell.col};${cell.row}m`;
 }

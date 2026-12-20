@@ -155,7 +155,11 @@ function createHarness(
   };
 }
 
-function wheel(deltaX: number, deltaY: number): GhosttyViewportGesture {
+function wheel(
+  deltaX: number,
+  deltaY: number,
+  overrides: Partial<GhosttyViewportGesture> = {}
+): GhosttyViewportGesture {
   return {
     source: 'wheel',
     deltaX,
@@ -167,6 +171,7 @@ function wheel(deltaX: number, deltaY: number): GhosttyViewportGesture {
     ctrlKey: false,
     altKey: false,
     metaKey: false,
+    ...overrides,
   };
 }
 
@@ -889,8 +894,121 @@ test('备用屏只向明确支持滚轮的前台应用发送纵向 SGR，切换�
   enabled = false;
   h.bridge.handleViewportGesture(wheel(0, 32));
   h.clock.advance(50);
-  expect(h.emitted).toEqual(['\x1b[<64;1;1M']);
+  expect(h.emitted).toEqual(['\x1b[<64;5;2M']);
   expect(h.scrolled).toEqual([]);
+});
+
+describe('备用屏滚轮坐标（alternateMouse）', () => {
+  test('不同位置重复上下滚轮与多行上报均携带真实 1-based 坐标并受视口行数上限约束', () => {
+    const h = createHarness(new Set([1049]), undefined, { alternateMouse: () => true });
+
+    expect(
+      h.bridge.handleViewportGesture(wheel(0, -CELL_HEIGHT, { clientX: 90, clientY: 80 }))
+    ).toBeTrue();
+    h.clock.advance(20);
+    expect(
+      h.bridge.handleViewportGesture(wheel(0, -CELL_HEIGHT * 3, { clientX: 275, clientY: 195 }))
+    ).toBeTrue();
+    h.clock.advance(20);
+    expect(
+      h.bridge.handleViewportGesture(wheel(0, CELL_HEIGHT, { clientX: 450, clientY: 320 }))
+    ).toBeTrue();
+    h.clock.advance(20);
+    expect(
+      h.bridge.handleViewportGesture(wheel(0, CELL_HEIGHT * 40, { clientX: 90, clientY: 80 }))
+    ).toBeTrue();
+
+    expect(h.emitted).toEqual([
+      '\x1b[<64;11;6M',
+      '\x1b[<64;31;13M'.repeat(3),
+      '\x1b[<65;51;21M',
+      '\x1b[<65;11;6M'.repeat(24),
+    ]);
+    expect(h.scrolled).toEqual([]);
+  });
+
+  test('按屏幕偏移、小数 cell 尺寸、视口夹取与亚格累积生成与备用屏单击一致的坐标', () => {
+    const h = createHarness(new Set([1049]), undefined, {
+      alternateMouse: () => true,
+      screenBounds: () => ({ left: 100, top: 50, width: 690, height: 375 }),
+      cellDimensions: () => ({ width: 8.5, height: 15.5 }),
+      viewportCols: () => 80,
+      viewportRows: () => 24,
+    });
+
+    expect(
+      h.bridge.handleViewportGesture(wheel(0, -15.5, { clientX: 100, clientY: 50 }))
+    ).toBeTrue();
+    h.clock.advance(20);
+    expect(h.bridge.handleViewportGesture(wheel(0, -8, { clientX: 699, clientY: 88 }))).toBeTrue();
+    expect(h.emitted).toEqual(['\x1b[<64;1;1M']);
+    expect(h.bridge.handleViewportGesture(wheel(0, -8, { clientX: 699, clientY: 88 }))).toBeTrue();
+    h.clock.advance(20);
+    expect(h.bridge.handleViewportGesture(wheel(0, 32, { clientX: 788, clientY: 424 }))).toBeTrue();
+
+    expect(h.emitted).toEqual([
+      '\x1b[<64;1;1M',
+      '\x1b[<64;71;3M',
+      '\x1b[<65;80;24M\x1b[<65;80;24M',
+    ]);
+  });
+
+  test('越界、缺失布局、非法 cell、禁用输入、主屏与原生跟踪均受守卫保护', () => {
+    const bounds = createHarness(new Set([1049]), undefined, {
+      alternateMouse: () => true,
+      screenBounds: () => ({ left: 100, top: 50, width: 690, height: 375 }),
+      cellDimensions: () => ({ width: 8.5, height: 15.5 }),
+    });
+    expect(
+      bounds.bridge.handleViewportGesture(wheel(0, -10, { clientX: 200, clientY: 100 }))
+    ).toBeTrue();
+    for (const point of [
+      { clientX: 99, clientY: 50 },
+      { clientX: 790, clientY: 50 },
+      { clientX: 100, clientY: 49 },
+      { clientX: 100, clientY: 425 },
+    ]) {
+      expect(bounds.bridge.handleViewportGesture(wheel(0, -CELL_HEIGHT, point))).toBeTrue();
+    }
+    expect(
+      bounds.bridge.handleViewportGesture(wheel(0, -10, { clientX: 200, clientY: 100 }))
+    ).toBeTrue();
+    bounds.clock.advance(50);
+    expect(bounds.emitted).toEqual([]);
+
+    const noBounds = createHarness(new Set([1049]), undefined, {
+      alternateMouse: () => true,
+      screenBounds: () => null,
+    });
+    expect(noBounds.bridge.handleViewportGesture(wheel(0, -CELL_HEIGHT))).toBeTrue();
+    expect(noBounds.emitted).toEqual([]);
+
+    const badCell = createHarness(new Set([1049]), undefined, {
+      alternateMouse: () => true,
+      cellDimensions: () => ({ width: 0, height: CELL_HEIGHT }),
+    });
+    expect(badCell.bridge.handleViewportGesture(wheel(0, -CELL_HEIGHT))).toBeTrue();
+    expect(badCell.emitted).toEqual([]);
+
+    const disabled = createHarness(new Set([1049]), undefined, {
+      alternateMouse: () => true,
+      isInputDisabled: () => true,
+    });
+    expect(disabled.bridge.handleViewportGesture(wheel(0, -CELL_HEIGHT))).toBeTrue();
+    expect(disabled.emitted).toEqual([]);
+
+    const shell = createHarness(new Set(), undefined, { alternateMouse: () => true });
+    expect(shell.bridge.handleViewportGesture(wheel(0, CELL_HEIGHT))).toBeTrue();
+    expect(shell.scrolled).toEqual([1]);
+    expect(shell.emitted).toEqual([]);
+
+    const native = createHarness(new Set([1049, 1000, 1006]), undefined, {
+      alternateMouse: () => true,
+    });
+    expect(native.bridge.handleViewportGesture(wheel(0, -CELL_HEIGHT))).toBeTrue();
+    expect(native.mouseCalls.length).toBe(1);
+    expect(native.emitted).toEqual(['mouse:4']);
+  });
 });
 
 describe('备用屏左键单击（alternateMouse）', () => {
@@ -923,10 +1041,10 @@ describe('备用屏左键单击（alternateMouse）', () => {
     h.bridge.handleViewportGesture(wheel(0, -CELL_HEIGHT));
     h.clock.advance(4);
     h.bridge.handleViewportGesture(wheel(0, CELL_HEIGHT));
-    expect(h.emitted).toEqual(['\x1b[<64;1;1M']);
+    expect(h.emitted).toEqual(['\x1b[<64;5;2M']);
 
     expect(h.bridge.emitAlternateMouseClick({ clientX: 18, clientY: 32 })).toBeTrue();
-    expect(h.emitted).toEqual(['\x1b[<64;1;1M', '\x1b[<65;1;1M', '\x1b[<0;3;3M\x1b[<0;3;3m']);
+    expect(h.emitted).toEqual(['\x1b[<64;5;2M', '\x1b[<65;5;2M', '\x1b[<0;3;3M\x1b[<0;3;3m']);
   });
 
   test('主屏、原生上报、禁用 stdin 与切换程序后都不发备用屏单击', () => {

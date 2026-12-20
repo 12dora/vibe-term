@@ -1,3 +1,4 @@
+import type { AlternateMouseCell } from './terminal-pointer-shared';
 import type { GhosttyViewportGesture } from './types';
 export const WHEEL_DELTA_MODE_PIXEL = 0;
 export const WHEEL_DELTA_MODE_LINE = 1;
@@ -116,7 +117,13 @@ export function horizontalWheelPixels(
   return raw;
 }
 
-export function alternateWheelReport(lines: number, rows: number): string {
-  const sequence = lines < 0 ? '\x1b[<64;1;1M' : '\x1b[<65;1;1M';
-  return sequence.repeat(Math.min(Math.abs(lines), rows));
+export function alternateWheelReport(
+  lines: number,
+  rows: number,
+  cell: AlternateMouseCell
+): string {
+  const count = Math.min(Math.abs(lines), Math.max(0, rows));
+  if (count === 0) return '';
+  const button = lines < 0 ? 64 : 65;
+  return `\x1b[<${button};${cell.col};${cell.row}M`.repeat(count);
 }

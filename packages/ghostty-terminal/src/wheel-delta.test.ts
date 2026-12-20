@@ -7,6 +7,7 @@ import {
   WHEEL_DELTA_MODE_PAGE,
   WHEEL_DELTA_MODE_PIXEL,
   type WheelAccumulator,
+  alternateWheelReport,
   consumeWheelDelta,
   createWheelAccumulator,
   resolveWheelAxes,
@@ -199,5 +200,14 @@ describe('consumeWheelDelta 与抽取前实现等价', () => {
       expect(actual).toBe(legacyConsume(delta, 16, deltaMode, 24, legacy));
       expect(accumulator.pixels).toBeCloseTo(legacy.remainder, 10);
     }
+  });
+});
+
+describe('alternateWheelReport', () => {
+  test('按方向和真实 1-based 坐标生成全部行，并受行数上限约束', () => {
+    expect(alternateWheelReport(-2, 24, { col: 11, row: 6 })).toBe('\x1b[<64;11;6M\x1b[<64;11;6M');
+    expect(alternateWheelReport(3, 2, { col: 71, row: 3 })).toBe('\x1b[<65;71;3M\x1b[<65;71;3M');
+    expect(alternateWheelReport(0, 24, { col: 11, row: 6 })).toBe('');
+    expect(alternateWheelReport(-2, 0, { col: 11, row: 6 })).toBe('');
   });
 });

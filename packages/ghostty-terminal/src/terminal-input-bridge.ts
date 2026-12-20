@@ -32,7 +32,7 @@ import {
   createMouseInputState,
 } from './terminal-pointer';
 import { resetPointerGesture, resetReportedPointerGesture } from './terminal-pointer-gesture';
-import { alternateClickReport } from './terminal-pointer-shared';
+import { alternateClickReport, alternateMouseCell } from './terminal-pointer-shared';
 import type {
   GhosttyCellDimensions,
   GhosttyTerminalModeSnapshot,
@@ -404,16 +404,16 @@ export class TerminalInputBridge {
 
   // 备用屏没有本地历史。只有明确支持的应用才发滚轮，不合成方向键。
   private alternateScroll(gesture: GhosttyViewportGesture, deltaY: number): boolean {
-    if (
-      gesture.source !== 'wheel' ||
-      this.host.isInputDisabled() ||
-      !this.host.alternateMouse?.()
-    ) {
+    const cell =
+      gesture.source === 'wheel' && !this.host.isInputDisabled() && this.host.alternateMouse?.()
+        ? alternateMouseCell(this.host, gesture)
+        : null;
+    if (!cell) {
       this.wheel.y.pixels = 0;
       return true;
     }
     const lines = this.gestureToLines(gesture, deltaY);
-    if (lines) this.mouseReports.push(alternateWheelReport(lines, this.host.viewportRows()));
+    if (lines) this.mouseReports.push(alternateWheelReport(lines, this.host.viewportRows(), cell));
     return true;
   }
 
