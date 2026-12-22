@@ -10,6 +10,7 @@ import { type GraphOptions, affectedFiles } from './unit-graph';
 import { loadSources } from './unit-imports';
 import { SCAN_ROOTS, bareResolver, loadPackages, packageDirOf } from './unit-packages';
 import {
+  RECORD_REL,
   type RunRecord,
   type Save,
   failedUnits,
@@ -54,6 +55,7 @@ export type Options = {
   list: boolean;
   jobs?: number;
   base?: string;
+  units?: TestTarget[];
 };
 
 const TESTQ_MAX_WORKERS = 12;
@@ -79,6 +81,10 @@ const VALUED: Record<string, (opts: Options, raw: string | undefined) => void> =
     const jobs = Number(raw);
     if (!Number.isInteger(jobs) || jobs < 1) throw new Error(`--jobs 需要正整数，收到 ${raw}`);
     opts.jobs = jobs;
+  },
+  '--units': (opts, raw) => {
+    if (!raw) throw new Error('--units 需要目标 JSON');
+    opts.units = JSON.parse(raw) as TestTarget[];
   },
 };
 
@@ -138,28 +144,48 @@ function everything(reason: string): Selected[] {
   return TARGETS.map((target) => ({ target, reasons: [reason] }));
 }
 
-type Plan = { items: Selected[]; note?: string; units?: TestTarget[] };
+type Plan = { items: Selected[]; note?: string; units?: TestTarget[]; full?: boolean };
 
 function plan(opts: Options): Plan {
+  if (opts.units) {
+    return {
+      items: opts.units.map((target) => ({ target, reasons: ['指定目标'] })),
+      units: opts.units,
+    };
+  }
   if (opts.failed) {
     const record = readRecord();
     if (!record) throw new Error('没有上次运行记录，先运行 bun run test:unit 或 test:changed');
     const units = failedUnits(record);
     return { items: units.map((target) => ({ target, reasons: ['上次运行失败'] })), units };
   }
-  if (!opts.changed) return { items: everything('全量') };
+  if (!opts.changed) return { items: everything('全量'), full: true };
   const files = collectChangedFiles(opts.base);
   const picked = selectTargets(TARGETS, files, selectionContext());
   if (picked !== FULL) return { items: picked };
   const triggers = files.filter(isFullTrigger).join('、');
-  return { items: everything('全量'), note: `全局文件改动，全量运行：${triggers}` };
+  return { items: everything('全量'), note: `全局文件改动，全量运行：${triggers}`, full: true };
 }
 
-function reexecUnderTestq(want: number): never {
-  const cmd = [process.execPath, process.argv[1], ...process.argv.slice(2)];
-  const args = ['run', '--want', String(want), '--mem-per', '600', '--label', 'vibe-term unit'];
-  const result = spawnSync('testq', [...args, '--', ...cmd], { stdio: 'inherit' });
-  process.exit(result.status ?? 1);
+// 经 testq auto 调度到测试机或本机；命令以 bun 开头，远端缺 node_modules 时自动安装依赖。
+function reexecUnderTestq(want: number, units?: TestTarget[]): number {
+  const inner = ['bun', 'scripts/ci/unit-tests.ts'];
+  if (units) inner.push('--units', JSON.stringify(units));
+  const args = [
+    'auto',
+    '--want',
+    String(want),
+    '--mem-per',
+    '600',
+    '--label',
+    'vibe-term unit',
+    '--fetch',
+    RECORD_REL,
+    '--',
+    ...inner,
+  ];
+  const result = spawnSync('testq', args, { cwd: ROOT, stdio: 'inherit' });
+  return result.status ?? 1;
 }
 
 function report(results: RunRecord['results']): boolean {
@@ -173,7 +199,7 @@ function report(results: RunRecord['results']): boolean {
 
 async function main(): Promise<void> {
   const opts = parseArgs(process.argv.slice(2));
-  const { items, note, units } = plan(opts);
+  const { items, note, units, full } = plan(opts);
   if (items.length === 0) {
     console.log(opts.failed ? '上次运行没有失败目标' : '无需测试');
     return;
@@ -184,9 +210,18 @@ async function main(): Promise<void> {
     return;
   }
   const parallelUnits = units ?? items.flatMap((i) => unitsOf(i, true));
-  const useTestq = parallelUnits.length > 1 && Boolean(Bun.which('testq'));
+  const useTestq = Boolean(Bun.which('testq'));
   if (needsTestqGrant(opts, process.env, useTestq)) {
-    reexecUnderTestq(Math.min(TESTQ_MAX_WORKERS, parallelUnits.length));
+    const prev = opts.failed ? readRecord() : undefined;
+    const status = reexecUnderTestq(
+      Math.min(TESTQ_MAX_WORKERS, parallelUnits.length),
+      full ? undefined : parallelUnits
+    );
+    if (opts.failed && prev) {
+      const fetched = readRecord();
+      if (fetched) writeRecord(mergeRecord(prev, fetched));
+    }
+    process.exit(status);
   }
   const jobs = resolveJobs(opts, process.env);
   const all = units ?? (jobs > 1 ? parallelUnits : items.flatMap((i) => unitsOf(i, false)));

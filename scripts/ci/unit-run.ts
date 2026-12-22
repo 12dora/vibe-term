@@ -14,7 +14,8 @@ export type RunRecord = { at: string; jobs: number; results: UnitResult[] };
 export type Save = (results: readonly UnitResult[]) => void;
 type Settle = (index: number, result: UnitResult) => void;
 
-export const RECORD_PATH = join(ROOT, 'node_modules/.cache/vibeterm-unit/last.json');
+export const RECORD_REL = 'node_modules/.cache/vibeterm-unit/last.json';
+export const RECORD_PATH = join(ROOT, RECORD_REL);
 const PROGRESS_EVERY = 25;
 
 type Outcome = { code: number; output: string };

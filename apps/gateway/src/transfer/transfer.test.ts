@@ -557,7 +557,7 @@ describe('transfer routes on the virtual home root', () => {
     const granted = (await dispatch('POST', '/api/transfer/grants', {
       fromNodeId: NODE_A,
       destRootId: VIRTUAL_HOME_ROOT_ID,
-      destPath: destDir,
+      destPath: '/usr', // 临时目录可能就在 HOME 里
     })) as Response;
     expect(granted.status).toBe(400);
     expect(await granted.json()).toMatchObject({ code: 'outside_roots' });
