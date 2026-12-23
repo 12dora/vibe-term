@@ -67,7 +67,7 @@ describe('TURN 一行', () => {
   });
 
   test('成员探测部分失败时那一截变黄，全失败变红', () => {
-    expect(render({ membersProbe: { ok: 1, total: 3, updatedAt: 1 } })).toContain('text-amber-600');
+    expect(render({ membersProbe: { ok: 1, total: 3, updatedAt: 1 } })).toContain('text-warning');
     expect(render({ membersProbe: { ok: 0, total: 3, updatedAt: 1 } })).toContain(
       'text-destructive'
     );

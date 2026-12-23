@@ -7,11 +7,11 @@ import type { DeviceConnectionStatus } from '../device-connection';
 export function deviceStatusDotClass(status: DeviceConnectionStatus): string {
   switch (status) {
     case 'connected':
-      return 'bg-success';
+      return 'bg-success-fill';
     case 'connecting':
     case 'reconnecting':
     case 'error':
-      return 'bg-warning';
+      return 'bg-warning-fill';
     default:
       return 'bg-muted-foreground/50';
   }

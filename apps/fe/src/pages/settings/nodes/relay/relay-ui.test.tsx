@@ -136,7 +136,7 @@ describe('RelayRows 渲染', () => {
   test('状态点带可读标签：在线绿、离线红', () => {
     const online = renderToStaticMarkup(<RelayRows relays={[link({ attached: true })]} />);
     expect(online).toContain('aria-label="relay.tenant.strip.online"');
-    expect(online).toContain('bg-emerald-500');
+    expect(online).toContain('bg-success-fill');
     const offline = renderToStaticMarkup(
       <RelayRows relays={[link({ attached: true, online: false })]} />
     );

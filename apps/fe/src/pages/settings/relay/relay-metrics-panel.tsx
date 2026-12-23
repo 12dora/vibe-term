@@ -59,7 +59,7 @@ export function RelayMetricsHeaderStrip({
     >
       <span className="flex items-center gap-1.5 font-medium text-foreground">
         <span
-          className={`size-2 rounded-full ${stale ? 'bg-warning' : 'bg-success'}`}
+          className={`size-2 rounded-full ${stale ? 'bg-warning-fill' : 'bg-success-fill'}`}
           aria-hidden
         />
         {t(stale ? 'relay.metrics.stale' : 'relay.metrics.header.running')}

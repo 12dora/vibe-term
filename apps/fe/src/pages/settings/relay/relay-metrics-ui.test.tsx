@@ -524,7 +524,7 @@ describe('RelayMetricsHeaderStrip', () => {
     const html = renderToStaticMarkup(
       <RelayMetricsHeaderStrip version="1.1.27" uptimeMs={90_000_000} tenants={2} stale={false} />
     );
-    expect(html).toContain('bg-success');
+    expect(html).toContain('bg-success-fill');
     expect(html).toContain('relay.metrics.header.running');
     expect(html).toContain('data-testid="relay-metrics-version"');
     expect(html).toContain('data-testid="relay-metrics-uptime"');
@@ -535,7 +535,7 @@ describe('RelayMetricsHeaderStrip', () => {
     const html = renderToStaticMarkup(
       <RelayMetricsHeaderStrip version="1.1.27" uptimeMs={1000} tenants={0} stale />
     );
-    expect(html).toContain('bg-warning');
+    expect(html).toContain('bg-warning-fill');
     expect(html).toContain('relay.metrics.stale');
   });
 });

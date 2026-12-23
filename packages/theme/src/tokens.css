@@ -86,6 +86,10 @@
   --success-soft: color-mix(in oklab, var(--success) 10%, transparent);
   --warning: #92400e;
   --warning-soft: color-mix(in oklab, var(--warning) 10%, transparent);
+
+  /* 圆点、图表线条等色块，明暗同值；不用于文字 */
+  --success-fill: #10b981;
+  --warning-fill: #f59e0b;
 }
 
 .dark {

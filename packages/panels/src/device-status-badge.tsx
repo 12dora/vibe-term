@@ -7,7 +7,7 @@ import { buildDeviceErrorBadge } from './device-status-badge-model';
 
 const TONE_CLASS = {
   error: 'border-red-400/40 bg-red-500/10 text-red-700 dark:text-red-300',
-  warning: 'border-amber-400/40 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+  warning: 'border-warning/40 bg-warning-soft text-warning',
 } as const;
 
 interface DeviceStatusBadgeProps {
@@ -26,7 +26,7 @@ export function DeviceStatusBadge({ deviceId, className }: DeviceStatusBadgeProp
         variant="outline"
         title={reconnecting.message}
         className={cn(
-          'h-5 gap-1 border-amber-400/40 bg-amber-500/10 px-1.5 text-[10px] font-normal text-amber-700 dark:text-amber-300',
+          'h-5 gap-1 border-warning/40 bg-warning-soft px-1.5 text-[10px] font-normal text-warning',
           className
         )}
       >

@@ -11,7 +11,7 @@ describe('TONE_CLASS', () => {
 
   test('同一档在各表面取同一个令牌', () => {
     expect(TONE_CLASS.badge.ok).toContain('text-success');
-    expect(TONE_CLASS.dot.ok).toBe('bg-success');
+    expect(TONE_CLASS.dot.ok).toBe('bg-success-fill');
     expect(TONE_CLASS.text.ok).toBe('text-success');
     expect(TONE_CLASS.badge.warn).toContain('text-warning');
     expect(TONE_CLASS.chip.warn).toContain('text-warning');

@@ -10,7 +10,7 @@ export const TONE_CLASS = {
     muted: 'border-border text-muted-foreground',
   },
   dot: {
-    ok: 'bg-success',
+    ok: 'bg-success-fill',
     blocked: 'bg-destructive',
     muted: 'bg-muted-foreground/40',
   },

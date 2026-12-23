@@ -85,7 +85,7 @@ describe('<StatTile />', () => {
   test('tone 落在 data 属性与数值配色上', () => {
     const html = renderToStaticMarkup(<StatTile label="延迟" value="900" tone="warning" />);
     expect(html).toContain('data-tone="warning"');
-    expect(html).toContain('text-amber-600');
+    expect(html).toContain('text-warning');
   });
 
   test('缺省 tone 是 default，数值不额外着色', () => {

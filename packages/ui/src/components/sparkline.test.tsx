@@ -151,7 +151,7 @@ describe('<Sparkline />', () => {
 
   test('tone 映射到色彩类', () => {
     expect(renderToStaticMarkup(<Sparkline values={[1, 2]} tone="success" />)).toContain(
-      'text-emerald-500'
+      'text-success-fill'
     );
     expect(renderToStaticMarkup(<Sparkline values={[1, 2]} tone="destructive" />)).toContain(
       'text-destructive'
@@ -169,7 +169,7 @@ describe('<Sparkline />', () => {
         height={20}
       />
     );
-    expect(html).toContain('text-emerald-500');
+    expect(html).toContain('text-success-fill');
     expect(html).toContain('text-sky-500');
     // 第二条线的峰值是共同上限的一半，落在画布中段而不是顶边。
     expect(html).toContain('L100,10');

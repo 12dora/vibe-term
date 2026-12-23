@@ -12,8 +12,8 @@ export type SparklineTone = 'default' | 'accent' | 'success' | 'warning' | 'dest
 const TONE_CLASS: Record<SparklineTone, string> = {
   default: 'text-[color:var(--chart-1,var(--primary))]',
   accent: 'text-sky-500',
-  success: 'text-emerald-500',
-  warning: 'text-amber-500',
+  success: 'text-success-fill',
+  warning: 'text-warning-fill',
   destructive: 'text-destructive',
   muted: 'text-muted-foreground',
 };

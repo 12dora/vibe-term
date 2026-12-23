@@ -26,11 +26,11 @@ interface TrendChartProps {
 function toneDot(tone: SparklineTone): string {
   switch (tone) {
     case 'success':
-      return 'bg-emerald-500';
+      return 'bg-success-fill';
     case 'accent':
       return 'bg-sky-500';
     case 'warning':
-      return 'bg-amber-500';
+      return 'bg-warning-fill';
     case 'destructive':
       return 'bg-destructive';
     case 'muted':

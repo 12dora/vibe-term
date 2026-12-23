@@ -61,8 +61,10 @@
   --color-destructive: var(--destructive);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
+  --color-success-fill: var(--success-fill);
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
+  --color-warning-fill: var(--warning-fill);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
