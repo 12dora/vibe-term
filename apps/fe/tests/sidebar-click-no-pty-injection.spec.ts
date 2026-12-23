@@ -1,19 +1,16 @@
 import { type Page, expect, test } from '@playwright/test';
-import { createTwoPaneSession, ensureCleanSession, tmux } from './helpers/tmux';
+import {
+  FULLSCREEN_TUI_MARKER,
+  launchFullscreenTui,
+  openSettledPane,
+} from './helpers/fullscreen-tui';
+import { createTwoPaneSession, ensureCleanSession } from './helpers/tmux';
 import {
   KIND,
   attachCanonicalCommandCollector,
   decodeEnvelope,
   isGatewayWsUrl,
 } from './helpers/ws-borsh';
-
-function launchVimWithMouse(paneId: string): void {
-  tmux(`send-keys -t ${paneId} C-c`);
-  tmux(`send-keys -t ${paneId} -l 'clear'`);
-  tmux(`send-keys -t ${paneId} C-m`);
-  tmux(`send-keys -t ${paneId} -l 'vim -Nu NONE -n -c "set mouse=a"'`);
-  tmux(`send-keys -t ${paneId} C-m`);
-}
 
 async function readVisibleTerminalText(page: Page): Promise<string> {
   return page.evaluate(() => {
@@ -37,13 +34,8 @@ test('desktop: sidebar new-window click does not inject SGR mouse sequences into
 }) => {
   const sessionName = `vibeterm-e2e-sidebar-no-inject-${Date.now()}`;
   const { paneIds, windowId } = createTwoPaneSession(sessionName);
-  const vimPaneId = paneIds[1] ?? paneIds[0];
-  expect(vimPaneId).toBeTruthy();
-  launchVimWithMouse(vimPaneId);
-
-  await expect
-    .poll(() => tmux(`display-message -p -t ${vimPaneId} '#{alternate_on}'`), { timeout: 20_000 })
-    .toBe('1');
+  const tuiPaneId = paneIds[1] ?? paneIds[0];
+  expect(tuiPaneId).toBeTruthy();
 
   const name = `e2e-sidebar-no-inject-${Date.now()}`;
   const createRes = await request.post('/api/devices', {
@@ -52,7 +44,7 @@ test('desktop: sidebar new-window click does not inject SGR mouse sequences into
   expect(createRes.ok()).toBeTruthy();
   const created = (await createRes.json()) as { device: { id: string } };
   const deviceId = created.device.id;
-  const vimPath = `/devices/${deviceId}/windows/${windowId}/panes/${encodeURIComponent(vimPaneId ?? '')}`;
+  const tuiPath = `/devices/${deviceId}/windows/${windowId}/panes/${encodeURIComponent(tuiPaneId ?? '')}`;
 
   // 终端输入走 canonical TerminalInput：侧栏点击不得把 SGR 鼠标序列灌进 pty
   const commands = attachCanonicalCommandCollector(page);
@@ -74,9 +66,11 @@ test('desktop: sidebar new-window click does not inject SGR mouse sequences into
   });
 
   try {
-    await page.goto(vimPath);
-    await expect(page.locator('.xterm').first()).toBeVisible({ timeout: 20_000 });
-    await expect.poll(() => readVisibleTerminalText(page), { timeout: 20_000 }).toContain('~');
+    await openSettledPane(page, tuiPath, tuiPaneId);
+    await launchFullscreenTui(tuiPaneId);
+    await expect
+      .poll(() => readVisibleTerminalText(page), { timeout: 20_000 })
+      .toContain(FULLSCREEN_TUI_MARKER);
 
     await page.waitForTimeout(500);
     commands.reset();

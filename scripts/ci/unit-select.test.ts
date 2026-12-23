@@ -247,6 +247,7 @@ describe('selectTargets', () => {
       'bunfig.toml',
       'scripts/test/preload.ts',
       'scripts/test/kdf-preload.ts',
+      'scripts/test/memory-db-preload.ts',
       'scripts/ci/unit-tests.ts',
       'scripts/ci/unit-select.ts',
       'scripts/ci/unit-graph.ts',

@@ -182,6 +182,8 @@ export default defineConfig(({ mode }) => {
     : [];
 
   return {
+    // e2e 分片在同一工作树并行时各用一份依赖预构建缓存
+    cacheDir: process.env.VIBETERM_E2E_VITE_CACHE_DIR,
     plugins: [
       katexWoff2Only(),
       tailwindcss(),

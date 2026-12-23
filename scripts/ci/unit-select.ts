@@ -25,6 +25,7 @@ const FULL_FILES = new Set([
   'bunfig.toml',
   'scripts/test/preload.ts',
   'scripts/test/kdf-preload.ts',
+  'scripts/test/memory-db-preload.ts',
 ]);
 // 运行器自身（unit-*.ts，不含测试文件）：改动后无法信任增量选择。
 const RUNNER_FILE = /^scripts\/ci\/unit-[^/]+(?<!\.test)\.ts$/;

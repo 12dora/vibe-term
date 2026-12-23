@@ -158,7 +158,8 @@ describe('远端删除：脚本走 stdin', () => {
     expect(codes.every((code) => code === 'ok')).toBe(true);
     for (const path of paths) expect(gone(path)).toBe(true);
     expect(existsSync(join(root, 'keep'))).toBe(true);
-  });
+    // 每项要 fork 数个进程，空闲机器上约 2 s，满载时会超过默认的 5 s
+  }, 30_000);
 
   test("文件名含 '、$、反引号、前导 -、空格与中间换行，原样删除且不波及邻居", async () => {
     const root = sandbox();

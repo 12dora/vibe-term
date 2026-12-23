@@ -145,21 +145,28 @@ describe('ResumableSink append mode', () => {
     const dir = tempDir();
     const sink = new ResumableSink();
     const d: SinkDescriptor = { destPath: join(dir, 'pkg.tgz') };
-    const body = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(payload(64));
+    const secondPull = Promise.withResolvers<void>();
+    let pulls = 0;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulls += 1;
+          if (pulls === 1) controller.enqueue(payload(64));
+          else secondPull.resolve();
+        },
       },
-    });
-    const holder: { cancel: (() => void) | null } = { cancel: null };
+      { highWaterMark: 0 }
+    );
+    const registered = Promise.withResolvers<() => void>();
     const pending = sink.write(d, body, {
       offset: 0,
       contentLength: 1024,
-      registerCancel: (fn) => {
-        holder.cancel = fn;
-      },
+      registerCancel: registered.resolve,
     });
-    await Bun.sleep(1);
-    holder.cancel?.();
+    const cancel = await registered.promise;
+    // 第二次 pull 说明首块已落盘、写入方正挂在读上
+    await secondPull.promise;
+    cancel();
     expect(await pending).toEqual({ ok: false, code: 'aborted' });
     expect(existsSync(partPathOf(d))).toBe(true);
   });

@@ -323,7 +323,7 @@ export const ENTRIES: AffectedEntry[] = [
   },
   {
     name: 'login-page',
-    owners: ['apps/fe/src/pages/LoginPage.tsx'],
+    owners: ['apps/fe/src/pages/LoginPage.tsx', 'apps/fe/src/pages/login/**'],
     specs: [
       'mesh-login.spec.ts',
       'mesh-passkey.spec.ts',

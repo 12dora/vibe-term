@@ -422,13 +422,14 @@ export class ManualClock {
 }
 
 /**
- * 让已排队的微任务与宏任务跑完。`Response.json()` 会跨若干个 tick，
- * 光排微任务不够，这里用真实 `setTimeout(0)` 让出事件循环。
+ * 让已排队的微任务与宏任务跑完。`Response.json()` 会跨若干个 tick，光排微任务不够；
+ * 用 `setImmediate` 而不是 `setTimeout(0)`：后者每次至少等 1 ms 定时器精度，步进上千次的用例
+ * 耗时会随机器负载膨胀到超时，超时后仍在跑的循环还会污染后续用例共用的熔断表。
  */
 export function flush(times = 3): Promise<void> {
   let chain = Promise.resolve();
   for (let i = 0; i < times; i++) {
-    chain = chain.then(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    chain = chain.then(() => new Promise<void>((resolve) => setImmediate(resolve)));
   }
   return chain;
 }

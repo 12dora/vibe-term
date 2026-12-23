@@ -1,6 +1,6 @@
 # 单测入口与改动选择
 
-说明 `scripts/ci/unit-tests.ts`（`test:unit` / `test:changed` / `test:failed`）如何选测试、如何切进程，面向改运行器或排查「为什么跑了 / 没跑某个测试」的开发者。
+说明 `scripts/ci/unit-tests.ts`（`test:unit` / `test:changed` / `test:failed`）如何选测试、如何切进程，以及 e2e 全量入口 `test:e2e:all`，面向改运行器或排查「为什么跑了 / 没跑某个测试」的开发者。
 
 ## 命令
 
@@ -14,7 +14,7 @@
 
 ## 选择规则
 
-1. **全量触发**：`bun.lock`、根 `package.json` / `tsconfig.json` / `bunfig.toml` / `biome.json`、`scripts/test/preload.ts`、`scripts/test/kdf-preload.ts`、运行器自身 `scripts/ci/unit-*.ts`（不含其测试文件）。
+1. **全量触发**：`bun.lock`、根 `package.json` / `tsconfig.json` / `bunfig.toml` / `biome.json`、`scripts/test/preload.ts`、`scripts/test/kdf-preload.ts`、`scripts/test/memory-db-preload.ts`、运行器自身 `scripts/ci/unit-*.ts`（不含其测试文件）。
 2. **文件级反向导入图**：扫描全部 workspace 包与根 `scripts/` 的 ts/tsx（正则，不解析 AST），边包括：
    - 相对导入、`export … from`、动态 `import()`、`require`、`mock.module`；
    - 按路径引用：`resolve/join(<本文件目录>, '…', '…')`（`import.meta.dir`、`import.meta.dirname`、`dirname(fileURLToPath(import.meta.url))`，全部字面量参数依次拼接）、`new URL('…', import.meta.url)`、`` `${import.meta.dir}/…` ``；测试文件里 `./`、`../` 开头且带具体路径段的字符串字面量也算。指向文件的只精确匹配，指向目录（含 `.css`、`.json` 等非 ts 资源、迁移目录）的按前缀匹配，目录不会塌缩成其 `index.ts`；
@@ -39,3 +39,15 @@
 - 正则扫描看不到非测试文件里经变量拼出的路径（如 gateway `version.ts` 的 `resolve(dir, '../../../../packages/app/package.json')`）和子进程按命令行拉起的入口；测试经 helper 间接扫描仓库时守卫也看不到。这类依赖漏选时由 CI 全量兜底，必要时改成 `resolve(import.meta.dir, '…')` 形式或登记 `SCAN_ROOTS`。
 - 枢纽文件（barrel `index.ts`、`mesh-egress.ts` 一类）的闭包天然很大，选中数会接近按目录选。
 - 新增跨包读取文件的测试（或改动 `SCAN_ROOTS`）时，提交前单独跑一次 `bun test scripts/ci/unit-graph.test.ts`：它的守卫只在全量运行时才会被选中。
+
+## e2e 全量（`test:e2e:all`）
+
+`bun run test:e2e:all [--shards N] [--jobs N] [-- <playwright 参数>]`（`apps/fe/scripts/e2e-all.ts`）用于发版前跑完整 Playwright 用例：
+
+- **分片**：standalone 用例默认切 8 片，`mesh-*` 单独一片。每片由 `apps/fe/scripts/e2e-shard.ts` 执行。
+- **调度**：PATH 上有 `testq` 时每片各自经 `testq auto` 排队；没有则在本机并行，并行度按核数折算。`--jobs N` 限制同时执行的片数。
+- **隔离**：每片独占端口段、`TMUX_TMPDIR`、数据库、vite 预构建缓存与产物目录，同一工作树可并行；会清掉 `CI`，失败不自动重试。mesh 分片用 `flock` 全机串行（没有 `flock` 时不加锁）。
+- **浏览器**：没装当前 Playwright 锁定的 headless Chromium 时，改用本机版本最接近的一份（`e2e-browser.ts`），不下载；一份都没有则报错并给出安装命令。
+- **结果**：末尾只有一份汇总，列出失败用例的 `文件:行 › 标题`；有失败、有分片未产出结果、或一个用例都没执行时退出码非 0。各片完整输出在 `apps/fe/test-results/e2e-all-logs/`。
+
+e2e 用例不要依赖机器上装了哪些终端程序（vim 等）：需要全屏 TUI 时用 `apps/fe/tests/helpers/fullscreen-tui.ts`，夹具只要求 `python3`。

@@ -223,6 +223,17 @@ async function establishDc(
   return link;
 }
 
+/** 给两端 live 定一个正式评分：没有评分时按首个样本重做初选，负载下新旧样本差几毫秒就会换 live。 */
+function pinLive(
+  pair: Pick<
+    Awaited<ReturnType<typeof setupRerollPair>>,
+    'small' | 'large' | 'managerSmall' | 'managerLarge'
+  >
+): void {
+  scoreLive(livePeerOf(pair.managerSmall, pair.large.nodeId) as LivePeer, 1);
+  scoreLive(livePeerOf(pair.managerLarge, pair.small.nodeId) as LivePeer, 1);
+}
+
 describe('DC 重掷（make-before-break）', () => {
   const fixtures: Fixture[] = [];
   afterEach(async () => {
@@ -236,6 +247,7 @@ describe('DC 重掷（make-before-break）', () => {
   test('重掷新建一条 DC 路径：两端登记、live 不断、在途流继续跑，应答侧不掉线', async () => {
     const pair = await setupRerollPair(fixtures);
     await establishDc(pair);
+    pinLive(pair);
     const oldSmall = pair.managerSmall.getLive(pair.large.nodeId);
     const oldLarge = pair.managerLarge.getLive(pair.small.nodeId);
     expect(oldSmall).toBeTruthy();
@@ -280,6 +292,7 @@ describe('DC 重掷（make-before-break）', () => {
   test('已有 DC 在途时重掷是空操作：只建一对新 PC', async () => {
     const pair = await setupRerollPair(fixtures);
     await establishDc(pair);
+    pinLive(pair);
     const oldSmall = pair.managerSmall.getLive(pair.large.nodeId);
     const before = pair.connections.length;
     const rows = recordRegistered(pair.managerSmall);
@@ -311,6 +324,7 @@ describe('DC 重掷（make-before-break）', () => {
   test('live DC 记下 ICE epoch；候选先于 offer 到达时重掷仍能建起新 DC', async () => {
     const pair = await setupRerollPair(fixtures);
     await establishDc(pair);
+    pinLive(pair);
     const oldSmall = pair.managerSmall.getLive(pair.large.nodeId);
     const oldLarge = pair.managerLarge.getLive(pair.small.nodeId);
     const oldEpochSmall = livePeerOf(pair.managerSmall, pair.large.nodeId)?.rtcEpoch;
@@ -489,6 +503,7 @@ describe('ws-secure 重赛（make-before-break）', () => {
     const oldSmall = pair.managerSmall.getLive(pair.large.nodeId);
     const oldLarge = pair.managerLarge.getLive(pair.small.nodeId);
     expect(oldSmall).toBe(link);
+    pinLive(pair);
 
     const inflight = await (oldSmall as LinkSession).openStream(HTTP_OPEN);
     await waitUntil(() => pair.httpStreamsOf() === 1, 2_000);

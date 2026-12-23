@@ -28,7 +28,7 @@
   - 发布 / CI：`bun run test:unit`（全量；本机有 `testq` 时自动并行）。
   - 新增从仓库根扫描、或把目录存进变量后跨包读文件的测试，要在 `scripts/ci/unit-packages.ts` 的 `SCAN_ROOTS` 登记，并单独跑一次 `bun test scripts/ci/unit-graph.test.ts`（这个守卫只在全量时才会被选中）。
   - 不要跑 `bun run --filter '*' test`。
-- e2e（Playwright，不在 CI）：`bun run test:e2e:changed [--base <ref>] [--list] [-- <playwright 参数>]` 只跑受改动影响的用例；新增用例要挂进 `apps/fe/tests/e2e-affected.ts` 的映射表（守卫单测会检查）。发版前全量用 `cd apps/fe && bun run test:e2e`。
+- e2e（Playwright，不在 CI）：`bun run test:e2e:changed [--base <ref>] [--list] [-- <playwright 参数>]` 只跑受改动影响的用例；新增用例要挂进 `apps/fe/tests/e2e-affected.ts` 的映射表（守卫单测会检查）。发版前全量用 `bun run test:e2e:all`（分片并行、末尾一份汇总，见 `docs/development/unit-test-selection.md`）。
 
 ## 参考代码和文档，不凭猜测
 

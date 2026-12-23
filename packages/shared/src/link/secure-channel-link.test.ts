@@ -396,9 +396,9 @@ describe('SecureChannelLink', () => {
     const p1 = sc.send(frame);
     const p2 = sc.send(frame);
     const p3 = sc.send(frame);
-    await expect(p1).resolves.toBeUndefined();
-    await expect(p2).rejects.toBeDefined();
-    await expect(p3).rejects.toBeDefined();
+    // 一次挂齐处理器：逐个 await 时后面的拒绝可能先到，被当成未处理的拒绝
+    const settled = await Promise.allSettled([p1, p2, p3]);
+    expect(settled.map((result) => result.status)).toEqual(['fulfilled', 'rejected', 'rejected']);
     expect(await closed).toBeDefined();
     await expect(sc.send(frame)).rejects.toMatchObject({ code: 'closed' });
   });
