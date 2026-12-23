@@ -20,14 +20,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@vibeterm/ui/dialog';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 
 import { createLlmProvider, isApiErrorCode, updateLlmProvider } from '@vibeterm/api-client';
 import { useRuntime } from '@vibeterm/stores/react';
 import { apiKeyRequiredOnEdit, useLlmProviderSaveSuccess } from './llm-provider-form';
-
-const FIELD_CLASS = 'h-9 w-full';
 
 interface LlmProviderFormModalProps {
   open: boolean;
@@ -55,10 +54,7 @@ function ProtocolField({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="space-y-1.5">
-      <label className="block text-sm font-medium" htmlFor="llm-form-protocol">
-        {t('settings.llm.protocol')}
-      </label>
+    <FormField label={t('settings.llm.protocol')}>
       <Select
         value={value}
         onValueChange={(next) => {
@@ -69,7 +65,7 @@ function ProtocolField({
         <SelectTrigger
           id="llm-form-protocol"
           data-testid="llm-provider-protocol-select"
-          className={FIELD_CLASS}
+          className="w-full"
         >
           <SelectValue />
         </SelectTrigger>
@@ -81,7 +77,7 @@ function ProtocolField({
           ))}
         </SelectContent>
       </Select>
-    </div>
+    </FormField>
   );
 }
 
@@ -98,10 +94,17 @@ function ApiKeyField({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="space-y-1.5">
-      <label className="block text-sm font-medium" htmlFor="llm-form-apikey">
-        {t('settings.llm.apiKey')}
-      </label>
+    <FormField
+      label={t('settings.llm.apiKey')}
+      hint={
+        provider &&
+        keyRequired && (
+          <span data-testid="llm-provider-apikey-required">
+            {t('settings.llm.apiKeyRequiredOnChange')}
+          </span>
+        )
+      }
+    >
       <Input
         id="llm-form-apikey"
         data-testid="llm-provider-apikey-input"
@@ -115,14 +118,8 @@ function ApiKeyField({
             ? t('settings.llm.apiKeySetPlaceholder')
             : t('settings.llm.apiKeyPlaceholder')
         }
-        className={FIELD_CLASS}
       />
-      {provider && keyRequired && (
-        <p className="text-xs text-muted-foreground" data-testid="llm-provider-apikey-required">
-          {t('settings.llm.apiKeyRequiredOnChange')}
-        </p>
-      )}
-    </div>
+    </FormField>
   );
 }
 
@@ -138,34 +135,25 @@ function LlmProviderFields({
   const { t } = useTranslation();
   return (
     <div className="space-y-4">
-      <div className="space-y-1.5">
-        <label className="block text-sm font-medium" htmlFor="llm-form-name">
-          {t('settings.llm.name')}
-        </label>
+      <FormField label={t('settings.llm.name')}>
         <Input
           id="llm-form-name"
           data-testid="llm-provider-name-input"
           value={values.name}
           onChange={(event) => onName(event.target.value)}
           placeholder={t('settings.llm.namePlaceholder')}
-          className={FIELD_CLASS}
         />
-      </div>
+      </FormField>
 
-      <div className="space-y-1.5">
-        <label className="block text-sm font-medium" htmlFor="llm-form-baseurl">
-          {t('settings.llm.baseUrl')}
-        </label>
+      <FormField label={t('settings.llm.baseUrl')} hint={t('settings.llm.baseUrlHint')}>
         <Input
           id="llm-form-baseurl"
           data-testid="llm-provider-baseurl-input"
           value={values.baseUrl}
           onChange={(event) => onBaseUrl(event.target.value)}
           placeholder={t('settings.llm.baseUrlPlaceholder')}
-          className={FIELD_CLASS}
         />
-        <p className="text-xs text-muted-foreground">{t('settings.llm.baseUrlHint')}</p>
-      </div>
+      </FormField>
 
       <ProtocolField value={values.protocol} onChange={onProtocol} />
       <ApiKeyField
@@ -260,7 +248,7 @@ export function LlmProviderFormModal({ open, onOpenChange, provider }: LlmProvid
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} busy={isPending} onOpenChange={onOpenChange}>
       <DialogContent
         className="sm:max-w-lg"
         data-testid={isEdit ? `llm-provider-edit-modal-${provider?.id}` : 'llm-provider-add-modal'}
@@ -287,7 +275,6 @@ export function LlmProviderFormModal({ open, onOpenChange, provider }: LlmProvid
             {t('common.cancel')}
           </Button>
           <Button
-            variant="secondary"
             data-testid="llm-provider-form-submit"
             onClick={handleSubmit}
             disabled={!canSubmit || isPending}

@@ -74,7 +74,7 @@ export function ShareDialog({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
+      <Dialog open={open} busy={model.creating || model.stopping} onOpenChange={onOpenChange}>
         <DialogContent
           className="sm:max-w-lg max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)]"
           data-testid="share-dialog"

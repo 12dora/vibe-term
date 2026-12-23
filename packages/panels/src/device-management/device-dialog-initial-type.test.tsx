@@ -73,19 +73,23 @@ function renderCreateDialog(initialType?: 'local' | 'ssh'): string {
   return html;
 }
 
+// 控件的显式 id 要挂载后才由 Base UI Field 接管，静态渲染里用占位文案认字段。
+const hostPlaceholder = `placeholder="${i18n.t('device.hostPlaceholder')}"`;
+const usernamePlaceholder = `placeholder="${i18n.t('device.usernamePlaceholder')}"`;
+
 describe('DeviceDialog 的预选类型', () => {
   test('initialType=ssh 时开局就是 SSH：连接与认证区块直接在', () => {
     const html = renderCreateDialog('ssh');
     expect(html).toContain('data-device-kind="ssh"');
-    expect(html).toContain('id="create-device-host"');
-    expect(html).toContain('id="create-device-username"');
+    expect(html).toContain(hostPlaceholder);
+    expect(html).toContain(usernamePlaceholder);
     expect(html).toContain('data-testid="device-auth-mode-select"');
   });
 
   test('不给预选时仍是本地设备，没有 SSH 专属字段', () => {
     const html = renderCreateDialog();
     expect(html).toContain('data-device-kind="local"');
-    expect(html).not.toContain('id="create-device-host"');
+    expect(html).not.toContain(hostPlaceholder);
     expect(html).not.toContain('data-testid="device-auth-mode-select"');
   });
 });

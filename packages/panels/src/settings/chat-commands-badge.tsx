@@ -17,7 +17,7 @@ export function ChatCommandsBadge({ namespace, allowCommands, testId }: ChatComm
 
   return (
     <span
-      className="shrink-0 rounded bg-amber-500/10 px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+      className="shrink-0 rounded bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning"
       title={t(`${namespace}.allowCommandsHelp`)}
       data-testid={testId}
     >

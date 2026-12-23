@@ -87,7 +87,9 @@ export function QueueChips({
               </>
             ) : (
               <>
-                <span className="min-w-0 flex-1 truncate text-xs">{item.text}</span>
+                <span className="min-w-0 flex-1 truncate text-xs" title={item.text}>
+                  {item.text}
+                </span>
                 <Button
                   size="icon-sm"
                   variant="ghost"

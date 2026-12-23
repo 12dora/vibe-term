@@ -76,7 +76,9 @@ export function TelegramBotRow({ bot, onEdit }: TelegramBotRowProps) {
         />
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate font-medium">{bot.name}</span>
+            <span className="truncate font-medium" title={bot.name}>
+              {bot.name}
+            </span>
             <ChatCommandsBadge
               namespace="telegram"
               allowCommands={bot.allowCommands}
@@ -97,6 +99,7 @@ export function TelegramBotRow({ bot, onEdit }: TelegramBotRowProps) {
           variant="ghost"
           size="icon-sm"
           title={t('telegram.chats')}
+          aria-label={t('telegram.chats')}
           data-testid={`telegram-bot-chats-${bot.id}`}
           onClick={() => setShowChats(true)}
         >
@@ -106,6 +109,7 @@ export function TelegramBotRow({ bot, onEdit }: TelegramBotRowProps) {
           variant="ghost"
           size="icon-sm"
           title={t('common.edit')}
+          aria-label={t('common.edit')}
           data-testid={`telegram-bot-edit-${bot.id}`}
           onClick={() => onEdit(bot)}
         >
@@ -115,6 +119,7 @@ export function TelegramBotRow({ bot, onEdit }: TelegramBotRowProps) {
           variant="ghost"
           size="icon-sm"
           title={t('telegram.deleteBot')}
+          aria-label={t('telegram.deleteBot')}
           data-testid={`telegram-bot-delete-${bot.id}`}
           onClick={() => deleteBotMutation.mutate()}
           disabled={deleteBotMutation.isPending}

@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import { useRuntime, useSiteStore } from '@vibeterm/stores/react';
 import { Button } from '@vibeterm/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@vibeterm/ui/card';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { Switch } from '@vibeterm/ui/switch';
 
@@ -113,37 +114,28 @@ export function WebhooksTab() {
       </CardHeader>
       <CardContent className="space-y-6">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-12 md:items-end">
-          <div className="md:col-span-6 space-y-2">
-            <label className="block text-sm font-medium" htmlFor="webhook-url-input">
-              {t('webhook.url')}
-            </label>
+          <FormField label={t('webhook.url')} className="md:col-span-6">
             <Input
               id="webhook-url-input"
               data-testid="webhook-url-input"
               value={newWebhookUrl}
               onChange={(event) => setNewWebhookUrl(event.target.value)}
               placeholder={t('webhook.urlPlaceholder')}
-              className="min-h-10"
             />
-          </div>
+          </FormField>
 
-          <div className="md:col-span-4 space-y-2">
-            <label className="block text-sm font-medium" htmlFor="webhook-secret-input">
-              {t('webhook.secret')}
-            </label>
+          <FormField label={t('webhook.secret')} className="md:col-span-4">
             <Input
               id="webhook-secret-input"
               data-testid="webhook-secret-input"
               value={newWebhookSecret}
               onChange={(event) => setNewWebhookSecret(event.target.value)}
               placeholder={t('webhook.secretPlaceholder')}
-              className="min-h-10"
             />
-          </div>
+          </FormField>
 
           <div className="md:col-span-2">
             <Button
-              variant="secondary"
               className="w-full md:w-auto"
               data-testid="webhook-add"
               onClick={() => createWebhookMutation.mutate()}
@@ -212,7 +204,9 @@ export function WebhooksTab() {
               className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-2.5"
             >
               <div className="min-w-0">
-                <div className="truncate text-sm font-medium">{webhook.url}</div>
+                <div className="truncate text-sm font-medium" title={webhook.url}>
+                  {webhook.url}
+                </div>
                 <div className="text-xs text-muted-foreground">
                   {formatDateTime(webhook.createdAt, language)}
                 </div>

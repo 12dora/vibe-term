@@ -1,6 +1,7 @@
 import type { CapturedShortcut } from '@vibeterm/terminal-ui';
 import { cn } from '@vibeterm/ui';
 import { Button } from '@vibeterm/ui/button';
+import { SegmentedControl } from '@vibeterm/ui/segmented-control';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@vibeterm/ui/sheet';
 import { CornerDownLeft, Delete, RotateCcw } from 'lucide-react';
 import { Fragment, useMemo, useReducer } from 'react';
@@ -41,13 +42,12 @@ export interface ShortcutKeyboardBodyProps {
 }
 
 const KEY_BASE =
-  'inline-flex min-h-10 min-w-0 select-none touch-manipulation items-center justify-center rounded-lg border px-0.5 font-mono text-[13px] font-medium transition-[transform,background-color,border-color,color,opacity] duration-(--vibeterm-motion-fast) ease-out active:scale-[0.95] active:translate-y-px active:shadow-none motion-reduce:active:scale-100 motion-reduce:active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60';
-const KEY_ACTIVE =
-  'border-primary bg-primary text-primary-foreground font-semibold shadow-xs hover:bg-primary/90';
+  'inline-flex min-h-10 min-w-0 select-none touch-manipulation items-center justify-center rounded-lg border px-0.5 font-mono text-[13px] font-medium transition-[transform,background-color,border-color,color,opacity] duration-(--vibeterm-motion-fast) ease-out active:scale-[0.95] active:translate-y-px active:shadow-none motion-reduce:active:scale-100 motion-reduce:active:translate-y-0';
+const KEY_ACTIVE = 'font-semibold shadow-xs hover:bg-primary/90';
 const KEY_SURFACE =
-  'border-border/80 bg-card text-foreground shadow-[0_1px_0_0_var(--border)] hover:bg-accent/50 dark:bg-accent/70';
+  'border-border/80 bg-card text-foreground shadow-[0_1px_0_0_var(--border)] hover:bg-accent/50 dark:border-border/80 dark:bg-accent/70 dark:hover:bg-accent/50';
 const KEY_ACTION =
-  'border-border/80 bg-muted text-foreground shadow-[0_1px_0_0_var(--border)] hover:bg-accent/70 dark:bg-muted/90';
+  'border-border/80 bg-muted text-foreground shadow-[0_1px_0_0_var(--border)] hover:bg-accent/70 dark:border-border/80 dark:bg-muted/90 dark:hover:bg-accent/70';
 
 function ComboPreview({
   state,
@@ -130,9 +130,10 @@ function ModifierBar({
   return (
     <div className={cn('grid grid-cols-3 gap-1.5', className)}>
       {MODIFIER_OPTIONS.map((opt) => (
-        <button
+        <Button
           key={opt.id}
           type="button"
+          variant={mods[opt.id] ? 'default' : 'outline'}
           aria-pressed={mods[opt.id]}
           onClick={() => onToggle(opt.id)}
           data-testid={`shortcut-keyboard-${opt.id}`}
@@ -143,7 +144,7 @@ function ModifierBar({
           )}
         >
           {opt.label}
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -158,26 +159,20 @@ function PageSwitcher({
   onSelect: (page: KeyboardPage) => void;
   className?: string;
 }) {
+  const { t } = useTranslation();
   return (
-    <div className={cn('grid grid-cols-3 gap-1 rounded-xl bg-muted p-1', className)}>
-      {PAGE_OPTIONS.map((opt) => (
-        <button
-          key={opt.id}
-          type="button"
-          aria-pressed={page === opt.id}
-          onClick={() => onSelect(opt.id)}
-          data-testid={`shortcut-keyboard-${opt.id}`}
-          className={cn(
-            'h-8 select-none touch-manipulation whitespace-nowrap rounded-lg px-2 text-xs font-medium transition-colors duration-(--vibeterm-motion-fast) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 short-landscape:px-1',
-            page === opt.id
-              ? 'bg-background text-foreground shadow-xs dark:bg-card'
-              : 'text-muted-foreground hover:text-foreground'
-          )}
-        >
-          {opt.label}
-        </button>
-      ))}
-    </div>
+    <SegmentedControl<KeyboardPage>
+      size="sm"
+      aria-label={t('settings.terminal.shortcuts.keyboard.title')}
+      value={page}
+      onValueChange={onSelect}
+      items={PAGE_OPTIONS.map((opt) => ({
+        value: opt.id,
+        label: opt.label,
+        testId: `shortcut-keyboard-${opt.id}`,
+      }))}
+      className={cn('w-full touch-manipulation', className)}
+    />
   );
 }
 
@@ -200,8 +195,9 @@ function KeyButton({
   const isArrow = spec.tone === 'arrow';
 
   return (
-    <button
+    <Button
       type="button"
+      variant={selected ? 'default' : 'outline'}
       aria-pressed={selected}
       aria-label={spec.ariaLabel ?? display}
       onClick={() => onSelect(spec.rawKey)}
@@ -225,7 +221,7 @@ function KeyButton({
       ) : (
         <span className="truncate">{display}</span>
       )}
-    </button>
+    </Button>
   );
 }
 
@@ -295,7 +291,8 @@ export function ShortcutKeyboardBody({
       <Button
         type="button"
         variant="default"
-        className="h-10 w-full rounded-xl text-sm font-medium sm:h-11 short-landscape:col-start-1 short-landscape:row-start-4 short-landscape:self-end"
+        size="lg"
+        className="w-full rounded-xl short-landscape:col-start-1 short-landscape:row-start-4 short-landscape:self-end"
         disabled={encoded === null}
         onClick={() => {
           if (encoded) onConfirm(encoded);

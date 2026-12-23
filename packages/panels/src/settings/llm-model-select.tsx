@@ -102,8 +102,11 @@ export function LlmModelSelect({
       }}
       disabled={disabled || isEmpty}
     >
-      <SelectTrigger id={id} data-testid={testId} className={cn('h-9 w-full', className)}>
-        <span className={cn('min-w-0 truncate', modelId ? undefined : 'text-muted-foreground')}>
+      <SelectTrigger id={id} data-testid={testId} className={cn('w-full', className)}>
+        <span
+          className={cn('min-w-0 truncate', modelId ? undefined : 'text-muted-foreground')}
+          title={triggerLabel}
+        >
           {triggerLabel}
         </span>
       </SelectTrigger>

@@ -8,12 +8,13 @@ import {
 import { errorMessage } from '@vibeterm/shared';
 import type { AssistRegexResponse, WatchRuleDto } from '@vibeterm/shared';
 import { useRuntime } from '@vibeterm/stores/react';
-import { cn } from '@vibeterm/ui';
 import { Button } from '@vibeterm/ui/button';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
+import { RadioCard, RadioGroup } from '@vibeterm/ui/radio-group';
 import { toast } from '@vibeterm/ui/toast';
 import { Loader2 } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LlmAugmentFields, LlmFields, ModelFields } from './llm-fields';
 import { RegexTriggerFields } from './regex-trigger-fields';
@@ -32,9 +33,18 @@ interface WatchRuleFormProps {
   rule: WatchRuleDto | null;
   onSaved: (created: boolean) => void;
   onCancel: () => void;
+  /** 保存请求进行中：宿主弹窗此时不可关闭。 */
+  onBusyChange?: (busy: boolean) => void;
 }
 
-export function WatchRuleForm({ deviceId, paneId, rule, onSaved, onCancel }: WatchRuleFormProps) {
+export function WatchRuleForm({
+  deviceId,
+  paneId,
+  rule,
+  onSaved,
+  onCancel,
+  onBusyChange,
+}: WatchRuleFormProps) {
   const { t } = useTranslation();
   const { apiClient } = useRuntime();
   const formId = useId();
@@ -77,6 +87,12 @@ export function WatchRuleForm({ deviceId, paneId, rule, onSaved, onCancel }: Wat
     },
   });
 
+  const saving = saveMutation.isPending;
+  useEffect(() => {
+    onBusyChange?.(saving);
+    return () => onBusyChange?.(false);
+  }, [saving, onBusyChange]);
+
   const assistMutation = useMutation({
     mutationFn: async () =>
       assistRegex(buildAssistRegexRequest(draft, assistDescription, deviceId, paneId), apiClient),
@@ -107,10 +123,7 @@ export function WatchRuleForm({ deviceId, paneId, rule, onSaved, onCancel }: Wat
         handleSubmit();
       }}
     >
-      <div className="space-y-2">
-        <label className="block text-sm font-medium" htmlFor={`${formId}-name`}>
-          {t('watch.form.name')}
-        </label>
+      <FormField label={t('watch.form.name')}>
         <Input
           id={`${formId}-name`}
           data-testid="watch-form-name"
@@ -119,31 +132,27 @@ export function WatchRuleForm({ deviceId, paneId, rule, onSaved, onCancel }: Wat
           onChange={(event) => setField('name', event.target.value)}
           placeholder={t('watch.form.namePlaceholder')}
         />
-      </div>
+      </FormField>
 
       <div className="space-y-2">
-        <span className="block text-sm font-medium">{t('watch.form.triggerType')}</span>
-        <div className="grid gap-2">
+        <span id={`${formId}-type`} className="block text-sm font-medium">
+          {t('watch.form.triggerType')}
+        </span>
+        <RadioGroup
+          aria-labelledby={`${formId}-type`}
+          value={draft.triggerType}
+          onValueChange={selectTriggerType}
+        >
           {TRIGGER_TYPES.map((type) => (
-            <button
+            <RadioCard
               key={type}
-              type="button"
+              value={type}
               data-testid={`watch-form-type-${type}`}
-              onClick={() => selectTriggerType(type)}
-              className={cn(
-                'rounded-lg border px-3 py-2 text-left transition-colors',
-                draft.triggerType === type
-                  ? 'border-primary/50 bg-primary/10'
-                  : 'border-border hover:bg-accent/40'
-              )}
-            >
-              <span className="block text-sm font-medium">{t(`watch.type.${type}`)}</span>
-              <span className="block text-xs text-muted-foreground">
-                {t(`watch.typeDesc.${type}`)}
-              </span>
-            </button>
+              title={t(`watch.type.${type}`)}
+              description={t(`watch.typeDesc.${type}`)}
+            />
           ))}
-        </div>
+        </RadioGroup>
       </div>
 
       <RegexTriggerFields

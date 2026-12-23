@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Button } from '@vibeterm/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@vibeterm/ui/card';
+import { FormField } from '@vibeterm/ui/field';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 
 import { fetchLlmProviders } from '@vibeterm/api-client';
@@ -100,10 +101,7 @@ function LlmDefaultsCard({ providers }: LlmDefaultsCardProps) {
       </CardHeader>
       <CardContent className="space-y-6">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="space-y-2">
-            <label className="block text-sm font-medium" htmlFor="llm-default-provider-select">
-              {t('settings.llm.defaultProvider')}
-            </label>
+          <FormField label={t('settings.llm.defaultProvider')}>
             <Select
               value={draft.providerId ?? NONE_PROVIDER_VALUE}
               onValueChange={(value) => {
@@ -114,7 +112,7 @@ function LlmDefaultsCard({ providers }: LlmDefaultsCardProps) {
               <SelectTrigger
                 id="llm-default-provider-select"
                 data-testid="llm-default-provider-select"
-                className="h-9 w-full"
+                className="w-full"
               >
                 <SelectValue>
                   {selectedProvider?.name ?? t('settings.llm.defaultProviderNone')}
@@ -131,12 +129,9 @@ function LlmDefaultsCard({ providers }: LlmDefaultsCardProps) {
                 ))}
               </SelectContent>
             </Select>
-          </div>
+          </FormField>
 
-          <div className="space-y-2">
-            <label className="block text-sm font-medium" htmlFor="llm-default-model-select">
-              {t('settings.llm.defaultModel')}
-            </label>
+          <FormField label={t('settings.llm.defaultModel')}>
             <LlmModelSelect
               id="llm-default-model-select"
               testId="llm-default-model-select"
@@ -146,12 +141,11 @@ function LlmDefaultsCard({ providers }: LlmDefaultsCardProps) {
               allowNone
               onChange={selectModel}
             />
-          </div>
+          </FormField>
         </div>
 
         <div className="flex justify-end">
           <Button
-            variant="secondary"
             data-testid="llm-defaults-save"
             onClick={save}
             disabled={isSaving || isLoading}

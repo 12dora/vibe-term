@@ -1,6 +1,7 @@
 import type { WatchRuleDto } from '@vibeterm/shared';
 import { Button } from '@vibeterm/ui/button';
-import { Bell, Loader2, Plus } from 'lucide-react';
+import { Notice } from '@vibeterm/ui/notice';
+import { Loader2, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { WatchQueryStatus } from './use-watch-rules';
 import { WatchRuleRow } from './watch-rule-row';
@@ -84,29 +85,23 @@ function WatchNotifBanner({ onDismiss }: { onDismiss: () => void }) {
   const { t } = useTranslation();
 
   return (
-    <div
-      className="flex items-start gap-2 rounded-lg border border-primary/30 bg-primary/10 p-3"
-      data-testid="watch-notif-banner"
-    >
-      <Bell className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium">{t('watch.notifPermission.title')}</p>
-        <p className="text-xs text-muted-foreground">{t('watch.notifPermission.desc')}</p>
-        <div className="mt-2 flex gap-2">
-          <Button
-            size="sm"
-            data-testid="watch-notif-enable"
-            onClick={() => {
-              void Notification.requestPermission().finally(onDismiss);
-            }}
-          >
-            {t('watch.notifPermission.enable')}
-          </Button>
-          <Button size="sm" variant="ghost" onClick={onDismiss}>
-            {t('watch.notifPermission.dismiss')}
-          </Button>
-        </div>
+    <Notice tone="info" testId="watch-notif-banner">
+      <p className="text-sm font-medium text-foreground">{t('watch.notifPermission.title')}</p>
+      <p>{t('watch.notifPermission.desc')}</p>
+      <div className="flex gap-2 pt-1">
+        <Button
+          size="sm"
+          data-testid="watch-notif-enable"
+          onClick={() => {
+            void Notification.requestPermission().finally(onDismiss);
+          }}
+        >
+          {t('watch.notifPermission.enable')}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onDismiss}>
+          {t('watch.notifPermission.dismiss')}
+        </Button>
       </div>
-    </div>
+    </Notice>
   );
 }

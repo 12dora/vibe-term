@@ -19,6 +19,7 @@ import {
 } from '@vibeterm/ui/alert-dialog';
 import { Button } from '@vibeterm/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@vibeterm/ui/card';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 
@@ -122,10 +123,10 @@ export function SearchTab() {
         <CardTitle>{t('settings.search.title')}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-6">
-        <div className="space-y-2">
-          <label className="block text-sm font-medium" htmlFor="search-provider-select">
-            {t('settings.search.provider')}
-          </label>
+        <FormField
+          label={t('settings.search.provider')}
+          hint={t('settings.search.responsesApiHint')}
+        >
           <Select
             value={searchProvider}
             onValueChange={(value) => {
@@ -136,7 +137,7 @@ export function SearchTab() {
             <SelectTrigger
               id="search-provider-select"
               data-testid="settings-search-provider-select"
-              className="w-full min-h-10"
+              className="w-full"
             >
               <SelectValue>{providerLabel(searchProvider)}</SelectValue>
             </SelectTrigger>
@@ -148,8 +149,7 @@ export function SearchTab() {
               ))}
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground">{t('settings.search.responsesApiHint')}</p>
-        </div>
+        </FormField>
 
         <ApiKeyField
           id="search-tavily-key-input"
@@ -207,7 +207,6 @@ export function SearchTab() {
 
         <div className="flex justify-end">
           <Button
-            variant="secondary"
             data-testid="settings-search-save"
             onClick={() => saveMutation.mutate()}
             disabled={saveMutation.isPending || settingsQuery.isLoading}
@@ -249,10 +248,7 @@ function ApiKeyField({
 }: ApiKeyFieldProps) {
   const { t } = useTranslation();
   return (
-    <div className="space-y-2">
-      <label className="block text-sm font-medium" htmlFor={id}>
-        {label}
-      </label>
+    <FormField label={label}>
       <div className="flex items-center gap-2">
         <Input
           id={id}
@@ -264,12 +260,10 @@ function ApiKeyField({
           placeholder={
             hasKey ? t('settings.search.keySetPlaceholder') : t('settings.search.keyPlaceholder')
           }
-          className="min-h-10"
         />
         {hasKey && (
           <Button
             variant="outline"
-            size="sm"
             data-testid={`${testId}-clear`}
             onClick={onClear}
             disabled={clearing}
@@ -280,6 +274,6 @@ function ApiKeyField({
           </Button>
         )}
       </div>
-    </div>
+    </FormField>
   );
 }

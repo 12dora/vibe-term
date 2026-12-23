@@ -115,11 +115,15 @@ export function LlmProviderRow({ provider, onEdit }: LlmProviderRowProps) {
         />
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="truncate font-medium">{provider.name}</span>
+            <span className="truncate font-medium" title={provider.name}>
+              {provider.name}
+            </span>
             <Badge variant="outline">{provider.protocol}</Badge>
           </div>
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="truncate font-mono">{maskBaseUrl(provider.baseUrl)}</span>
+            <span className="truncate font-mono" title={maskBaseUrl(provider.baseUrl)}>
+              {maskBaseUrl(provider.baseUrl)}
+            </span>
             <span aria-hidden>·</span>
             <span className="whitespace-nowrap">
               {t('settings.llm.modelsCount', { total: provider.models.length })}
@@ -133,6 +137,7 @@ export function LlmProviderRow({ provider, onEdit }: LlmProviderRowProps) {
           variant="ghost"
           size="icon-sm"
           title={t('settings.llm.refreshModels')}
+          aria-label={t('settings.llm.refreshModels')}
           data-testid={`llm-provider-refresh-models-${provider.id}`}
           onClick={() => refreshModelsMutation.mutate()}
           disabled={refreshModelsMutation.isPending}
@@ -147,6 +152,7 @@ export function LlmProviderRow({ provider, onEdit }: LlmProviderRowProps) {
           variant="ghost"
           size="icon-sm"
           title={t('settings.llm.models')}
+          aria-label={t('settings.llm.models')}
           data-testid={`llm-provider-models-${provider.id}`}
           onClick={() => setShowModelsModal(true)}
         >
@@ -156,6 +162,7 @@ export function LlmProviderRow({ provider, onEdit }: LlmProviderRowProps) {
           variant="ghost"
           size="icon-sm"
           title={t('common.edit')}
+          aria-label={t('common.edit')}
           data-testid={`llm-provider-edit-${provider.id}`}
           onClick={() => onEdit(provider)}
         >
@@ -165,6 +172,7 @@ export function LlmProviderRow({ provider, onEdit }: LlmProviderRowProps) {
           variant="ghost"
           size="icon-sm"
           title={t('common.delete')}
+          aria-label={t('common.delete')}
           data-testid={`llm-provider-delete-${provider.id}`}
           onClick={() => setShowDeleteConfirm(true)}
           disabled={deleteProviderMutation.isPending}

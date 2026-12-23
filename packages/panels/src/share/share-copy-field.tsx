@@ -3,6 +3,7 @@
 
 import { writeTextToClipboard } from '@vibeterm/shared';
 import { Button } from '@vibeterm/ui/button';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { toast } from '@vibeterm/ui/toast';
 import { Copy } from 'lucide-react';
@@ -16,6 +17,7 @@ export interface ShareCopyFieldProps {
   copyLabel: string;
   testId: string;
   disabled?: boolean;
+  hint?: string;
 }
 
 export function ShareCopyField({
@@ -25,6 +27,7 @@ export function ShareCopyField({
   copyLabel,
   testId,
   disabled,
+  hint,
 }: ShareCopyFieldProps) {
   const { t } = useTranslation();
 
@@ -36,8 +39,7 @@ export function ShareCopyField({
   };
 
   return (
-    <div className="space-y-2">
-      <span className="block text-sm font-medium">{label}</span>
+    <FormField label={label} hint={hint}>
       <div className="flex items-center gap-2">
         <Input
           readOnly
@@ -49,7 +51,6 @@ export function ShareCopyField({
         <Button
           type="button"
           variant="outline"
-          size="sm"
           disabled={disabled || !value}
           onClick={copy}
           data-testid={`${testId}-copy`}
@@ -59,6 +60,6 @@ export function ShareCopyField({
           {copyLabel}
         </Button>
       </div>
-    </div>
+    </FormField>
   );
 }

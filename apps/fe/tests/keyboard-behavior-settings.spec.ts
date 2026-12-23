@@ -36,14 +36,14 @@ test('keyboard behavior settings: entry visible on large screens, sheet selects 
     await expect(liftOption).toBeVisible();
     await expect(resizeOption).toBeVisible();
     await expect(followOption).toBeVisible();
-    await expect(followOption).toHaveAttribute('aria-pressed', 'true');
+    await expect(followOption).toHaveAttribute('aria-checked', 'true');
 
     await page.screenshot({ path: '/tmp/kb-sheet-large.png' });
 
     // 选「终端缩放」即时生效：选中态切换 + 持久化到 localStorage
     await resizeOption.click();
-    await expect(resizeOption).toHaveAttribute('aria-pressed', 'true');
-    await expect(followOption).toHaveAttribute('aria-pressed', 'false');
+    await expect(resizeOption).toHaveAttribute('aria-checked', 'true');
+    await expect(followOption).toHaveAttribute('aria-checked', 'false');
 
     const persisted = await page.evaluate(() => {
       const raw = localStorage.getItem('vibeterm-ui');

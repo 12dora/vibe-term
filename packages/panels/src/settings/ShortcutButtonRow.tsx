@@ -66,8 +66,7 @@ export function ShortcutButtonRow({
             key={item.id}
             type="button"
             variant="ghost"
-            size="sm"
-            className="terminal-shortcut-btn h-8 min-w-9 px-2.5 rounded-full font-mono text-[13px] font-medium tracking-wide shrink-0 [@media(any-pointer:coarse)]:h-9 [@media(any-pointer:coarse)]:min-w-10 [@media(any-pointer:coarse)]:px-3"
+            className="terminal-shortcut-btn min-w-9 rounded-full font-mono text-[13px] tracking-wide [@media(any-pointer:coarse)]:min-w-10 [@media(any-pointer:coarse)]:px-3"
             title={ariaLabel}
             aria-label={ariaLabel}
             data-testid={`${idPrefix}-${item.id}`}

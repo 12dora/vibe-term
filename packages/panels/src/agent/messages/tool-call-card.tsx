@@ -381,7 +381,7 @@ function ToolStatusIcon({ call, status }: { call: UiToolCall; status: ToolCallSt
   if (status.denied) {
     return <XIcon className="text-destructive size-3 shrink-0" />;
   }
-  return <CheckIcon className="size-3 shrink-0 text-emerald-500" />;
+  return <CheckIcon className="size-3 shrink-0 text-success" />;
 }
 
 function ToolApproval({
@@ -496,20 +496,21 @@ export const ToolCallCard = memo(function ToolCallCard({
         className
       )}
     >
-      <button
-        type="button"
+      <Button
+        variant="outline"
+        size="xs"
         onClick={() => {
           setDialogMounted(true);
           setDialogOpen(true);
         }}
         data-testid={`agent-tool-card-${call.toolCallId}`}
-        className="border-border bg-card/50 hover:bg-accent/50 flex max-w-full min-w-0 items-center gap-1.5 rounded-md border px-1.5 py-1 text-xs transition-colors"
+        className="max-w-full min-w-0 shrink justify-start gap-1.5 px-1.5 font-normal"
       >
         {icon}
         <span className="min-w-0 shrink-0 font-medium truncate">{toolLabel}</span>
         <span className="text-muted-foreground min-w-0 flex-1 truncate">{actionBrief(call)}</span>
         <ToolStatusIcon call={call} status={status} />
-      </button>
+      </Button>
 
       {status.errorText !== null && (
         <p className="text-destructive text-xs break-words whitespace-pre-wrap">

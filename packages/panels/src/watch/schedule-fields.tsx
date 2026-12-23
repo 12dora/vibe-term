@@ -1,5 +1,6 @@
 import { WATCH_FIRE_MODES, isWatchFireMode } from '@vibeterm/shared';
 import type { WatchFireMode } from '@vibeterm/shared';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 import { useTranslation } from 'react-i18next';
@@ -27,10 +28,10 @@ export function ScheduleFields({ formId, draft, setField, minInterval }: Schedul
 
   return (
     <div className="grid grid-cols-2 gap-2">
-      <div className="space-y-2">
-        <label className="block text-sm font-medium" htmlFor={`${formId}-interval`}>
-          {t('watch.form.intervalSeconds')}
-        </label>
+      <FormField
+        label={t('watch.form.intervalSeconds')}
+        hint={t('watch.form.intervalHint', { min: minInterval })}
+      >
         <Input
           id={`${formId}-interval`}
           data-testid="watch-form-interval"
@@ -42,31 +43,29 @@ export function ScheduleFields({ formId, draft, setField, minInterval }: Schedul
             setField('intervalSeconds', normalizeIntervalSeconds(event.target.value))
           }
         />
-        <p className="text-xs text-muted-foreground">
-          {t('watch.form.intervalHint', { min: minInterval })}
-        </p>
-      </div>
+      </FormField>
       <div className="space-y-2">
-        <span className="block text-sm font-medium">{t('watch.form.fireMode')}</span>
-        <Select
-          value={draft.fireMode}
-          onValueChange={(value) => {
-            if (isWatchFireMode(value)) {
-              setField('fireMode', value);
-            }
-          }}
-        >
-          <SelectTrigger className="w-full" data-testid="watch-form-fire-mode">
-            <SelectValue>{t(FIRE_MODE_LABEL_KEYS[draft.fireMode])}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {WATCH_FIRE_MODES.map((mode) => (
-              <SelectItem key={mode} value={mode}>
-                {t(FIRE_MODE_LABEL_KEYS[mode])}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <FormField label={t('watch.form.fireMode')}>
+          <Select
+            value={draft.fireMode}
+            onValueChange={(value) => {
+              if (isWatchFireMode(value)) {
+                setField('fireMode', value);
+              }
+            }}
+          >
+            <SelectTrigger className="w-full" data-testid="watch-form-fire-mode">
+              <SelectValue>{t(FIRE_MODE_LABEL_KEYS[draft.fireMode])}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {WATCH_FIRE_MODES.map((mode) => (
+                <SelectItem key={mode} value={mode}>
+                  {t(FIRE_MODE_LABEL_KEYS[mode])}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </FormField>
         {draft.fireMode === 'repeat' && (
           <Input
             data-testid="watch-form-cooldown"

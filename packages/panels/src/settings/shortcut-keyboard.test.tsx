@@ -60,6 +60,13 @@ function buttonTag(html: string, testId: string): string {
   return html.slice(start, end + 1);
 }
 
+/** 分页切换是单选条：testid 落在 role=radio 的元素上。 */
+function pageTag(html: string, page: string): string {
+  return (
+    html.match(new RegExp(`<div[^>]*data-testid="shortcut-keyboard-${page}"[^>]*>`))?.[0] ?? ''
+  );
+}
+
 describe('ShortcutKeyboardBody', () => {
   test('默认渲染字母页、修饰键开关、分页切换、直达操作键与禁用的确认按钮', () => {
     const html = renderBody(INITIAL_KEYBOARD_STATE, false);
@@ -68,9 +75,9 @@ describe('ShortcutKeyboardBody', () => {
     expect(buttonTag(html, 'shortcut-keyboard-ctrl')).toContain('aria-pressed="false"');
     expect(buttonTag(html, 'shortcut-keyboard-alt')).toContain('aria-pressed="false"');
     expect(buttonTag(html, 'shortcut-keyboard-shift')).toContain('aria-pressed="false"');
-    expect(buttonTag(html, 'shortcut-keyboard-letters')).toContain('aria-pressed="true"');
-    expect(buttonTag(html, 'shortcut-keyboard-symbols')).toContain('aria-pressed="false"');
-    expect(buttonTag(html, 'shortcut-keyboard-navigation')).toContain('aria-pressed="false"');
+    expect(pageTag(html, 'letters')).toContain('aria-checked="true"');
+    expect(pageTag(html, 'symbols')).toContain('aria-checked="false"');
+    expect(pageTag(html, 'navigation')).toContain('aria-checked="false"');
     expect(buttonTag(html, 'shortcut-keyboard-reset')).toContain('disabled=""');
     expect(buttonTag(html, 'shortcut-keyboard-confirm')).toContain('disabled=""');
     expect(html).toContain('>Add<');

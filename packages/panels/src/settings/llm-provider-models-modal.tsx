@@ -65,7 +65,7 @@ export function LlmProviderModelsModal({
   });
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} busy={saveMutation.isPending} onOpenChange={onOpenChange}>
       <DialogContent
         className="sm:max-w-lg"
         data-testid={`llm-provider-models-modal-${provider.id}`}
@@ -86,7 +86,6 @@ export function LlmProviderModelsModal({
             {t('common.cancel')}
           </Button>
           <Button
-            variant="secondary"
             data-testid={`llm-provider-models-save-${provider.id}`}
             onClick={() => saveMutation.mutate()}
             disabled={saveMutation.isPending}

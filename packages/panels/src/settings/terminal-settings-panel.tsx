@@ -1,18 +1,19 @@
 import type { KeyboardBehaviorMode, PredictiveEchoMode, TerminalCopyMode } from '@vibeterm/stores';
 import { useUIStore } from '@vibeterm/stores/react';
 import { FONT_MANIFEST, getFontEntry } from '@vibeterm/theme';
-import { cn } from '@vibeterm/ui';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
+import { RadioCard, RadioGroup } from '@vibeterm/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 import { Skeleton } from '@vibeterm/ui/skeleton';
 import { Switch } from '@vibeterm/ui/switch';
-import { Check } from 'lucide-react';
 import {
   type KeyboardEvent,
   Suspense,
   lazy,
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
 } from 'react';
@@ -95,53 +96,40 @@ function PreferenceOptionList<T extends string>({
   layout?: 'row' | 'column';
 }) {
   const { t } = useTranslation();
+  const id = useId();
   return (
     <div className="space-y-2">
-      <span className="block text-sm font-medium">{label}</span>
-      {hint ? <p className="text-muted-foreground text-xs">{hint}</p> : null}
-      <div
+      <span id={`${id}-label`} className="block text-sm font-medium">
+        {label}
+      </span>
+      {hint ? (
+        <p id={`${id}-hint`} className="text-muted-foreground text-xs">
+          {hint}
+        </p>
+      ) : null}
+      <RadioGroup
+        aria-labelledby={`${id}-label`}
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        value={value}
+        onValueChange={onChange}
         data-testid={`${testIdPrefix}-list`}
         data-layout={layout}
         className={layout === 'row' ? 'flex flex-row flex-wrap gap-2' : 'flex flex-col gap-2'}
       >
-        {items.map((item) => {
-          const selected = value === item.value;
-          return (
-            <button
-              key={item.value}
-              type="button"
-              onClick={() => onChange(item.value)}
-              aria-pressed={selected}
-              data-testid={`${testIdPrefix}-${item.value}`}
-              className={cn(
-                'flex items-start gap-3 rounded-lg border p-3 text-left transition-colors',
-                // 11rem×2 + gap-2 ≈ 360px：更窄时折行，并排时两钮等宽。
-                layout === 'row' && 'min-w-[11rem] flex-1 basis-[calc(50%-0.25rem)]',
-                selected ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/50'
-              )}
-            >
-              <span
-                className={cn(
-                  'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border',
-                  selected
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-muted-foreground/40'
-                )}
-              >
-                {selected && <Check className="h-3.5 w-3.5" />}
-              </span>
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-sm font-medium">{t(item.labelKey)}</span>
-                {item.descKey ? (
-                  <span className="text-muted-foreground text-xs leading-snug">
-                    {t(item.descKey)}
-                  </span>
-                ) : null}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+        {items.map((item) => (
+          <RadioCard
+            key={item.value}
+            value={item.value}
+            data-testid={`${testIdPrefix}-${item.value}`}
+            title={t(item.labelKey)}
+            description={item.descKey ? t(item.descKey) : undefined}
+            // 11rem×2 + gap-2 ≈ 360px：更窄时折行，并排时两项等宽。
+            className={
+              layout === 'row' ? 'min-w-[11rem] flex-1 basis-[calc(50%-0.25rem)]' : undefined
+            }
+          />
+        ))}
+      </RadioGroup>
     </div>
   );
 }
@@ -318,10 +306,7 @@ export function TerminalSettingsPanel({
       {showPreview && <TerminalPreviewSection />}
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <label className="block text-sm font-medium" htmlFor="terminal-font-size">
-            {t('settings.terminal.fontSize')}
-          </label>
+        <FormField label={t('settings.terminal.fontSize')}>
           <Input
             id="terminal-font-size"
             data-testid="terminal-font-size"
@@ -333,14 +318,10 @@ export function TerminalSettingsPanel({
             onChange={(event) => fontSizeField.onChange(event.target.value)}
             onBlur={fontSizeField.onBlur}
             onKeyDown={fontSizeField.onKeyDown}
-            className="min-h-10"
           />
-        </div>
+        </FormField>
 
-        <div className="space-y-2">
-          <label className="block text-sm font-medium" htmlFor="terminal-line-height">
-            {t('settings.terminal.lineHeight')}
-          </label>
+        <FormField label={t('settings.terminal.lineHeight')}>
           <Input
             id="terminal-line-height"
             data-testid="terminal-line-height"
@@ -352,15 +333,11 @@ export function TerminalSettingsPanel({
             onChange={(event) => lineHeightField.onChange(event.target.value)}
             onBlur={lineHeightField.onBlur}
             onKeyDown={lineHeightField.onKeyDown}
-            className="min-h-10"
           />
-        </div>
+        </FormField>
       </div>
 
-      <div className="space-y-2">
-        <label className="block text-sm font-medium" htmlFor="terminal-font-family">
-          {t('settings.terminal.fontFamily')}
-        </label>
+      <FormField label={t('settings.terminal.fontFamily')}>
         <Select
           value={terminalFontId}
           onValueChange={(value) => {
@@ -372,7 +349,7 @@ export function TerminalSettingsPanel({
           <SelectTrigger
             id="terminal-font-family"
             data-testid="terminal-font-family"
-            className="min-h-10 w-full"
+            className="w-full"
           >
             <SelectValue>{getFontEntry(terminalFontId).displayName}</SelectValue>
           </SelectTrigger>
@@ -384,7 +361,7 @@ export function TerminalSettingsPanel({
             ))}
           </SelectContent>
         </Select>
-      </div>
+      </FormField>
 
       <TerminalPreferenceRows />
 

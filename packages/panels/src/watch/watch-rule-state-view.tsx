@@ -72,7 +72,9 @@ export function WatchRuleStatePanel({
         <Button variant="ghost" size="icon-sm" onClick={onBack} aria-label={t('watch.state.back')}>
           <ArrowLeft className="h-4 w-4" />
         </Button>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{rule.name}</span>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium" title={rule.name}>
+          {rule.name}
+        </span>
         <Badge variant="secondary">{t(`watch.type.${rule.triggerType}`)}</Badge>
       </div>
 
@@ -159,7 +161,7 @@ function WatchStateSamples({
               <span className="shrink-0 font-mono text-muted-foreground">
                 {formatDateTime(sample.at, language) || sample.at}
               </span>
-              <span className="min-w-0 flex-1 truncate font-mono">
+              <span className="min-w-0 flex-1 truncate font-mono" title={sample.value ?? undefined}>
                 {sample.value ?? t('watch.state.none')}
               </span>
               {sample.hit && (

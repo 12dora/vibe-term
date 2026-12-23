@@ -45,15 +45,16 @@ function HardwareCaptureButton({
   const { t } = useTranslation();
 
   return (
-    <button
+    <Button
       type="button"
+      variant="outline"
       aria-pressed={form.capturing}
       {...createHardwareCaptureHandlers(form)}
       className={cn(
-        'rounded-lg border px-3 py-2.5 text-center text-sm outline-none transition-colors focus-visible:border-primary',
+        'font-normal',
         form.capturing
-          ? 'border-primary bg-primary/5 text-foreground'
-          : 'border-border text-muted-foreground',
+          ? 'border-primary bg-primary/5 dark:border-primary dark:bg-primary/5'
+          : 'text-muted-foreground',
         className
       )}
       data-testid={testId}
@@ -61,7 +62,7 @@ function HardwareCaptureButton({
       {form.capturing
         ? t('settings.terminal.shortcuts.capturePrompt')
         : t('settings.terminal.shortcuts.captureHint')}
-    </button>
+    </Button>
   );
 }
 
@@ -78,26 +79,26 @@ function CaptureButton({
 
   if (touchFirst) {
     return (
-      <button
+      <Button
         type="button"
+        variant="outline"
         onClick={onOpenKeyboard}
-        className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-border px-3 py-2.5 text-center text-sm text-foreground outline-none transition-colors hover:bg-muted/50 focus-visible:border-primary"
+        className="w-full"
         data-testid="shortcut-capture-input"
       >
-        <Keyboard className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <Keyboard className="text-muted-foreground" />
         <span>{t('settings.terminal.shortcuts.keyboard.open')}</span>
-      </button>
+      </Button>
     );
   }
 
   return (
-    <div className="flex items-stretch gap-2">
+    <div className="flex items-center gap-2">
       <HardwareCaptureButton form={form} className="min-w-0 flex-1" />
       <Button
         type="button"
         variant="outline"
         size="icon"
-        className="h-auto min-h-10 w-10 shrink-0"
         onClick={onOpenKeyboard}
         aria-label={t('settings.terminal.shortcuts.keyboard.open')}
         title={t('settings.terminal.shortcuts.keyboard.open')}
@@ -138,7 +139,7 @@ function ManualFields({ form }: { form: ShortcutAddFormModel }) {
         value={form.manualLabel}
         onChange={(e) => form.setManualLabel(e.target.value)}
         placeholder={t('settings.terminal.shortcuts.labelPlaceholder')}
-        className="h-9 w-24 font-mono"
+        className="w-24 font-mono"
         data-testid="shortcut-manual-label"
       />
       <Input
@@ -146,13 +147,12 @@ function ManualFields({ form }: { form: ShortcutAddFormModel }) {
         onChange={(e) => form.setManualPayload(e.target.value)}
         placeholder={t('settings.terminal.shortcuts.payloadPlaceholder')}
         spellCheck={false}
-        className="h-9 min-w-0 flex-1 font-mono text-xs"
+        className="min-w-0 flex-1 font-mono"
         data-testid="shortcut-manual-payload"
       />
       <Button
         type="button"
         variant="outline"
-        size="sm"
         onClick={form.addManual}
         data-testid="shortcut-manual-add"
       >
@@ -177,13 +177,16 @@ export function ShortcutAddPanel({ form, onAddAction, onOpenKeyboard }: Shortcut
       <CaptureButton form={form} touchFirst={touchFirst} onOpenKeyboard={onOpenKeyboard} />
       <ActionButtons onAddAction={onAddAction} />
 
-      <button
+      <Button
         type="button"
-        className="text-muted-foreground text-xs underline underline-offset-2"
+        variant="link"
+        size="xs"
+        className="px-0 text-muted-foreground underline"
+        aria-expanded={form.advancedOpen}
         onClick={form.toggleAdvanced}
       >
         {t('settings.terminal.shortcuts.advanced')}
-      </button>
+      </Button>
       {form.advancedOpen && (
         <div className="space-y-2">
           {touchFirst && (

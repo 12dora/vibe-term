@@ -153,12 +153,14 @@ export function WeixinAccountRow({ account, onEdit }: WeixinAccountRowProps) {
         />
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate font-medium">{account.name}</span>
+            <span className="truncate font-medium" title={account.name}>
+              {account.name}
+            </span>
             <span
               className={cn(
                 'shrink-0 rounded px-1.5 py-0.5 text-xs font-medium',
                 stateBadge.tone === 'success'
-                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                  ? 'bg-success-soft text-success'
                   : 'bg-muted text-muted-foreground'
               )}
               data-testid={`weixin-account-login-state-${account.id}`}
@@ -220,6 +222,7 @@ export function WeixinAccountRow({ account, onEdit }: WeixinAccountRowProps) {
           variant="ghost"
           size="icon-sm"
           title={t('common.edit')}
+          aria-label={t('common.edit')}
           data-testid={`weixin-account-edit-${account.id}`}
           onClick={() => onEdit(account)}
         >
@@ -229,6 +232,7 @@ export function WeixinAccountRow({ account, onEdit }: WeixinAccountRowProps) {
           variant="ghost"
           size="icon-sm"
           title={t('weixin.deleteAccount')}
+          aria-label={t('weixin.deleteAccount')}
           data-testid={`weixin-account-delete-${account.id}`}
           onClick={() => deleteAccountMutation.mutate()}
           disabled={deleteAccountMutation.isPending}

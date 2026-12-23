@@ -91,10 +91,11 @@ export function WatchDialog({ open, onOpenChange, deviceId, paneId }: WatchDialo
   const { rules, status, retry, refresh } = useWatchRules(deviceId, paneId, open);
   const mutations = useWatchRuleMutations();
   const ui = useDialogUiState(open, refresh);
+  const [saving, setSaving] = useState(false);
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
+      <Dialog open={open} busy={saving} onOpenChange={onOpenChange}>
         <DialogContent
           className="sm:max-w-lg max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)]"
           data-testid="watch-dialog"
@@ -120,6 +121,7 @@ export function WatchDialog({ open, onOpenChange, deviceId, paneId }: WatchDialo
               onDelete={ui.setDeleteCandidate}
               onChangeView={ui.setView}
               onSaved={ui.handleSaved}
+              onBusyChange={setSaving}
             />
           </div>
         </DialogContent>
@@ -150,6 +152,7 @@ interface WatchDialogBodyProps {
   onDelete: (rule: WatchRuleDto) => void;
   onChangeView: (view: DialogView) => void;
   onSaved: (created: boolean) => void;
+  onBusyChange: (busy: boolean) => void;
 }
 
 function WatchDialogBody(props: WatchDialogBodyProps) {
@@ -164,6 +167,7 @@ function WatchDialogBody(props: WatchDialogBodyProps) {
         rule={view.rule}
         onSaved={props.onSaved}
         onCancel={backToList}
+        onBusyChange={props.onBusyChange}
       />
     );
   }

@@ -275,19 +275,15 @@ export function WeixinAccountLoginModal({
         </div>
 
         <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            {t('weixin.closeLogin')}
+          </Button>
           {canRefresh && (
-            <Button
-              variant="secondary"
-              data-testid="weixin-account-login-refresh"
-              onClick={() => void start()}
-            >
+            <Button data-testid="weixin-account-login-refresh" onClick={() => void start()}>
               <RefreshCw className="h-4 w-4" />
               {t('weixin.refreshQrcode')}
             </Button>
           )}
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            {t('weixin.closeLogin')}
-          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Button } from '@vibeterm/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@vibeterm/ui/card';
+import { Notice } from '@vibeterm/ui/notice';
 
 import { SETTINGS_STALE_MS } from './settings-query';
 import { WeixinAccountFormModal } from './weixin-account-form-modal';
@@ -60,9 +61,7 @@ export function WeixinAccountsTab() {
           </Button>
         </CardHeader>
         <CardContent className="space-y-3">
-          <p className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
-            {t('weixin.replyOnlyNotice')}
-          </p>
+          <Notice tone="info">{t('weixin.replyOnlyNotice')}</Notice>
 
           {accountsQuery.isLoading && (
             <div className="text-sm text-muted-foreground">{t('common.loading')}</div>

@@ -88,7 +88,7 @@ function ActionRowFields({
         item={item}
         onLabelChange={onLabelChange}
         placeholder={t(`settings.terminal.shortcuts.action.${action}`)}
-        className="h-9 min-w-0 flex-1"
+        className="min-w-0 flex-1"
       />
     </div>
   );
@@ -119,7 +119,7 @@ function SendRowFields({
         item={item}
         onLabelChange={onLabelChange}
         placeholder={t('settings.terminal.shortcuts.labelPlaceholder')}
-        className="h-9 min-w-0 flex-1 px-2 font-mono sm:w-24 sm:flex-none sm:px-2.5"
+        className="min-w-0 flex-1 px-2 font-mono sm:w-24 sm:flex-none sm:px-2.5"
       />
       <Input
         value={payloadDraft}
@@ -128,7 +128,7 @@ function SendRowFields({
         placeholder={t('settings.terminal.shortcuts.payloadPlaceholder')}
         spellCheck={false}
         className={cn(
-          'h-9 min-w-0 px-2 font-mono text-xs sm:block sm:flex-1 sm:px-2.5',
+          'min-w-0 px-2 font-mono sm:block sm:flex-1 sm:px-2.5',
           showPayload ? 'order-last basis-full sm:order-none' : 'hidden'
         )}
         data-testid={`shortcut-editor-payload-${item.id}`}
@@ -148,8 +148,7 @@ function SendRowFields({
       <Button
         type="button"
         variant="outline"
-        size="icon-lg"
-        className="shrink-0"
+        size="icon"
         onClick={() => onEditKeyboard(item.id)}
         aria-label={t('settings.terminal.shortcuts.keyboard.edit')}
         title={t('settings.terminal.shortcuts.keyboard.edit')}

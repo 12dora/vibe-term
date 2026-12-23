@@ -16,10 +16,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@vibeterm/ui/dialog';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { Switch } from '@vibeterm/ui/switch';
-
-const FIELD_CLASS = 'min-h-10';
 
 export type IntegrationFieldValue = string | boolean;
 export type IntegrationFormValues = Record<string, IntegrationFieldValue>;
@@ -192,10 +191,7 @@ function renderField<TEntity>(
   }
 
   return (
-    <div key={field.key} className="space-y-1.5">
-      <label className="block text-sm font-medium" htmlFor={field.inputId}>
-        {t(field.labelKey)}
-      </label>
+    <FormField key={field.key} label={t(field.labelKey)}>
       <Input
         id={field.inputId}
         data-testid={field.testId}
@@ -207,9 +203,8 @@ function renderField<TEntity>(
             ? field.placeholderKey(ctx)
             : field.placeholderKey
         )}
-        className={FIELD_CLASS}
       />
-    </div>
+    </FormField>
   );
 }
 
@@ -313,7 +308,7 @@ export function IntegrationAccountFormModal<TEntity extends { id: string }>({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} busy={isPending} onOpenChange={onOpenChange}>
       <DialogContent
         className="sm:max-w-lg"
         data-testid={
@@ -338,7 +333,6 @@ export function IntegrationAccountFormModal<TEntity extends { id: string }>({
             {t('common.cancel')}
           </Button>
           <Button
-            variant="secondary"
             data-testid={`${config.testIdPrefix}-form-submit`}
             onClick={handleSubmit}
             disabled={!canSubmit || isPending}

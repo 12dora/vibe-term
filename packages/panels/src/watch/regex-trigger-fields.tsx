@@ -1,6 +1,7 @@
 import { WATCH_NO_MATCH_BEHAVIORS, isWatchNoMatchBehavior } from '@vibeterm/shared';
 import type { AssistRegexResponse, WatchNoMatchBehavior } from '@vibeterm/shared';
 import { Button } from '@vibeterm/ui/button';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 import { Loader2, Sparkles } from 'lucide-react';
@@ -48,32 +49,31 @@ export function RegexTriggerFields({
   return (
     <>
       <div className="space-y-2 rounded-lg border border-dashed border-border p-3">
-        <label className="block text-sm font-medium" htmlFor={`${formId}-assist`}>
-          {t('watch.form.assistLabel')}
-        </label>
-        <div className="flex gap-2">
-          <Input
-            id={`${formId}-assist`}
-            data-testid="watch-form-assist-input"
-            value={assistDescription}
-            onChange={(event) => onAssistDescriptionChange(event.target.value)}
-            placeholder={t('watch.form.assistPlaceholder')}
-          />
-          <Button
-            type="button"
-            variant="secondary"
-            data-testid="watch-form-assist-generate"
-            disabled={!assistDescription.trim() || assistPending}
-            onClick={onGenerateAssist}
-          >
-            {assistPending ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Sparkles className="h-4 w-4" />
-            )}
-            {t('watch.form.assistButton')}
-          </Button>
-        </div>
+        <FormField label={t('watch.form.assistLabel')}>
+          <div className="flex gap-2">
+            <Input
+              id={`${formId}-assist`}
+              data-testid="watch-form-assist-input"
+              value={assistDescription}
+              onChange={(event) => onAssistDescriptionChange(event.target.value)}
+              placeholder={t('watch.form.assistPlaceholder')}
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="watch-form-assist-generate"
+              disabled={!assistDescription.trim() || assistPending}
+              onClick={onGenerateAssist}
+            >
+              {assistPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Sparkles className="h-4 w-4" />
+              )}
+              {t('watch.form.assistButton')}
+            </Button>
+          </div>
+        </FormField>
         {assistResult && (
           <div className="space-y-1 text-xs" data-testid="watch-form-assist-result">
             <p className="text-muted-foreground">
@@ -92,6 +92,7 @@ export function RegexTriggerFields({
                     // biome-ignore lint/suspicious/noArrayIndexKey: 预览命中是只读静态列表
                     key={index}
                     className="truncate rounded bg-muted px-1.5 py-0.5 font-mono"
+                    title={hit}
                   >
                     {hit}
                   </li>
@@ -103,10 +104,7 @@ export function RegexTriggerFields({
       </div>
 
       <div className="grid grid-cols-[1fr_5rem] gap-2">
-        <div className="space-y-2">
-          <label className="block text-sm font-medium" htmlFor={`${formId}-pattern`}>
-            {t('watch.form.pattern')}
-          </label>
+        <FormField label={t('watch.form.pattern')}>
           <Input
             id={`${formId}-pattern`}
             data-testid="watch-form-pattern"
@@ -115,11 +113,8 @@ export function RegexTriggerFields({
             placeholder={t('watch.form.patternPlaceholder')}
             className="font-mono"
           />
-        </div>
-        <div className="space-y-2">
-          <label className="block text-sm font-medium" htmlFor={`${formId}-flags`}>
-            {t('watch.form.flags')}
-          </label>
+        </FormField>
+        <FormField label={t('watch.form.flags')}>
           <Input
             id={`${formId}-flags`}
             data-testid="watch-form-flags"
@@ -128,15 +123,12 @@ export function RegexTriggerFields({
             placeholder={t('watch.form.flagsPlaceholder')}
             className="font-mono"
           />
-        </div>
+        </FormField>
       </div>
 
       {draft.triggerType === 'unchanged' && (
         <div className="grid grid-cols-2 gap-2">
-          <div className="space-y-2">
-            <label className="block text-sm font-medium" htmlFor={`${formId}-extract-group`}>
-              {t('watch.form.extractGroup')}
-            </label>
+          <FormField label={t('watch.form.extractGroup')} hint={t('watch.form.extractGroupHint')}>
             <Input
               id={`${formId}-extract-group`}
               data-testid="watch-form-extract-group"
@@ -148,12 +140,8 @@ export function RegexTriggerFields({
                 setField('extractGroup', normalizeExtractGroup(event.target.value))
               }
             />
-            <p className="text-xs text-muted-foreground">{t('watch.form.extractGroupHint')}</p>
-          </div>
-          <div className="space-y-2">
-            <label className="block text-sm font-medium" htmlFor={`${formId}-unchanged-minutes`}>
-              {t('watch.form.unchangedMinutes')}
-            </label>
+          </FormField>
+          <FormField label={t('watch.form.unchangedMinutes')}>
             <Input
               id={`${formId}-unchanged-minutes`}
               data-testid="watch-form-unchanged-minutes"
@@ -165,9 +153,8 @@ export function RegexTriggerFields({
                 setField('unchangedMinutes', normalizeUnchangedMinutes(event.target.value))
               }
             />
-          </div>
-          <div className="col-span-2 space-y-2">
-            <span className="block text-sm font-medium">{t('watch.form.noMatchBehavior')}</span>
+          </FormField>
+          <FormField label={t('watch.form.noMatchBehavior')} className="col-span-2">
             <Select
               value={draft.noMatchBehavior}
               onValueChange={(value) => {
@@ -187,7 +174,7 @@ export function RegexTriggerFields({
                 ))}
               </SelectContent>
             </Select>
-          </div>
+          </FormField>
         </div>
       )}
     </>

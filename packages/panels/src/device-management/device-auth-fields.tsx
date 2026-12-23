@@ -2,16 +2,12 @@
 // 尝试 agent、已保存私钥、密码，是历史 SSH 记录的缺省值）。
 
 import type { CreateDeviceRequest } from '@vibeterm/shared';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 import { Textarea } from '@vibeterm/ui/textarea';
 import { useTranslation } from 'react-i18next';
-import {
-  type DeviceFieldsProps,
-  FieldLabel,
-  SectionHeading,
-  deviceFieldId,
-} from './device-field-primitives';
+import { type DeviceFieldsProps, SectionHeading, deviceFieldId } from './device-field-primitives';
 
 function AuthModeSelect({ mode, values, onChange }: Omit<DeviceFieldsProps, 'attempted'>) {
   const { t } = useTranslation();
@@ -25,8 +21,7 @@ function AuthModeSelect({ mode, values, onChange }: Omit<DeviceFieldsProps, 'att
   };
 
   return (
-    <div className="space-y-1.5">
-      <FieldLabel htmlFor={selectId} text={t('device.authMode')} />
+    <FormField label={t('device.authMode')}>
       <Select
         value={values.authMode}
         onValueChange={(nextValue) => {
@@ -47,7 +42,7 @@ function AuthModeSelect({ mode, values, onChange }: Omit<DeviceFieldsProps, 'att
           <SelectItem value="configRef">{t('device.authConfigRef')}</SelectItem>
         </SelectContent>
       </Select>
-    </div>
+    </FormField>
   );
 }
 
@@ -56,15 +51,14 @@ function PasswordAuthFields({ mode, values, onChange }: Omit<DeviceFieldsProps, 
   const passwordInputId = deviceFieldId(mode, 'password');
 
   return (
-    <div className="space-y-1.5">
-      <FieldLabel htmlFor={passwordInputId} text={t('device.password')} />
+    <FormField label={t('device.password')}>
       <Input
         id={passwordInputId}
         type="password"
         value={values.password}
         onChange={(e) => onChange({ password: e.target.value })}
       />
-    </div>
+    </FormField>
   );
 }
 
@@ -75,8 +69,7 @@ function KeyAuthFields({ mode, values, onChange }: Omit<DeviceFieldsProps, 'atte
 
   return (
     <>
-      <div className="space-y-1.5">
-        <FieldLabel htmlFor={privateKeyId} text={t('device.privateKey')} />
+      <FormField label={t('device.privateKey')}>
         <Textarea
           id={privateKeyId}
           value={values.privateKey}
@@ -84,16 +77,15 @@ function KeyAuthFields({ mode, values, onChange }: Omit<DeviceFieldsProps, 'atte
           className="h-28 font-mono text-xs"
           placeholder={t('device.privateKeyPlaceholder')}
         />
-      </div>
-      <div className="space-y-1.5">
-        <FieldLabel htmlFor={passphraseId} text={t('device.passphrase')} />
+      </FormField>
+      <FormField label={t('device.passphrase')}>
         <Input
           id={passphraseId}
           type="password"
           value={values.privateKeyPassphrase}
           onChange={(e) => onChange({ privateKeyPassphrase: e.target.value })}
         />
-      </div>
+      </FormField>
     </>
   );
 }
@@ -103,8 +95,7 @@ function ConfigRefAuthFields({ mode, values, attempted, onChange }: DeviceFields
   const configRefId = deviceFieldId(mode, 'ssh-config-ref');
 
   return (
-    <div className="space-y-1.5">
-      <FieldLabel htmlFor={configRefId} text={t('device.authConfigRef')} required />
+    <FormField label={t('device.authConfigRef')} hint={t('device.sshConfigRefHint')} required>
       <Input
         id={configRefId}
         data-testid="device-ssh-config-ref-input"
@@ -114,8 +105,7 @@ function ConfigRefAuthFields({ mode, values, attempted, onChange }: DeviceFields
         placeholder={t('device.sshConfigRefPlaceholder')}
         aria-invalid={attempted && !values.sshConfigRef.trim()}
       />
-      <p className="text-[11px] text-muted-foreground">{t('device.sshConfigRefHint')}</p>
-    </div>
+    </FormField>
   );
 }
 

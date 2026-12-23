@@ -54,7 +54,7 @@ export function FileRootFormModal({
   });
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} busy={form.isPending} onOpenChange={onOpenChange}>
       <DialogContent
         className="sm:max-w-lg"
         data-testid={
@@ -83,7 +83,6 @@ export function FileRootFormModal({
             {t('common.cancel')}
           </Button>
           <Button
-            variant="secondary"
             data-testid="settings-files-form-submit"
             onClick={form.submit}
             disabled={!form.canSubmit || form.isPending}

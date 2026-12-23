@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@vibeterm/ui/button';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import {
   Select,
@@ -19,8 +20,6 @@ import { DirectoryPickerModal } from './directory-picker-modal';
 import { FileRootDeviceIcon } from './file-root-device-icon';
 import type { FileRootDeviceGroup, FileRootDeviceOption } from './file-root-query';
 import type { FileRootFormModel } from './use-file-root-form';
-
-const FIELD_CLASS = 'h-9 w-full';
 
 function renderDeviceItem(device: FileRootDeviceOption) {
   return (
@@ -54,11 +53,13 @@ function DeviceReadonlyValue({
   const { t } = useTranslation();
   return (
     <div
-      className="flex h-9 items-center gap-1.5 rounded-lg border border-input bg-muted/30 px-2.5 text-sm"
+      className="flex h-8 items-center gap-1.5 rounded-lg border border-input bg-muted/30 px-2.5 text-sm pointer-coarse:h-10"
       data-testid="settings-files-device-readonly"
     >
       <FileRootDeviceIcon type={type} className="h-4 w-4 shrink-0" />
-      <span className="truncate">{name ?? t('settings.files.missing')}</span>
+      <span className="truncate" title={name ?? undefined}>
+        {name ?? t('settings.files.missing')}
+      </span>
     </div>
   );
 }
@@ -81,7 +82,7 @@ function DeviceSelect({ form, devices, deviceGroups }: DeviceSelectProps) {
       <SelectTrigger
         id="files-form-device"
         data-testid="settings-files-device-select"
-        className={FIELD_CLASS}
+        className="w-full"
         disabled={form.deviceOptions.length === 0}
       >
         <SelectValue>
@@ -127,13 +128,12 @@ export function FileRootDeviceField(props: FileRootDeviceFieldProps) {
   const { form } = props;
   const showNoDevices = !form.isEdit && !form.locked && form.deviceOptions.length === 0;
   return (
-    <div className="space-y-1.5">
-      <label className="block text-sm font-medium" htmlFor="files-form-device">
-        {t('settings.files.device')}
-      </label>
+    <FormField
+      label={t('settings.files.device')}
+      error={showNoDevices && t('settings.files.noDevices')}
+    >
       <FileRootDeviceValue {...props} />
-      {showNoDevices && <p className="text-xs text-destructive">{t('settings.files.noDevices')}</p>}
-    </div>
+    </FormField>
   );
 }
 
@@ -142,32 +142,31 @@ export function FileRootPathField({ form }: { form: FileRootFormModel }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const canBrowse = form.deviceId.length > 0;
   return (
-    <div className="space-y-1.5">
-      <label className="block text-sm font-medium" htmlFor="files-form-path">
-        {t('settings.files.path')}
-      </label>
-      <div className="flex items-center gap-2">
-        <Input
-          id="files-form-path"
-          data-testid="settings-files-path-input"
-          value={form.path}
-          onChange={(event) => form.setPath(event.target.value)}
-          placeholder={t('settings.files.pathPlaceholder')}
-          className={`${FIELD_CLASS} font-mono`}
-        />
-        <Button
-          variant="outline"
-          size="icon-lg"
-          title={t('settings.files.browse')}
-          aria-label={t('settings.files.browse')}
-          data-testid="settings-files-path-browse"
-          disabled={!canBrowse}
-          onClick={() => setPickerOpen(true)}
-        >
-          <FolderOpen className="h-4 w-4" />
-        </Button>
-      </div>
-      <p className="text-xs text-muted-foreground">{t('settings.files.pathHint')}</p>
+    <>
+      <FormField label={t('settings.files.path')} hint={t('settings.files.pathHint')}>
+        <div className="flex items-center gap-2">
+          <Input
+            id="files-form-path"
+            data-testid="settings-files-path-input"
+            value={form.path}
+            onChange={(event) => form.setPath(event.target.value)}
+            placeholder={t('settings.files.pathPlaceholder')}
+            className="font-mono"
+          />
+          <Button
+            variant="outline"
+            size="icon"
+            title={t('settings.files.browse')}
+            aria-label={t('settings.files.browse')}
+            data-testid="settings-files-path-browse"
+            disabled={!canBrowse}
+            onClick={() => setPickerOpen(true)}
+          >
+            <FolderOpen className="h-4 w-4" />
+          </Button>
+        </div>
+      </FormField>
+      {/* 放在 FormField 外：React 上下文会穿过弹窗传送门，里面的输入框不能认领本字段 */}
       {canBrowse && (
         <DirectoryPickerModal
           open={pickerOpen}
@@ -178,6 +177,6 @@ export function FileRootPathField({ form }: { form: FileRootFormModel }) {
           onSelect={form.setPath}
         />
       )}
-    </div>
+    </>
   );
 }

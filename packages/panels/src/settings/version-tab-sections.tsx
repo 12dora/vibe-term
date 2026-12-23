@@ -16,6 +16,7 @@ import {
   AlertDialogTitle,
 } from '@vibeterm/ui/alert-dialog';
 import { Button } from '@vibeterm/ui/button';
+import { Notice } from '@vibeterm/ui/notice';
 import { AlertTriangle, Download, Loader2, RefreshCw } from 'lucide-react';
 import { type ReactNode, Suspense, lazy } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -290,16 +291,10 @@ export function ChangelogSection({
 export function UpgradeProgress({ stateText }: { stateText: string }) {
   const { t } = useTranslation();
   return (
-    <div
-      className="flex items-start gap-2 rounded-lg border border-border bg-card px-4 py-3"
-      data-testid="settings-version-upgrade-status"
-    >
-      <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-primary" />
-      <div className="space-y-1">
-        <div className="text-sm font-medium">{stateText}</div>
-        <div className="text-xs text-muted-foreground">{t('settings.version.interruptNotice')}</div>
-      </div>
-    </div>
+    <Notice tone="info" spinner testId="settings-version-upgrade-status">
+      <p className="text-sm font-medium text-foreground">{stateText}</p>
+      <p>{t('settings.version.interruptNotice')}</p>
+    </Notice>
   );
 }
 

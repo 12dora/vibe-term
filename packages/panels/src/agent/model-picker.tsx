@@ -73,13 +73,15 @@ export function ModelPicker({
       <SelectTrigger
         size="sm"
         className={cn(
-          'h-7 w-full min-w-0 border-transparent bg-transparent text-muted-foreground text-xs hover:border-border/40 dark:bg-transparent dark:hover:bg-transparent',
+          'w-full min-w-0 border-transparent bg-transparent text-muted-foreground text-xs hover:border-border/40 dark:bg-transparent dark:hover:bg-transparent',
           className
         )}
         data-testid="agent-model-picker"
         aria-label={t('agent.model.select')}
       >
-        <span className="min-w-0 truncate">{triggerLabel}</span>
+        <span className="min-w-0 truncate" title={triggerLabel}>
+          {triggerLabel}
+        </span>
       </SelectTrigger>
       <SelectContent>
         {!hasCurrent && effectiveModelId && (

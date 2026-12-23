@@ -100,19 +100,15 @@ export function ShareActiveView({
         <IncludePasswordField link={linkPassword} />
       </div>
 
-      <div className="space-y-2">
-        <ShareCopyField
-          label={t('share.dialog.password')}
-          value={plain ?? ''}
-          display={plain ?? MASKED_PASSWORD}
-          copyLabel={t('share.dialog.copy')}
-          testId="share-active-password"
-          disabled={plain === null}
-        />
-        {plain === null && (
-          <p className="text-xs text-muted-foreground">{t('share.dialog.passwordOnce')}</p>
-        )}
-      </div>
+      <ShareCopyField
+        label={t('share.dialog.password')}
+        value={plain ?? ''}
+        display={plain ?? MASKED_PASSWORD}
+        copyLabel={t('share.dialog.copy')}
+        testId="share-active-password"
+        disabled={plain === null}
+        hint={plain === null ? t('share.dialog.passwordOnce') : undefined}
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <span data-testid="share-viewers">

@@ -2,6 +2,7 @@
 
 import type { ShareOriginCandidate } from '@vibeterm/shared/share';
 import { Button } from '@vibeterm/ui/button';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 import { Loader2, RefreshCw } from 'lucide-react';
@@ -36,8 +37,7 @@ function DurationField({ draft, setField }: { draft: ShareDraft; setField: SetSh
   const { t } = useTranslation();
   return (
     <div className="space-y-2">
-      <span className="block text-sm font-medium">{t('share.dialog.duration.label')}</span>
-      <div className="flex items-center gap-2">
+      <FormField label={t('share.dialog.duration.label')}>
         <Select
           value={draft.duration}
           onValueChange={(value: string | null) => {
@@ -55,7 +55,7 @@ function DurationField({ draft, setField }: { draft: ShareDraft; setField: SetSh
             ))}
           </SelectContent>
         </Select>
-      </div>
+      </FormField>
       {draft.duration === 'custom' && (
         <div className="flex items-center gap-2">
           <Input
@@ -104,10 +104,7 @@ function PasswordField({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="space-y-2">
-      <label className="block text-sm font-medium" htmlFor={`${formId}-password`}>
-        {t('share.dialog.password')}
-      </label>
+    <FormField label={t('share.dialog.password')}>
       <div className="flex items-center gap-2">
         <Input
           id={`${formId}-password`}
@@ -120,7 +117,6 @@ function PasswordField({
         <Button
           type="button"
           variant="outline"
-          size="sm"
           onClick={onRegenerate}
           data-testid="share-password-regenerate"
           aria-label={t('share.dialog.regenerate')}
@@ -129,7 +125,7 @@ function PasswordField({
           {t('share.dialog.regenerate')}
         </Button>
       </div>
-    </div>
+    </FormField>
   );
 }
 
@@ -145,13 +141,15 @@ function AddressField({
   const { t } = useTranslation();
   const selected = candidates.find((candidate) => candidate.url === draft.origin);
   return (
-    <div className="space-y-2">
-      <span className="block text-sm font-medium">{t('share.dialog.address')}</span>
-      {candidates.length === 0 ? (
-        <p className="text-sm text-destructive" data-testid="share-no-address">
-          {t('share.dialog.noAddress')}
-        </p>
-      ) : (
+    <FormField
+      label={t('share.dialog.address')}
+      error={
+        candidates.length === 0 && (
+          <span data-testid="share-no-address">{t('share.dialog.noAddress')}</span>
+        )
+      }
+    >
+      {candidates.length > 0 && (
         <Select
           value={draft.origin}
           onValueChange={(value: string | null) => {
@@ -170,7 +168,7 @@ function AddressField({
           </SelectContent>
         </Select>
       )}
-    </div>
+    </FormField>
   );
 }
 
@@ -194,10 +192,7 @@ export function ShareCreateForm({
         onSubmit();
       }}
     >
-      <div className="space-y-2">
-        <label className="block text-sm font-medium" htmlFor={`${formId}-name`}>
-          {t('share.dialog.name')}
-        </label>
+      <FormField label={t('share.dialog.name')}>
         <Input
           id={`${formId}-name`}
           data-testid="share-name"
@@ -206,7 +201,7 @@ export function ShareCreateForm({
           placeholder={t('share.dialog.namePlaceholder')}
           onChange={(event) => setField('name', event.target.value)}
         />
-      </div>
+      </FormField>
 
       <DurationField draft={draft} setField={setField} />
       <PasswordField

@@ -190,7 +190,7 @@ export function DirectoryEntryList({
           data-testid={`directory-picker-entry-${entry.name}`}
           aria-current={index === highlight ? 'true' : undefined}
           className={cn(
-            'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none',
+            'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm',
             index === highlight ? 'bg-muted' : 'hover:bg-muted/60',
             entry.hidden && 'text-muted-foreground'
           )}
@@ -198,7 +198,9 @@ export function DirectoryEntryList({
           onDoubleClick={() => onEnter(entry.path)}
         >
           <Folder className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <span className="truncate font-mono text-xs">{entry.name}</span>
+          <span className="truncate font-mono text-xs" title={entry.name}>
+            {entry.name}
+          </span>
           {entry.symlink && (
             <Link2
               className="h-3 w-3 shrink-0 text-muted-foreground"
@@ -228,13 +230,16 @@ function DirectoryBreadcrumbBar({
       {crumbs.map((crumb, index) => (
         <span key={crumb.path} className="flex items-center gap-0.5">
           {index > 0 && <ChevronRight className="h-3 w-3 shrink-0" />}
-          <button
+          <Button
             type="button"
-            className="max-w-40 truncate rounded px-1 py-0.5 font-mono hover:bg-muted hover:text-foreground"
+            variant="ghost"
+            size="xs"
+            className="max-w-40 shrink px-1 font-mono font-normal"
+            title={crumb.path}
             onClick={() => onNavigate(crumb.path)}
           >
-            {crumb.label}
-          </button>
+            <span className="truncate">{crumb.label}</span>
+          </Button>
         </span>
       ))}
     </div>
@@ -366,7 +371,7 @@ export function DirectoryPickerModal({
           <div className="flex items-center gap-2">
             <Button
               variant="outline"
-              size="icon-lg"
+              size="icon"
               title={t('settings.files.pickerUp')}
               aria-label={t('settings.files.pickerUp')}
               data-testid="directory-picker-up"
@@ -380,7 +385,7 @@ export function DirectoryPickerModal({
             <Input
               data-testid="directory-picker-path-input"
               aria-label={t('settings.files.path')}
-              className="h-9 font-mono"
+              className="font-mono"
               value={state.draft}
               placeholder={t('settings.files.pathPlaceholder')}
               onChange={(event) => dispatch({ type: 'draft', value: event.target.value })}
@@ -432,7 +437,11 @@ export function DirectoryPickerModal({
         <DialogFooter className="sm:items-center sm:justify-between">
           <div className="min-w-0 text-xs text-muted-foreground">
             <span>{t('settings.files.pickerCurrent')}</span>
-            <span className="ml-1 truncate font-mono" data-testid="directory-picker-selected">
+            <span
+              className="ml-1 truncate font-mono"
+              title={selectedPath}
+              data-testid="directory-picker-selected"
+            >
               {selectedPath}
             </span>
           </div>
@@ -441,7 +450,6 @@ export function DirectoryPickerModal({
               {t('common.cancel')}
             </Button>
             <Button
-              variant="secondary"
               data-testid="directory-picker-confirm"
               disabled={!selectedPath.startsWith('/')}
               onClick={() => {

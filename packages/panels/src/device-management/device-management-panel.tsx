@@ -175,14 +175,17 @@ function NodeCollapseToggle({
   const { t } = useTranslation();
   const label = expanded ? t('common.collapse') : t('common.expand');
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
+      size="icon-xs"
       data-testid={`devices-node-toggle-${runtimeNodeId}`}
       aria-expanded={expanded}
       aria-label={label}
       title={label}
       onClick={onToggle}
-      className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-(--vibeterm-motion-fast) ease-out hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none"
+      // 展开是常态，不套 ghost 的展开底色
+      className="text-muted-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-muted aria-expanded:hover:text-foreground"
     >
       <ChevronRight
         aria-hidden="true"
@@ -191,7 +194,7 @@ function NodeCollapseToggle({
           expanded && 'rotate-90'
         )}
       />
-    </button>
+    </Button>
   );
 }
 

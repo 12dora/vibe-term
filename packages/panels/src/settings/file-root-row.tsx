@@ -60,7 +60,9 @@ export function FileRootRow({ root, client, onEdit, onRootsMutated }: FileRootRo
           {root.deviceName === null ? (
             <span className="text-destructive">{t('settings.files.missing')}</span>
           ) : (
-            <span className="truncate">{root.deviceName}</span>
+            <span className="truncate" title={root.deviceName}>
+              {root.deviceName}
+            </span>
           )}
           {isVirtual && (
             <span
@@ -71,8 +73,13 @@ export function FileRootRow({ root, client, onEdit, onRootsMutated }: FileRootRo
             </span>
           )}
         </div>
-        <div className="truncate font-mono text-xs">{root.path}</div>
-        <div className="truncate text-xs text-muted-foreground">
+        <div className="truncate font-mono text-xs" title={root.path}>
+          {root.path}
+        </div>
+        <div
+          className="truncate text-xs text-muted-foreground"
+          title={isVirtual ? t('settings.files.virtualHint') : root.name}
+        >
           {isVirtual ? t('settings.files.virtualHint') : root.name}
         </div>
       </div>
@@ -95,6 +102,7 @@ function RootActions({ root, client, onEdit, onRootsMutated }: FileRootRowProps)
           variant="ghost"
           size="icon-sm"
           title={t('common.edit')}
+          aria-label={t('common.edit')}
           data-testid={`settings-files-root-edit-${root.id}`}
           onClick={onEdit}
         >
@@ -104,6 +112,7 @@ function RootActions({ root, client, onEdit, onRootsMutated }: FileRootRowProps)
           variant="ghost"
           size="icon-sm"
           title={t('common.delete')}
+          aria-label={t('common.delete')}
           data-testid={`settings-files-root-delete-${root.id}`}
           onClick={() => setShowDeleteConfirm(true)}
           disabled={deleteMutation.isPending}

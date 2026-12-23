@@ -57,13 +57,11 @@ export function LlmProviderModels({ models, onChange }: LlmProviderModelsProps) 
             }
           }}
           placeholder={t('settings.llm.addModelPlaceholder')}
-          className="h-9"
           data-testid="llm-provider-add-model-input"
         />
         <Button
           type="button"
           variant="outline"
-          size="lg"
           onClick={addManualModel}
           disabled={!draftId.trim()}
           data-testid="llm-provider-add-model"
@@ -89,7 +87,9 @@ export function LlmProviderModels({ models, onChange }: LlmProviderModelsProps) 
                   onCheckedChange={(checked) => toggleModel(model.id, Boolean(checked))}
                   data-testid={`llm-provider-model-toggle-${model.id}`}
                 />
-                <span className="truncate font-mono text-xs">{model.id}</span>
+                <span className="truncate font-mono text-xs" title={model.id}>
+                  {model.id}
+                </span>
                 {model.source === 'manual' && (
                   <Badge variant="secondary">{t('settings.llm.modelManual')}</Badge>
                 )}
@@ -100,6 +100,8 @@ export function LlmProviderModels({ models, onChange }: LlmProviderModelsProps) 
                   variant="ghost"
                   size="icon-sm"
                   onClick={() => removeManualModel(model.id)}
+                  aria-label={t('common.delete')}
+                  title={t('common.delete')}
                   data-testid={`llm-provider-model-remove-${model.id}`}
                 >
                   <X className="h-4 w-4" />

@@ -1,4 +1,6 @@
 import type { LlmProviderDto } from '@vibeterm/shared';
+import { FormField } from '@vibeterm/ui/field';
+import { Notice } from '@vibeterm/ui/notice';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 import { Switch } from '@vibeterm/ui/switch';
 import { Textarea } from '@vibeterm/ui/textarea';
@@ -26,10 +28,7 @@ export function LlmFields({ formId, draft, setField }: LlmFieldsProps) {
   }
 
   return (
-    <div className="space-y-2">
-      <label className="block text-sm font-medium" htmlFor={`${formId}-condition`}>
-        {t('watch.form.conditionPrompt')}
-      </label>
+    <FormField label={t('watch.form.conditionPrompt')}>
       <Textarea
         id={`${formId}-condition`}
         data-testid="watch-form-condition-prompt"
@@ -38,7 +37,7 @@ export function LlmFields({ formId, draft, setField }: LlmFieldsProps) {
         placeholder={t('watch.form.conditionPromptPlaceholder')}
         rows={3}
       />
-    </div>
+    </FormField>
   );
 }
 
@@ -102,7 +101,6 @@ export function ModelFields({
         <LlmModelSelect
           id={`${formId}-model`}
           testId="watch-form-model"
-          className="h-8"
           providers={providers}
           providerId={draft.providerId}
           modelId={draft.modelId || null}
@@ -112,12 +110,9 @@ export function ModelFields({
         />
       </div>
       {needsModelFor(draft) && (
-        <p
-          className="rounded-md bg-primary/10 px-2 py-1.5 text-xs text-primary"
-          data-testid="watch-form-model-hint"
-        >
+        <Notice tone="info" testId="watch-form-model-hint">
           {t('watch.form.modelRequiredHint')}
-        </p>
+        </Notice>
       )}
     </div>
   );

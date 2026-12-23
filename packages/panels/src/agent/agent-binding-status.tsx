@@ -29,26 +29,30 @@ export function AgentBindingStatus({
   return (
     <div className="flex shrink-0 items-center gap-2 px-3 py-2">
       {binding ? (
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="xs"
           data-testid="agent-binding-chip"
           data-binding-state={binding.state}
+          title={binding.label}
           className={cn(
-            'border-border flex min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs',
+            'min-w-0 shrink rounded-full font-normal',
+            // 没有会话时只是展示当前绑定，不按禁用态淡化
             hasActiveSession && binding.state === 'valid'
-              ? 'hover:bg-muted cursor-pointer'
-              : 'text-muted-foreground',
-            binding.state === 'invalid' && 'opacity-60'
+              ? 'cursor-pointer'
+              : 'text-muted-foreground disabled:opacity-100 data-disabled:opacity-100',
+            binding.state === 'invalid' && 'disabled:opacity-60 data-disabled:opacity-60'
           )}
           onClick={onBindingClick}
           disabled={!hasActiveSession || binding.state === 'invalid'}
         >
-          <TerminalIcon className="size-3 shrink-0" />
+          <TerminalIcon />
           <span className="min-w-0 truncate">{binding.label}</span>
           {binding.state === 'invalid' && (
             <span className="shrink-0">· {t('agent.binding.invalid')}</span>
           )}
-        </button>
+        </Button>
       ) : (
         <div className="min-w-0 flex-1" />
       )}

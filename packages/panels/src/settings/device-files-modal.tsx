@@ -22,7 +22,7 @@ export function DeviceFilesModal({ device, nodeId, open, onOpenChange }: DeviceF
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-2xl"
+        className="flex flex-col sm:max-w-2xl"
         data-testid={`device-files-modal-${device.id}`}
         data-node-id={nodeId}
       >

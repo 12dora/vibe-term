@@ -1,13 +1,9 @@
 // SSH 连接字段：主机、端口、用户名。
 
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { useTranslation } from 'react-i18next';
-import {
-  type DeviceFieldsProps,
-  FieldLabel,
-  SectionHeading,
-  deviceFieldId,
-} from './device-field-primitives';
+import { type DeviceFieldsProps, SectionHeading, deviceFieldId } from './device-field-primitives';
 import { isValidSshPort } from './device-form';
 
 function SshPortField({ mode, values, attempted, onChange }: DeviceFieldsProps) {
@@ -15,8 +11,7 @@ function SshPortField({ mode, values, attempted, onChange }: DeviceFieldsProps) 
   const portInputId = deviceFieldId(mode, 'port');
 
   return (
-    <div className="space-y-1.5">
-      <FieldLabel htmlFor={portInputId} text={t('device.port')} required />
+    <FormField label={t('device.port')} required>
       <Input
         id={portInputId}
         type="number"
@@ -29,7 +24,7 @@ function SshPortField({ mode, values, attempted, onChange }: DeviceFieldsProps) 
         max={65535}
         aria-invalid={attempted && !isValidSshPort(values.port)}
       />
-    </div>
+    </FormField>
   );
 }
 
@@ -43,8 +38,7 @@ export function DeviceSshConnectionFields(props: DeviceFieldsProps) {
     <section className="space-y-2.5">
       <SectionHeading>{t('device.sectionConnection')}</SectionHeading>
       <div className="grid gap-3 sm:grid-cols-3">
-        <div className="space-y-1.5 sm:col-span-2">
-          <FieldLabel htmlFor={hostInputId} text={t('device.host')} required />
+        <FormField label={t('device.host')} required className="sm:col-span-2">
           <Input
             id={hostInputId}
             type="text"
@@ -53,12 +47,11 @@ export function DeviceSshConnectionFields(props: DeviceFieldsProps) {
             placeholder={t('device.hostPlaceholder')}
             aria-invalid={attempted && !values.host.trim()}
           />
-        </div>
+        </FormField>
 
         <SshPortField {...props} />
 
-        <div className="space-y-1.5 sm:col-span-2">
-          <FieldLabel htmlFor={usernameInputId} text={t('device.username')} required />
+        <FormField label={t('device.username')} required className="sm:col-span-2">
           <Input
             id={usernameInputId}
             type="text"
@@ -67,7 +60,7 @@ export function DeviceSshConnectionFields(props: DeviceFieldsProps) {
             placeholder={t('device.usernamePlaceholder')}
             aria-invalid={attempted && !values.username.trim()}
           />
-        </div>
+        </FormField>
       </div>
     </section>
   );

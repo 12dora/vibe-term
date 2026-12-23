@@ -75,11 +75,11 @@ export function DeviceDialog({
       : t('device.addDeviceDescription');
 
   return (
-    <Dialog open={true} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={true} busy={isSubmitting} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         data-testid="device-dialog"
         data-device-kind={kind}
-        className="flex max-h-[calc(100dvh-2rem)] w-full flex-col sm:max-w-2xl"
+        className="flex w-full flex-col sm:max-w-2xl"
       >
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center gap-2">

@@ -35,7 +35,9 @@ export function WatchRuleRow({ rule, onToggle, onEdit, onViewState, onDelete }: 
       data-rule-name={rule.name}
     >
       <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{rule.name}</span>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium" title={rule.name}>
+          {rule.name}
+        </span>
         <Badge variant="secondary">{t(`watch.type.${rule.triggerType}`)}</Badge>
         <Switch
           checked={rule.enabled}
@@ -44,7 +46,10 @@ export function WatchRuleRow({ rule, onToggle, onEdit, onViewState, onDelete }: 
         />
       </div>
       <div className="mt-2 flex items-center justify-between gap-2">
-        <span className="truncate text-xs text-muted-foreground">
+        <span
+          className="truncate text-xs text-muted-foreground"
+          title={formatRuleSchedule(rule, t)}
+        >
           {formatRuleSchedule(rule, t)}
         </span>
         <WatchRuleRowActions

@@ -92,7 +92,9 @@ describe('IntegrationFormFields', () => {
     const html = renderFields(integrationInitialValues(demoFields, undefined), false);
 
     expect(html).toContain('data-testid="demo-name-input"');
-    expect(html).toContain('id="demo-name"');
+    // 标题与输入框由 Base UI Field 关联
+    const labelFor = /<label[^>]*for="([^"]+)"/.exec(html)?.[1];
+    expect(inputTag(html, 'demo-name-input')).toContain(`id="${labelFor}"`);
     expect(html).toContain(i18n.t('weixin.accountName'));
     expect(html).toContain(i18n.t('weixin.accountNamePlaceholder'));
 

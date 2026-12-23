@@ -1,14 +1,10 @@
 // 设备基础字段：名称、类型、tmux session、默认工作目录。
 
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 import { useTranslation } from 'react-i18next';
-import {
-  type DeviceFieldsProps,
-  FieldLabel,
-  SectionHeading,
-  deviceFieldId,
-} from './device-field-primitives';
+import { type DeviceFieldsProps, SectionHeading, deviceFieldId } from './device-field-primitives';
 import type { DeviceFormValues } from './device-form';
 
 function nextAuthModeForType(
@@ -28,8 +24,7 @@ function DeviceTypeSelect({ mode, values, onChange }: Omit<DeviceFieldsProps, 'a
   };
 
   return (
-    <div className="space-y-1.5">
-      <FieldLabel htmlFor={selectId} text={t('device.type')} />
+    <FormField label={t('device.type')}>
       <Select
         value={values.type}
         onValueChange={(nextValue) => {
@@ -49,7 +44,7 @@ function DeviceTypeSelect({ mode, values, onChange }: Omit<DeviceFieldsProps, 'a
           <SelectItem value="ssh">{t('device.typeSSH')}</SelectItem>
         </SelectContent>
       </Select>
-    </div>
+    </FormField>
   );
 }
 
@@ -67,8 +62,7 @@ export function DeviceBasicFields({
     <section className="space-y-2.5">
       <SectionHeading>{t('device.sectionBasic')}</SectionHeading>
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1.5 sm:col-span-2">
-          <FieldLabel htmlFor={nameInputId} text={t('device.name')} required />
+        <FormField label={t('device.name')} required className="sm:col-span-2">
           <Input
             id={nameInputId}
             data-testid="device-name-input"
@@ -78,12 +72,11 @@ export function DeviceBasicFields({
             placeholder={t('device.namePlaceholder')}
             required
           />
-        </div>
+        </FormField>
 
         <DeviceTypeSelect mode={mode} values={values} onChange={onChange} />
 
-        <div className="space-y-1.5">
-          <FieldLabel htmlFor={sessionInputId} text={t('device.session')} />
+        <FormField label={t('device.session')}>
           <Input
             id={sessionInputId}
             data-testid="device-session-input"
@@ -92,10 +85,9 @@ export function DeviceBasicFields({
             onChange={(e) => onChange({ session: e.target.value })}
             placeholder={t('device.sessionPlaceholder')}
           />
-        </div>
+        </FormField>
 
-        <div className="space-y-1.5 sm:col-span-2">
-          <FieldLabel htmlFor={workingDirInputId} text={t('device.defaultWorkingDir')} />
+        <FormField label={t('device.defaultWorkingDir')} className="sm:col-span-2">
           <Input
             id={workingDirInputId}
             data-testid="device-default-working-dir-input"
@@ -104,7 +96,7 @@ export function DeviceBasicFields({
             onChange={(e) => onChange({ defaultWorkingDir: e.target.value })}
             placeholder={t('device.defaultWorkingDirPlaceholder')}
           />
-        </div>
+        </FormField>
       </div>
     </section>
   );

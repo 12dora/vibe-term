@@ -37,6 +37,11 @@ function render(node: ReactElement): string {
   );
 }
 
+/** 带指定 testid 的单选卡开标签。 */
+function radioTag(html: string, testId: string): string {
+  return html.match(new RegExp(`<div[^>]*data-testid="${testId}"[^>]*>`))?.[0] ?? '';
+}
+
 describe('TerminalSettingsPanel copy mode', () => {
   beforeEach(() => {
     runtimeSeq += 1;
@@ -46,10 +51,10 @@ describe('TerminalSettingsPanel copy mode', () => {
     const html = render(<TerminalSettingsPanel showPreview={false} showShortcuts={false} />);
     expect(html).toContain('data-testid="copy-mode-option-auto"');
     expect(html).toContain('data-testid="copy-mode-option-button"');
-    const button = html.match(/<button[^>]*data-testid="copy-mode-option-button"[^>]*>/)?.[0] ?? '';
-    expect(button).toContain('aria-pressed="true"');
-    const auto = html.match(/<button[^>]*data-testid="copy-mode-option-auto"[^>]*>/)?.[0] ?? '';
-    expect(auto).toContain('aria-pressed="false"');
+    const button = radioTag(html, 'copy-mode-option-button');
+    expect(button).toContain('role="radio"');
+    expect(button).toContain('aria-checked="true"');
+    expect(radioTag(html, 'copy-mode-option-auto')).toContain('aria-checked="false"');
   });
 
   test('复制方式两项横排等宽，键盘行为仍竖排', () => {
@@ -60,8 +65,7 @@ describe('TerminalSettingsPanel copy mode', () => {
     expect(copyList).toContain('data-layout="row"');
     expect(copyList).toContain('flex-row');
     expect(copyList).toContain('flex-wrap');
-    const copyButton =
-      html.match(/<button[^>]*data-testid="copy-mode-option-button"[^>]*>/)?.[0] ?? '';
+    const copyButton = radioTag(html, 'copy-mode-option-button');
     expect(copyButton).toContain('min-w-[11rem]');
     expect(copyButton).toContain('flex-1');
     const keyboardList =
@@ -73,21 +77,18 @@ describe('TerminalSettingsPanel copy mode', () => {
 });
 
 describe('TerminalSettingsPanel predictive echo', () => {
-  function pressedState(html: string, mode: string): string {
-    const tag =
-      html.match(
-        new RegExp(`<button[^>]*data-testid="predictive-echo-option-${mode}"[^>]*>`)
-      )?.[0] ?? '';
-    return tag.match(/aria-pressed="(true|false)"/)?.[1] ?? '';
+  function checkedState(html: string, mode: string): string {
+    const tag = radioTag(html, `predictive-echo-option-${mode}`);
+    return tag.match(/aria-checked="(true|false)"/)?.[1] ?? '';
   }
 
   test('渲染预测回显三态，默认选中自动', () => {
     const html = render(<TerminalSettingsPanel showPreview={false} showShortcuts={false} />);
     expect(html).toContain('预测回显');
     expect(html).toContain('网络延迟较高时先在本地显示输入，带下划线的字符等待服务器确认');
-    expect(pressedState(html, 'auto')).toBe('true');
-    expect(pressedState(html, 'on')).toBe('false');
-    expect(pressedState(html, 'off')).toBe('false');
+    expect(checkedState(html, 'auto')).toBe('true');
+    expect(checkedState(html, 'on')).toBe('false');
+    expect(checkedState(html, 'off')).toBe('false');
     expect(html).toContain('自动');
     expect(html).toContain('开启');
     expect(html).toContain('关闭');
