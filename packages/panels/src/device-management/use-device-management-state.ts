@@ -1,31 +1,22 @@
-// 设备管理面板的数据与交互状态：列表拉取（离线时退回缓存 / 宿主快照）、错误水合、
-// 首屏逐项入场的收尾、拖拽重排的乐观更新。面板只负责渲染分支。
+// 设备列表的交互状态：首屏逐项入场的收尾、拖拽重排的乐观更新；数据来自 `use-device-list`。
 
 import type { DragEndEvent } from '@dnd-kit/core';
 import { arrayMove } from '@dnd-kit/sortable';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  type DevicesResponse,
-  authoritativeDeviceList,
-  fetchDevices,
-  reorderDevices,
-} from '@vibeterm/api-client';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { type DevicesResponse, reorderDevices } from '@vibeterm/api-client';
 import type { Device } from '@vibeterm/shared';
-import { retryNodeQuery } from '@vibeterm/stores';
-import { useRuntime, useSiteStore, useTmuxStore } from '@vibeterm/stores/react';
+import { useRuntime } from '@vibeterm/stores/react';
 import { staggerItemStyle } from '@vibeterm/ui/motion';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { reorderDevicesOptimistically } from '../device-tree/device-reorder';
-import { sortDevices } from '../device-tree/device-tree-selectors';
+import { type DeviceListOptions, useDeviceList } from './use-device-list';
 
 /** 首屏逐项入场的延迟档位上限（35ms/档），超出的卡片与最后一档同时进场 */
 const STAGGER_MAX_INDEX = 11;
 /** 入场动画兜底：animationend 没等到（隐藏标签页等）也在此之后摘掉 stagger 类 */
 const STAGGER_FALLBACK_MS = 1500;
-
-const NO_DEVICES: Device[] = [];
 
 /**
  * 首屏逐项入场。只做拿到的第一批设备，动画跑完就摘掉 stagger 类：之后 refetch / 重排 /
@@ -67,50 +58,12 @@ function useStaggeredEntrance(loaded: Device[] | undefined) {
   return { entered, onAnimationEnd, staggerStyle };
 }
 
-export function useDeviceManagementState({
-  devicesQueryKey,
-  offline,
-  fallbackDevices,
-  onDevicesLoaded,
-}: {
-  devicesQueryKey: readonly unknown[];
-  offline: boolean;
-  fallbackDevices?: readonly Device[];
-  onDevicesLoaded?: (devices: Device[]) => void;
-}) {
+export function useDeviceManagementState(options: DeviceListOptions) {
+  const { devicesQueryKey, offline } = options;
   const { t } = useTranslation();
   const runtime = useRuntime();
   const queryClient = useQueryClient();
-  const language = useSiteStore((state) => state.settings?.language ?? 'en_US');
-  const hydrateDeviceErrors = useTmuxStore((state) => state.hydrateDeviceErrors);
-
-  const { data, isError, error, isSuccess, isPlaceholderData, refetch } = useQuery({
-    queryKey: devicesQueryKey,
-    queryFn: () => fetchDevices(runtime.apiClient),
-    throwOnError: false,
-    enabled: !offline,
-  });
-
-  // 冷启动首帧拿到的可能是本地快照（占位）：它照常渲染，但错误水合与回写快照都要等真列表。
-  const authoritative = authoritativeDeviceList({ data, isSuccess, isPlaceholderData });
-
-  useEffect(() => {
-    if (!authoritative?.devices) return;
-    hydrateDeviceErrors(
-      authoritative.devices.map((d) => ({
-        deviceId: d.id,
-        lastError: d.lastError ?? null,
-        lastErrorType: d.lastErrorType ?? null,
-      }))
-    );
-    onDevicesLoaded?.(authoritative.devices);
-  }, [authoritative, hydrateDeviceErrors, onDevicesLoaded]);
-
-  const loaded = useMemo(() => {
-    const list = data?.devices ?? (offline ? fallbackDevices : undefined);
-    return list ? sortDevices(list, language) : undefined;
-  }, [data?.devices, offline, fallbackDevices, language]);
-
+  const { loaded, isPlaceholderData, ...list } = useDeviceList(options);
   const { entered, onAnimationEnd, staggerStyle } = useStaggeredEntrance(loaded);
 
   const reorderMutation = useMutation({
@@ -134,11 +87,7 @@ export function useDeviceManagementState({
     },
   });
 
-  // 拿到列表（离线时的空列表也算）为 ready，否则是加载中 / 加载失败
-  const status: 'loading' | 'error' | 'ready' =
-    loaded || offline ? 'ready' : isError ? 'error' : 'loading';
-
-  const deviceIds = useMemo(() => (loaded ?? NO_DEVICES).map((device) => device.id), [loaded]);
+  const deviceIds = useMemo(() => list.devices.map((device) => device.id), [list.devices]);
   const reorderMutate = reorderMutation.mutate;
   // 占位期间禁止拖拽重排：缓存里没有可回滚的基线（`getQueryData` 对占位数据返回 undefined），
   // 提交的还是一份可能过期的顺序。
@@ -155,17 +104,8 @@ export function useDeviceManagementState({
     [deviceIds, reorderMutate, reorderDisabled]
   );
 
-  // 错误对象要留给面板：`NODE_LOGIN_REQUIRED` / `NODE_UNREACHABLE` 各有各的提示，
-  // 一律显示成「加载设备列表失败」等于把真正的原因藏起来。
-  // 宿主可能给这台 node 记了「打不通」的请求退避，重试按下要先掀开它再回源
-  // （见 `retryNodeQuery`：顺序反了这一发就会在网络之前被驳回）。
-  const retry = useCallback(() => retryNodeQuery(runtime, refetch), [runtime, refetch]);
-
   return {
-    status,
-    error: isError ? error : null,
-    retry,
-    devices: loaded ?? NO_DEVICES,
+    ...list,
     deviceIds,
     reorderDisabled,
     staggering: !entered,

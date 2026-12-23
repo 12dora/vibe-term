@@ -22,13 +22,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router';
 import type { DeviceConnectionAdapter, DeviceConnectionStatus } from '../device-connection';
+import { DeviceCard } from './device-card';
+import { useDeviceCardActions } from './device-card-host';
 import {
-  DeviceCard,
   DeviceCardMenuList,
   type DeviceSidebarVisibilityState,
   useDeviceSidebarVisibility,
-} from './device-card';
-import { useDeviceCardActions } from './device-card-host';
+} from './device-card-menu';
 import type { DeviceNodeContext } from './device-node-context';
 
 installWindowStorage();
@@ -257,10 +257,6 @@ test('宿主开关对话框重渲染后，交给行的回调身份不变', () =>
   expect(passes[1]?.onDelete).toBe(passes[0]?.onDelete);
 });
 
-function occurrences(html: string, text: string): number {
-  return html.split(text).length - 1;
-}
-
 /** 含某段属性的那个标签（tooltip 触发器没有 testid，只能按 data-slot 找） */
 function tagWith(html: string, marker: string): string | null {
   const index = html.indexOf(marker);
@@ -275,51 +271,27 @@ function tagOf(html: string, testId: string): string | null {
   return html.slice(html.lastIndexOf('<', index), html.indexOf('>', index) + 1);
 }
 
-describe('DeviceCard 的设备种类展示', () => {
-  test('本地设备的种类只出现一次，且不渲染副标题', () => {
-    const html = renderCard({});
-    expect(occurrences(html, '本地设备')).toBe(1);
-    expect(html).toContain('data-device-kind="local"');
-    expect(html).not.toContain('root@');
-    expect(html).not.toContain('-@-');
+describe('DeviceCard 的身份展示', () => {
+  test('SSH 设备显示 user@host:port，本地设备没有副标题；种类与会话名不再占位', () => {
+    const local = renderCard({ device: { ...LOCAL_DEVICE, session: 'vibeterm' } });
+    expect(local).toContain('data-device-kind="local"');
+    expect(local).not.toContain('-@-');
+    expect(local).not.toContain('本地设备');
+    expect(local).not.toContain('vibeterm</');
+    const ssh = renderCard({ device: SSH_DEVICE });
+    expect(ssh).toContain('root@10.0.0.2:2222');
+    expect(ssh).toContain('data-device-kind="ssh"');
   });
 
-  test('SSH 设备显示 user@host:port，种类 pill 说 SSH 设备', () => {
-    const html = renderCard({ device: SSH_DEVICE });
-    expect(html).toContain('root@10.0.0.2:2222');
-    expect(occurrences(html, 'SSH 设备')).toBe(1);
-    expect(html).toContain('data-device-kind="ssh"');
-  });
-
-  test('远端节点上的本机设备说「远程本地设备」，并带远端角标', () => {
-    const html = renderCard({ nodeContext: REMOTE_CONTEXT });
-    expect(html).toContain('远程本地设备');
-    expect(html).not.toContain('书房节点');
-    expect(html).toContain('data-device-kind="nodeLocal"');
-    expect(html).toContain('data-testid="device-card-remote-dev-1"');
-  });
-
-  test('远端节点上的 SSH 设备说「远程 SSH 设备」', () => {
-    const html = renderCard({ device: SSH_DEVICE, nodeContext: REMOTE_CONTEXT });
-    expect(html).toContain('远程 SSH 设备');
-    expect(html).toContain('data-device-kind="nodeSsh"');
-  });
-
-  test('本机上下文不渲染远端角标', () => {
+  test('远端节点上的设备带远端角标，本机上下文没有', () => {
+    const remote = renderCard({ nodeContext: REMOTE_CONTEXT });
+    expect(remote).toContain('data-device-kind="nodeLocal"');
+    expect(remote).toContain('data-testid="device-card-remote-dev-1"');
     expect(renderCard({})).not.toContain('data-testid="device-card-remote-dev-1"');
   });
 });
 
-describe('DeviceCard 全宽行布局与宽度分配', () => {
-  test('行容器启用 @container 且桌面端使用固定列宽对齐', () => {
-    const html = renderCard({ connection: stubConnection('connected') });
-    const row = tagOf(html, 'device-card');
-    expect(row).toContain('@container');
-    expect(row).toContain('w-full');
-    expect(html).toContain('@[44rem]:grid-cols-');
-    expect(html).toContain('@[44rem]:contents');
-  });
-
+describe('DeviceCard 的行布局', () => {
   test('设备名可点击跳转且截断保留 title，SSH 目标截断后挂 tooltip', () => {
     const html = renderCard({ device: SSH_DEVICE });
     const targetTag = tagWith(html, 'data-slot="tooltip-trigger"');

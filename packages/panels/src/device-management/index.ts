@@ -4,27 +4,23 @@ export {
 } from './device-management-actions';
 export {
   DeviceManagementPanel,
-  type DeviceManagementPanelHandle,
   type DeviceManagementPanelProps,
 } from './device-management-panel';
-export { DeviceCard, type DeviceCardProps } from './device-card';
-export {
-  DEVICE_GRID_CLASS,
-  DeviceCardSkeleton,
-  type DeviceCardSkeletonProps,
-} from './device-card-skeleton';
-export { DeviceCardHost, type DeviceCardHostProps } from './device-card-host';
-export { DeviceDeleteDialog, type DeviceDeleteDialogProps } from './device-delete-dialog';
-export { DeviceDialog, type DeviceDialogProps } from './device-dialog';
-export {
-  type DeviceDisplayKind,
-  type DeviceNodeContext,
-  deviceDisplayKind,
-  deviceKindLabel,
-  isRemoteDeviceKind,
-} from './device-node-context';
+export { OfflineNodeMenu } from './device-card-menu';
+export { DeviceCardSkeleton } from './device-card-skeleton';
+export type { DeviceNodeContext } from './device-node-context';
+export type { DeviceSummary, ReportDeviceSummary } from './device-window-chips';
 export {
   type AddDevicePreset,
   OPEN_ADD_DEVICE_EVENT,
   addDevicePresetFromEvent,
 } from './events';
+export {
+  NodeCardFrame,
+  NodeCardHeader,
+  type NodeCardLink,
+  NodeCardNotice,
+  NodeCardSkeleton,
+} from './node-card-parts';
+export { NodeOverviewCard, type NodeOverviewCardProps } from './node-overview-card';
+export type { AddDeviceHandle } from './use-add-device-dialog';

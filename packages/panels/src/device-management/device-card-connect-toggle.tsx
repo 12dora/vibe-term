@@ -50,12 +50,14 @@ interface DeviceCardConnectToggleProps {
   deviceId: string;
   connection: DeviceConnectionAdapter;
   offline?: boolean;
+  size?: 'sm' | 'xs';
 }
 
 export function DeviceCardConnectToggle({
   deviceId,
   connection,
   offline = false,
+  size = 'sm',
 }: DeviceCardConnectToggleProps) {
   const { t } = useTranslation();
   const [attemptedWhileOffline, setAttemptedWhileOffline] = useState(false);
@@ -78,7 +80,7 @@ export function DeviceCardConnectToggle({
     <Button
       type="button"
       variant="outline"
-      size="sm"
+      size={size}
       // 宽度贴内容：固定最小宽度会在按钮右侧留下一大块空白，把名称挤没
       className="shrink-0 justify-center"
       data-testid={`device-card-connect-${deviceId}`}

@@ -4,12 +4,14 @@
 export interface SystemOverviewWindow {
   id: string;
   index: number;
-  /** 有自定义名时为自定义名，否则是 tmux 窗口名。 */
+  /** tmux 窗口名，通常是进程名；展示标题由前端按「自定义名、窗格标题、窗口名」依次取。 */
   name: string;
+  customName: string | null;
   active: boolean;
   paneCount: number;
-  /** 以下三项取自活动窗格。 */
+  /** 以下各项取自活动窗格。 */
   activePaneId: string | null;
+  title: string | null;
   command: string | null;
   path: string | null;
 }

@@ -1,5 +1,6 @@
 import { type Page, expect, test } from '@playwright/test';
 import { DEFAULT_TERMINAL_SHORTCUTS, type TerminalShortcutSettings } from '@vibeterm/shared';
+import { revealDevice } from './helpers/devices-page';
 import {
   type MeshState,
   createDeviceOnNode,
@@ -78,28 +79,12 @@ test('mesh: other nodes join the sidebar only after one of their devices is enab
   try {
     await page.reload();
     await expect(page.getByTestId('devices-page-container')).toBeVisible({ timeout: 30_000 });
-    const card = page.locator(`[data-testid="device-card"][data-device-id="${deviceId}"]`);
-    await expect(card).toBeVisible({ timeout: 30_000 });
-
-    const toggle = page.getByTestId(`devices-node-toggle-${state.remoteNodeId}`);
-    await toggle.click();
-    await expect(card).toBeHidden();
-    await page.reload();
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await toggle.click();
-    await expect(card).toBeVisible();
-    await expect(card.getByRole('link', { name: deviceName })).toHaveAttribute(
+    const card = await revealDevice(page, deviceId);
+    await expect(card.getByTestId(`device-card-open-${deviceId}`)).toHaveAttribute(
       'href',
       `/n/${state.remoteNodeId}/devices/${deviceId}`
     );
-    const organize = page.getByTestId('devices-organize-toggle');
-    const handle = page.getByTestId(`device-card-handle-${deviceId}`);
-    await expect(handle).toBeHidden();
-    await organize.click();
-    await expect(handle).toBeVisible();
-    await organize.click();
-    await expect(handle).toBeHidden();
-    await page.getByTestId(`device-card-actions-${deviceId}`).click();
+    await card.getByTestId(`device-card-actions-${deviceId}`).click();
     await page.getByTestId(`device-card-sidebar-${deviceId}`).click();
     await expect(page.getByTestId(`sidebar-node-header-${state.remoteNodeId}`)).toBeVisible({
       timeout: 30_000,
@@ -109,6 +94,26 @@ test('mesh: other nodes join the sidebar only after one of their devices is enab
     await expect(
       page.getByTestId('sidebar-node-list').getByTestId(`node-badge-${state.remoteNodeId}`).first()
     ).toHaveAttribute('title', new RegExp(`${state.remoteNodeId}$`));
+
+    // 整理模式：设备行带把手，多设备的节点可折叠且折叠状态刷新后仍在
+    const organize = page.getByTestId('devices-organize-toggle');
+    const row = page.getByTestId(`device-card-slot-${deviceId}`);
+    const toggle = page.getByTestId(`devices-node-toggle-${state.remoteNodeId}`);
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await organize.click();
+    await expect(page.getByTestId(`device-card-handle-${deviceId}`)).toBeVisible({
+      timeout: 30_000,
+    });
+    await toggle.click();
+    await expect(row).toBeHidden();
+    await page.reload();
+    await organize.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false', { timeout: 30_000 });
+    await toggle.click();
+    await expect(row).toBeVisible();
+    await organize.click();
+    await expect(row).toHaveCount(0);
   } finally {
     await deleteDeviceOnNode(page, state, state.remoteNodeId, deviceId);
   }
@@ -147,94 +152,35 @@ test('mesh: the remote node signs in silently, and survives a full page reload',
   await expect.poll(() => nodeLoggedIn(page, state.remoteNodeId), { timeout: 30_000 }).toBe(true);
 });
 
-test('mesh: devices page renders each node as an expanded full-width section with aligned status', async ({
-  page,
-}) => {
+test('mesh: devices page shows compact cards of equal height side by side', async ({ page }) => {
   await loginWithPassword(page, state);
   await signInToNodeFromDevicesPage(page, state.remoteNodeId);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  const list = page.getByTestId('devices-node-list').first();
   const selfGroup = page.getByTestId('devices-node-group-self');
   const remoteGroup = page.getByTestId(`devices-node-group-${state.remoteNodeId}`);
-  const selfHeader = page.getByTestId('devices-node-header-self');
-  const remoteHeader = page.getByTestId(`devices-node-header-${state.remoteNodeId}`);
-  const selfStatus = page.getByTestId('devices-node-status-self');
-  const remoteStatus = page.getByTestId(`devices-node-status-${state.remoteNodeId}`);
-
-  await expect(list).toBeVisible();
-  await expect(page.getByTestId('devices-node-grid')).toHaveCount(0);
-  await expect(page.locator('[data-span]')).toHaveCount(0);
-  await expect(selfGroup).toBeVisible();
-  await expect(remoteGroup).toBeVisible();
   await expect(page.getByTestId('devices-node-panel-self')).toBeVisible();
   await expect(page.getByTestId(`devices-node-panel-${state.remoteNodeId}`)).toBeVisible();
-  await expect(selfStatus).toBeVisible();
-  await expect(remoteStatus).toBeVisible();
+  // 概览接口两台都答得上来：负载行在两张卡片上都有读数
+  await expect(selfGroup.getByTestId('node-meters')).toContainText('%', { timeout: 30_000 });
+  await expect(remoteGroup.getByTestId('node-meters')).toContainText('%', { timeout: 30_000 });
 
-  const [
-    listBox,
-    selfBox,
-    remoteBox,
-    selfHeaderBox,
-    remoteHeaderBox,
-    selfStatusBox,
-    remoteStatusBox,
-  ] = await Promise.all([
-    list.boundingBox(),
-    selfGroup.boundingBox(),
-    remoteGroup.boundingBox(),
-    selfHeader.boundingBox(),
-    remoteHeader.boundingBox(),
-    selfStatus.boundingBox(),
-    remoteStatus.boundingBox(),
-  ]);
-  expect(listBox).not.toBeNull();
-  expect(selfBox).not.toBeNull();
-  expect(remoteBox).not.toBeNull();
-  expect(selfHeaderBox).not.toBeNull();
-  expect(remoteHeaderBox).not.toBeNull();
-  expect(selfStatusBox).not.toBeNull();
-  expect(remoteStatusBox).not.toBeNull();
+  const boxes = async () => {
+    const [self, remote] = await Promise.all([selfGroup.boundingBox(), remoteGroup.boundingBox()]);
+    if (!self || !remote) throw new Error('Expected both node cards to have layout boxes');
+    return { self, remote };
+  };
+  const wide = await boxes();
+  expect(Math.abs(wide.remote.y - wide.self.y)).toBeLessThanOrEqual(1);
+  expect(wide.remote.x).toBeGreaterThanOrEqual(wide.self.x + wide.self.width);
+  expect(Math.abs(wide.remote.height - wide.self.height)).toBeLessThanOrEqual(1);
+  expect(wide.self.height).toBeLessThanOrEqual(150);
 
-  if (
-    listBox &&
-    selfBox &&
-    remoteBox &&
-    selfHeaderBox &&
-    remoteHeaderBox &&
-    selfStatusBox &&
-    remoteStatusBox
-  ) {
-    // 全宽纵向堆叠，不并排成磁贴
-    expect(Math.abs(selfBox.width - listBox.width)).toBeLessThanOrEqual(2);
-    expect(Math.abs(remoteBox.width - listBox.width)).toBeLessThanOrEqual(2);
-    expect(Math.abs(remoteBox.x - selfBox.x)).toBeLessThanOrEqual(2);
-    expect(remoteBox.y).toBeGreaterThanOrEqual(selfBox.y + selfBox.height - 1);
-    // 各节点状态徽标紧贴各自节点头右缘并保持单行垂直对齐
-    expect(
-      Math.abs(selfHeaderBox.x + selfHeaderBox.width - (selfStatusBox.x + selfStatusBox.width))
-    ).toBeLessThanOrEqual(4);
-    expect(
-      Math.abs(
-        remoteHeaderBox.x + remoteHeaderBox.width - (remoteStatusBox.x + remoteStatusBox.width)
-      )
-    ).toBeLessThanOrEqual(4);
-  }
-
-  // 窄屏响应式：保持纵向堆叠且不横向溢出
+  // 窄屏：单列堆叠且不横向溢出
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByTestId('devices-node-header-self')).toBeVisible();
-  await expect(page.getByTestId(`devices-node-header-${state.remoteNodeId}`)).toBeVisible();
-  const [narrowSelfBox, narrowRemoteBox] = await Promise.all([
-    selfGroup.boundingBox(),
-    remoteGroup.boundingBox(),
-  ]);
-  expect(narrowSelfBox).not.toBeNull();
-  expect(narrowRemoteBox).not.toBeNull();
-  if (narrowSelfBox && narrowRemoteBox) {
-    expect(narrowRemoteBox.y).toBeGreaterThanOrEqual(narrowSelfBox.y + narrowSelfBox.height - 1);
-  }
+  await expect(selfGroup).toBeVisible();
+  const narrow = await boxes();
+  expect(narrow.remote.y).toBeGreaterThanOrEqual(narrow.self.y + narrow.self.height - 1);
   const overflow = await page.getByTestId('devices-page-container').evaluate((el) => ({
     scrollWidth: el.scrollWidth,
     clientWidth: el.clientWidth,

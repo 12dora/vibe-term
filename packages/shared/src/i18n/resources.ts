@@ -1750,7 +1750,6 @@ export const I18N_RESOURCES = {
     },
     "sidebar": {
       "noDevices": "No devices",
-      "manageDevices": "Manage Devices",
       "settings": "Settings",
       "addDevice": "Add Device",
       "topologyStale": "Windows from the last session; refreshes once connected",
@@ -3496,18 +3495,35 @@ export const I18N_RESOURCES = {
       }
     },
     "devices": {
+      "overview": {
+        "summary": "Machines {{total}}, online {{online}}, windows {{windows}}",
+        "search": "Search machines or windows",
+        "filterLabel": "Filter",
+        "filter": {
+          "all": "All",
+          "online": "Online",
+          "offline": "Offline"
+        },
+        "noMatch": "No matching machines",
+        "outdated": "Outdated",
+        "uptime": "Up {{duration}}",
+        "memory": "Mem",
+        "disk": "Disk",
+        "session": "Session {{name}}",
+        "lastSeen": "Online {{time}}",
+        "notConnected": "Not connected",
+        "noWindows": "No open windows",
+        "allWindows": "All {{n}} windows",
+        "moreDevices": "{{n}} more devices"
+      },
       "nodes": {
         "status": {
-          "online": "Online",
           "offline": "Offline",
-          "signedOut": "Not signed in",
-          "unreachable": "Connection failed"
+          "signedOut": "Not signed in"
         },
-        "version": "Version {{version}}",
-        "signInToManage": "Sign in to manage devices on this node.",
+        "signInToManage": "Sign in to view this machine.",
         "noKnownDevices": "No devices were known when this node was last online.",
         "addDevice": "Add a device on {{name}}",
-        "offlineSnapshot": "Node is offline; showing the last known devices.",
         "deviceOffline": "Node offline"
       },
       "folders": {
@@ -5984,7 +6000,6 @@ export const I18N_RESOURCES = {
     },
     "sidebar": {
       "noDevices": "暂无设备",
-      "manageDevices": "管理设备",
       "settings": "设置",
       "addDevice": "添加设备",
       "topologyStale": "上次会话的窗口列表，连接后刷新",
@@ -7714,18 +7729,35 @@ export const I18N_RESOURCES = {
       }
     },
     "devices": {
+      "overview": {
+        "summary": "{{total}} 台，{{online}} 台在线，{{windows}} 个窗口",
+        "search": "搜索机器或窗口",
+        "filterLabel": "筛选",
+        "filter": {
+          "all": "全部",
+          "online": "在线",
+          "offline": "离线"
+        },
+        "noMatch": "没有匹配的机器",
+        "outdated": "可更新",
+        "uptime": "运行 {{duration}}",
+        "memory": "内存",
+        "disk": "磁盘",
+        "session": "会话 {{name}}",
+        "lastSeen": "{{time}}在线",
+        "notConnected": "未连接",
+        "noWindows": "没有打开的窗口",
+        "allWindows": "全部 {{n}} 个窗口",
+        "moreDevices": "另外 {{n}} 台设备"
+      },
       "nodes": {
         "status": {
-          "online": "在线",
           "offline": "离线",
-          "signedOut": "未登录",
-          "unreachable": "连接失败"
+          "signedOut": "未登录"
         },
-        "version": "版本 {{version}}",
-        "signInToManage": "登录该节点后才能管理它的设备。",
+        "signInToManage": "登录后查看这台机器。",
         "noKnownDevices": "该节点最近一次在线时没有已知设备。",
         "addDevice": "在 {{name}} 上添加设备",
-        "offlineSnapshot": "节点离线，显示的是最近一次已知的设备。",
         "deviceOffline": "节点离线"
       },
       "folders": {
@@ -10198,7 +10230,6 @@ export const I18N_RESOURCES = {
     },
     "sidebar": {
       "noDevices": "デバイスがありません",
-      "manageDevices": "デバイス管理",
       "settings": "設定",
       "addDevice": "デバイスを追加",
       "topologyStale": "前回のセッションのウィンドウ一覧です。接続すると更新されます",
@@ -11928,18 +11959,35 @@ export const I18N_RESOURCES = {
       }
     },
     "devices": {
+      "overview": {
+        "summary": "{{total}} 台、オンライン {{online}} 台、ウィンドウ {{windows}} 個",
+        "search": "マシン・ウィンドウを検索",
+        "filterLabel": "絞り込み",
+        "filter": {
+          "all": "すべて",
+          "online": "オンライン",
+          "offline": "オフライン"
+        },
+        "noMatch": "一致するマシンがありません",
+        "outdated": "更新可能",
+        "uptime": "稼働 {{duration}}",
+        "memory": "メモリ",
+        "disk": "ディスク",
+        "session": "セッション {{name}}",
+        "lastSeen": "{{time}}にオンライン",
+        "notConnected": "未接続",
+        "noWindows": "開いているウィンドウはありません",
+        "allWindows": "すべてのウィンドウ（{{n}} 個）",
+        "moreDevices": "ほか {{n}} 台のデバイス"
+      },
       "nodes": {
         "status": {
-          "online": "オンライン",
           "offline": "オフライン",
-          "signedOut": "未サインイン",
-          "unreachable": "接続に失敗しました"
+          "signedOut": "未サインイン"
         },
-        "version": "バージョン {{version}}",
-        "signInToManage": "このノードのデバイスを管理するにはサインインしてください。",
+        "signInToManage": "サインインするとこのマシンを表示できます。",
         "noKnownDevices": "このノードが最後にオンラインだったとき、既知のデバイスはありませんでした。",
         "addDevice": "{{name}} にデバイスを追加",
-        "offlineSnapshot": "ノードはオフラインです。最後に確認されたデバイスを表示しています。",
         "deviceOffline": "ノードがオフライン"
       },
       "folders": {

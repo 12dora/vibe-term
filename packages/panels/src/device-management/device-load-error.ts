@@ -1,6 +1,7 @@
 // 设备列表加载失败的分类：面板据此换文案，纯函数以便单测。
 
 import { ApiError, isNodeLoginRequiredError, isNodeUnreachableError } from '@vibeterm/api-client';
+import type { TFunction } from 'i18next';
 
 export type DeviceLoadErrorKind = 'loginRequired' | 'unreachable' | 'generic';
 
@@ -47,4 +48,12 @@ export function describeDeviceLoadError(error: unknown): DeviceLoadErrorInfo {
 
 export function deviceLoadErrorMessageKey(kind: DeviceLoadErrorKind): string {
   return MESSAGE_KEYS[kind];
+}
+
+/** 文案按失败性质分档，节点打不通且原因认得出时带上翻译后的原因。 */
+export function deviceLoadErrorText(t: TFunction, info: DeviceLoadErrorInfo): string {
+  const reasonKey = unreachableReasonKey(info.reason);
+  return reasonKey
+    ? t('device.loadFailedUnreachableReason', { reason: t(reasonKey) })
+    : t(deviceLoadErrorMessageKey(info.kind));
 }

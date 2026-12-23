@@ -1,23 +1,39 @@
-// 设备行「更多」菜单的内容与侧栏可见性状态。
+// 设备的「更多」菜单与侧栏可见性状态：整理模式的设备行与概览卡片共用。
 // 菜单项拆成无 hook 的 `DeviceCardMenuList`，便于单测直接断言 Base UI 分组契约与复选项无障碍属性。
 
+import { useMutation } from '@tanstack/react-query';
+import { testDeviceConnection } from '@vibeterm/api-client';
 import type { Device } from '@vibeterm/shared';
 import {
   isSidebarDeviceVisible,
   isSidebarFilesVisible,
   sidebarDeviceVisibilityKey,
 } from '@vibeterm/stores';
-import { useUIStore } from '@vibeterm/stores/react';
+import { useRuntime, useUIStore } from '@vibeterm/stores/react';
+import { Button } from '@vibeterm/ui/button';
 import {
+  DropdownMenu,
   DropdownMenuCheckboxItem,
+  DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from '@vibeterm/ui/dropdown-menu';
 import type { TFunction } from 'i18next';
-import { FolderClosed, FolderCog, PanelsTopLeft, Pencil, Trash2, Zap } from 'lucide-react';
-import { useCallback } from 'react';
+import {
+  FolderClosed,
+  FolderCog,
+  MoreHorizontal,
+  PanelsTopLeft,
+  Pencil,
+  Trash2,
+  Zap,
+} from 'lucide-react';
+import { type ReactNode, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 
 export interface DeviceSidebarVisibilityState {
   sidebarVisible: boolean;
@@ -66,6 +82,8 @@ export interface DeviceCardMenuListProps {
   /** 缺省表示该 runtime 关了文件 UI，不给「文件」入口与文件侧栏勾选项 */
   onOpenFiles?: () => void;
   onDelete: () => void;
+  /** 排在最前的内容：概览卡片放系统信息与打开 / 新建窗口 / 连接等动作 */
+  lead?: ReactNode;
 }
 
 function SidebarVisibilityMenuGroup({
@@ -139,9 +157,11 @@ export function DeviceCardMenuList({
   onTest,
   onOpenFiles,
   onDelete,
+  lead,
 }: DeviceCardMenuListProps) {
   return (
     <>
+      {lead}
       <DropdownMenuItem
         data-testid={`device-card-edit-${device.id}`}
         onClick={onEdit}
@@ -167,7 +187,7 @@ export function DeviceCardMenuList({
           disabled={offline}
         >
           <FolderCog className="h-4 w-4" />
-          {t('files.title')}
+          {t('settings.files.roots')}
         </DropdownMenuItem>
       )}
       <DropdownMenuSeparator />
@@ -190,5 +210,116 @@ export function DeviceCardMenuList({
         {t('common.delete')}
       </DropdownMenuItem>
     </>
+  );
+}
+
+export interface DeviceCardMenuProps
+  extends Pick<
+    DeviceCardMenuListProps,
+    'device' | 'nodeId' | 'hasRoots' | 'onEdit' | 'onDelete' | 'onOpenFiles' | 'lead'
+  > {
+  offline?: boolean;
+  size?: 'icon-sm' | 'icon-xs';
+}
+
+export function DeviceCardMenu({
+  size = 'icon-sm',
+  offline = false,
+  ...props
+}: DeviceCardMenuProps) {
+  const { t } = useTranslation();
+  const runtime = useRuntime();
+  const { device, nodeId, hasRoots } = props;
+  const sidebar = useDeviceSidebarVisibility(nodeId, device.id, hasRoots);
+
+  const testConnection = useMutation({
+    mutationFn: () => testDeviceConnection(device.id, t('common.error'), runtime.apiClient),
+    onSuccess: (payload) => {
+      toast.success(payload.message ?? t('common.success'));
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : t('common.error'));
+    },
+  });
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size={size}
+            className="shrink-0"
+            data-testid={`device-card-actions-${device.id}`}
+            aria-label={t('devices.menu.more')}
+            title={t('devices.menu.more')}
+          />
+        }
+      >
+        <MoreHorizontal className="size-4" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-auto min-w-44">
+        <DeviceCardMenuList
+          {...props}
+          t={t}
+          offline={offline}
+          testPending={testConnection.isPending}
+          sidebar={sidebar}
+          onTest={() => testConnection.mutate()}
+        />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function DeviceVisibilityItem({ device, nodeId }: { device: Device; nodeId: string }) {
+  const { t } = useTranslation();
+  const sidebar = useDeviceSidebarVisibility(nodeId, device.id, false);
+  return (
+    <DropdownMenuCheckboxItem
+      data-testid={`device-card-sidebar-${device.id}`}
+      checked={sidebar.sidebarVisible}
+      title={t('device.sidebar.terminalHint')}
+      onCheckedChange={(checked) => sidebar.onSidebarVisibleChange(Boolean(checked))}
+    >
+      <PanelsTopLeft className="h-4 w-4" />
+      <span className="min-w-0 truncate">{device.name}</span>
+    </DropdownMenuCheckboxItem>
+  );
+}
+
+/** 离线节点的「更多」：只剩本浏览器的侧栏显示偏好可改，每台已知设备一项。 */
+export function OfflineNodeMenu({
+  nodeId,
+  devices,
+}: {
+  nodeId: string;
+  devices: readonly Device[];
+}) {
+  const { t } = useTranslation();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            data-testid={`devices-offline-actions-${nodeId}`}
+            aria-label={t('devices.menu.more')}
+            title={t('devices.menu.more')}
+          />
+        }
+      >
+        <MoreHorizontal className="size-4" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-auto min-w-44">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{t('device.sidebar.group')}</DropdownMenuLabel>
+          {devices.map((device) => (
+            <DeviceVisibilityItem key={device.id} device={device} nodeId={nodeId} />
+          ))}
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

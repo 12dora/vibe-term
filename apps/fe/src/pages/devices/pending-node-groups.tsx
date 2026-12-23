@@ -2,11 +2,10 @@
 //
 // 加入中继后重启，证书已经在、状态块还没解开：此时只画本机那一组，看起来就是「别的节点没了」。
 // 已经在成员列表里的那几台由各自的分组就地画占位，这里只补「列表里还没有」的那些，
-// 版式与真实节点分节一致（全宽分组头 + 设备占位，上下依次排布）。
+// 版式与真实卡片一致。
 
-import { DeviceCardSkeleton } from '@vibeterm/panels/device-management';
-import { Skeleton } from '@vibeterm/ui/skeleton';
-import { useTranslation } from 'react-i18next';
+import { NodeCardSkeleton } from '@vibeterm/panels/device-management';
+import { NODE_GRID_CLASS } from './node-card';
 
 /** 占位分组数量上限：待同步成员再多也不该把整页铺满。 */
 export const MAX_PENDING_GROUPS = 4;
@@ -34,23 +33,10 @@ export function pendingGroupKeys(count: number): string[] {
 export function PendingNodeGroups({ count }: { count: number }) {
   const keys = pendingGroupKeys(count);
   if (keys.length === 0) return null;
-  return <PendingNodeGroupList keys={keys} />;
-}
-
-function PendingNodeGroupList({ keys }: { keys: string[] }) {
-  const { t } = useTranslation();
   return (
-    <div data-testid="devices-pending-nodes" className="flex w-full min-w-0 flex-col gap-4">
+    <div data-testid="devices-pending-nodes" className={NODE_GRID_CLASS}>
       {keys.map((key) => (
-        <section key={key} className="flex w-full min-w-0 flex-col gap-2">
-          <div className="flex min-w-0 items-center justify-between gap-2 px-0.5">
-            <Skeleton className="h-4 w-28" />
-            <span className="inline-flex shrink-0 items-center rounded-md bg-muted/60 px-1.5 py-0.5 text-[11px] font-medium leading-none text-muted-foreground">
-              {t('common.loading')}
-            </span>
-          </div>
-          <DeviceCardSkeleton />
-        </section>
+        <NodeCardSkeleton key={key} />
       ))}
     </div>
   );

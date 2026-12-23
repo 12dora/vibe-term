@@ -327,7 +327,6 @@
     },
     "sidebar": {
       "noDevices": "デバイスがありません",
-      "manageDevices": "デバイス管理",
       "settings": "設定",
       "addDevice": "デバイスを追加",
       "topologyStale": "前回のセッションのウィンドウ一覧です。接続すると更新されます",

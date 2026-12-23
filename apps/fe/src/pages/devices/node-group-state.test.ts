@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { nodeLoginFailureTextKey } from '@/auth/login-failure-text';
 import { clearSessionKey } from '@/auth/session-key-store';
-import { type NodeDeviceGroupEntry, nodeDeviceGroupState } from './node-device-group';
+import { type NodeDeviceGroupEntry, nodeDeviceGroupState, sameNodeEntry } from './node-group-state';
 
 afterEach(() => clearSessionKey());
 
@@ -15,8 +15,11 @@ function entry(over: Partial<NodeDeviceGroupEntry> = {}): NodeDeviceGroupEntry {
     online: true,
     loggedIn: false,
     isSelf: false,
-    version: null,
     inventory: null,
+    reach: null,
+    rttMs: null,
+    lastSeenAt: null,
+    outdated: false,
     ...over,
   };
 }
@@ -48,6 +51,14 @@ describe('nodeDeviceGroupState', () => {
 
   test('离线优先于失败码：节点压根不在线时不必谈登录', () => {
     expect(nodeDeviceGroupState(entry({ online: false }), 'NODE_UNREACHABLE')).toBe('offline');
+  });
+});
+
+describe('sameNodeEntry', () => {
+  test('内容相同的两份条目视为没变，任一字段不同即变', () => {
+    expect(sameNodeEntry(entry(), entry())).toBe(true);
+    expect(sameNodeEntry(entry(), entry({ rttMs: 3 }))).toBe(false);
+    expect(sameNodeEntry(entry(), entry({ pending: true }))).toBe(false);
   });
 });
 

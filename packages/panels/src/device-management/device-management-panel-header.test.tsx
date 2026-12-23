@@ -1,4 +1,4 @@
-// 节点头部融合（单设备同行 / 多设备折叠 / 空态加载错误态保留头部）、
+// 节点头部（多设备折叠 / 空态加载错误态保留头部）、
 // 整理模式拖拽把手开关、以及移除冗余 devices-offline-hint 的渲染测试。
 
 import { describe, expect, test } from 'bun:test';
@@ -133,30 +133,16 @@ function tagOf(html: string, testId: string): string | null {
 const HEADER = <span data-testid="test-node-header">Alpha Node</span>;
 
 describe('DeviceManagementPanel 节点头部与折叠行为', () => {
-  test('有头部且恰好一台就绪设备时合并为同一紧凑横行，无折叠按钮且头部限宽', () => {
+  test('有头部且只有一台设备：头部在设备行之上，没有折叠按钮', () => {
     const html = renderPanel({
       devices: [DEVICE_A],
       nodeContext: NODE_CTX,
       nodeHeader: HEADER,
     });
-    expect(html).toContain('data-testid="devices-node-single-row-node-alpha"');
     expect(html).toContain('data-testid="test-node-header"');
     expect(html).toContain('data-testid="devices-grid"');
     expect(html).toContain('data-testid="device-card-slot-dev-1"');
     expect(html).not.toContain('data-testid="devices-node-toggle-node-alpha"');
-    expect(tagOf(html, 'devices-node-header-slot-node-alpha')).toContain('md:max-w-[32%]');
-  });
-
-  test('单设备离线带头部同样合并为一行，且不再渲染冗余 devices-offline-hint', () => {
-    const html = renderPanel({
-      devices: [DEVICE_A],
-      offline: true,
-      nodeContext: NODE_CTX,
-      nodeHeader: HEADER,
-    });
-    expect(html).toContain('data-testid="devices-node-single-row-node-alpha"');
-    expect(html).toContain('data-testid="test-node-header"');
-    expect(html).not.toContain('data-testid="devices-offline-hint"');
   });
 
   test('多设备带头部默认展开，展示可访问折叠按钮并持久化在 node:<runtimeNodeId>', () => {
@@ -165,7 +151,6 @@ describe('DeviceManagementPanel 节点头部与折叠行为', () => {
       nodeContext: NODE_CTX,
       nodeHeader: HEADER,
     });
-    expect(html).not.toContain('data-testid="devices-node-single-row-node-alpha"');
     expect(html).toContain('data-testid="test-node-header"');
     expect(html).toContain('data-testid="devices-grid"');
     const toggle = tagOf(html, 'devices-node-toggle-node-alpha');
@@ -220,7 +205,6 @@ describe('DeviceManagementPanel 节点头部与折叠行为', () => {
     const html = renderPanel({ devices: [DEVICE_A, DEVICE_B], offline: true });
     expect(html).toContain('data-testid="devices-grid"');
     expect(html).not.toContain('data-testid="devices-node-header-slot-self"');
-    expect(html).not.toContain('data-testid="devices-node-single-row-self"');
     expect(html).not.toContain('data-testid="devices-node-toggle-self"');
     expect(html).not.toContain('data-testid="devices-offline-hint"');
   });

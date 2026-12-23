@@ -3,8 +3,8 @@
 
 import { afterEach, describe, expect, test } from 'bun:test';
 import { requestAddDevice } from './device-management-actions';
-import { subscribeOpenAddDevice } from './device-management-panel';
 import { type AddDevicePreset, OPEN_ADD_DEVICE_EVENT, addDevicePresetFromEvent } from './events';
+import { subscribeOpenAddDevice } from './use-add-device-dialog';
 
 interface WindowProbe {
   added: string[];

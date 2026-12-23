@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { createLocalDevice } from './helpers/device';
+import { revealDevice } from './helpers/devices-page';
 import { createSinglePaneSession, ensureCleanSession } from './helpers/tmux';
 
 test('devices: SSH Config field only appears for configRef auth mode (ui)', async ({ page }) => {
@@ -41,15 +42,19 @@ test('devices: create/edit/delete local device (ui)', async ({ page }) => {
   await expect(page.getByTestId('device-dialog')).toBeVisible();
 
   await page.getByTestId('device-name-input').fill(initialName);
-  await page.getByTestId('device-dialog-save').click();
-
-  const createdCard = page.locator(
-    `[data-testid="device-card"][data-device-name="${initialName}"]`
+  const created = page.waitForResponse(
+    (res) =>
+      res.request().method() === 'POST' &&
+      new URL(res.url()).pathname === '/api/devices' &&
+      res.ok()
   );
-  await expect(createdCard).toBeVisible();
+  await page.getByTestId('device-dialog-save').click();
+  const { device } = (await (await created).json()) as { device: { id: string } };
+  const deviceId = device.id;
+  await expect(page.getByTestId('device-dialog')).toHaveCount(0);
 
-  const deviceId = await createdCard.getAttribute('data-device-id');
-  expect(deviceId).toBeTruthy();
+  const createdCard = await revealDevice(page, deviceId);
+  await expect(createdCard).toHaveAttribute('data-device-name', initialName);
 
   // 卡片上的「打开」入口指向设备页
   const connectLink = createdCard.locator(`[data-testid="device-card-open-${deviceId}"]`);
@@ -62,11 +67,10 @@ test('devices: create/edit/delete local device (ui)', async ({ page }) => {
   await page.getByTestId('device-name-input').fill(updatedName);
   await page.getByTestId('device-dialog-save').click();
 
-  await expect(page.locator(`[data-device-name="${updatedName}"]`)).toBeVisible();
+  await expect(page.getByTestId('device-dialog')).toHaveCount(0);
 
-  const updatedCard = page.locator(
-    `[data-testid="device-card"][data-device-name="${updatedName}"]`
-  );
+  const updatedCard = await revealDevice(page, deviceId);
+  await expect(updatedCard).toHaveAttribute('data-device-name', updatedName);
   await updatedCard.locator(`[data-testid="device-card-actions-${deviceId}"]`).click();
   await page.getByTestId(`device-card-delete-${deviceId}`).click();
 
@@ -74,9 +78,8 @@ test('devices: create/edit/delete local device (ui)', async ({ page }) => {
   await expect(dialog).toBeVisible();
   await dialog.locator('[data-slot="alert-dialog-action"]').click();
 
-  await expect(
-    page.locator(`[data-testid="device-card"][data-device-name="${updatedName}"]`)
-  ).toHaveCount(0);
+  await expect(page.getByTestId(`device-chip-${deviceId}`)).toHaveCount(0);
+  await expect(updatedCard).toHaveCount(0);
 });
 
 test('devices: card connect entry navigates to the device page', async ({ page, request }) => {
@@ -90,7 +93,8 @@ test('devices: card connect entry navigates to the device page', async ({ page, 
     await page.goto('/devices');
     await expect(page.getByTestId('devices-page')).toBeVisible();
 
-    const connectLink = page.getByTestId(`device-card-open-${deviceId}`);
+    const card = await revealDevice(page, deviceId);
+    const connectLink = card.getByTestId(`device-card-open-${deviceId}`);
     await expect(connectLink).toBeVisible();
     await expect(connectLink).toHaveAttribute('href', `/devices/${deviceId}`);
 
@@ -102,6 +106,46 @@ test('devices: card connect entry navigates to the device page', async ({ page, 
     if (deviceId) {
       await request.delete(`/api/devices/${deviceId}`).catch(() => undefined);
     }
+    ensureCleanSession(sessionName);
+  }
+});
+
+test('devices: a window chip opens that window, organize mode lists sortable rows', async ({
+  page,
+  request,
+}) => {
+  const sessionName = `vibeterm-e2e-devices-window-${Date.now()}`;
+  createSinglePaneSession(sessionName);
+  let deviceId: string | undefined;
+
+  try {
+    deviceId = await createLocalDevice(request, sessionName, sessionName);
+    await page.goto('/devices');
+
+    // 「新建分组」先切到整理模式；「完成」回到概览
+    await page.getByTestId('devices-new-folder').click();
+    await expect(page.getByTestId('device-folder-new')).toBeVisible();
+    await expect(page.getByTestId(`device-card-slot-${deviceId}`)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.getByTestId('devices-organize-toggle').click();
+    await expect(page.getByTestId('device-folder-tree')).toHaveCount(0);
+
+    const card = await revealDevice(page, deviceId);
+    const connect = card.getByTestId(`device-card-connect-${deviceId}`);
+    if ((await connect.isVisible()) && (await connect.getAttribute('data-action')) === 'connect') {
+      await connect.click();
+    }
+    const windowLink = card
+      .locator(
+        `[data-testid^="device-window-chip-${deviceId}-"], [data-testid^="device-window-${deviceId}-"]`
+      )
+      .first();
+    await expect(windowLink).toBeVisible({ timeout: 20_000 });
+    await windowLink.click();
+    await expect(page).toHaveURL(new RegExp(`/devices/${deviceId}/windows/`));
+    await expect(page.locator('.xterm').first()).toBeVisible({ timeout: 20_000 });
+  } finally {
+    if (deviceId) await request.delete(`/api/devices/${deviceId}`).catch(() => undefined);
     ensureCleanSession(sessionName);
   }
 });

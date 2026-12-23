@@ -226,7 +226,13 @@ export const ENTRIES: AffectedEntry[] = [
       'apps/fe/src/pages/DevicesPage.tsx',
       'apps/fe/src/pages/devices/**',
     ],
-    specs: [...DEVICES, 'settings-files.spec.ts', 'terminal-ui.spec.ts', 'mesh-login.spec.ts'],
+    specs: [
+      ...DEVICES,
+      'settings-files.spec.ts',
+      'sidebar-device-disclosure.spec.ts',
+      'terminal-ui.spec.ts',
+      'mesh-login.spec.ts',
+    ],
   },
   {
     name: 'ws',

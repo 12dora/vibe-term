@@ -81,19 +81,23 @@ describe('overview windows', () => {
         id: '@1',
         index: 1,
         name: 'logs',
+        customName: null,
         active: false,
         paneCount: 0,
         activePaneId: null,
+        title: null,
         command: null,
         path: null,
       },
       {
         id: '@2',
         index: 2,
-        name: 'deploy',
+        name: 'bash',
+        customName: 'deploy',
         active: true,
         paneCount: 2,
         activePaneId: '%4',
+        title: null,
         command: 'vim',
         path: '/srv/app',
       },
@@ -108,9 +112,11 @@ describe('overview windows', () => {
         id: '@1',
         index: 0,
         name: 'editor',
+        customName: null,
         active: true,
         paneCount: 1,
         activePaneId: '%1',
+        title: 'title',
         command: 'node',
         path: '/home/alice/project',
       },
@@ -125,7 +131,7 @@ describe('overview windows', () => {
     const { value } = sources({
       customNames: () => ({ windows: { '@1': 'notes' }, panes: {} }),
     });
-    expect((await collectDeviceWindows(local, value))?.[0]?.name).toBe('notes');
+    expect((await collectDeviceWindows(local, value))?.[0]?.customName).toBe('notes');
   });
 
   test('is unknown for an SSH device without snapshot', async () => {

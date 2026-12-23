@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { decodePaneIdFromUrlParam } from '@vibeterm/stores';
 import { matchPath } from 'react-router';
 import { createLocalDevice } from './helpers/device';
+import { revealDevice } from './helpers/devices-page';
 import { createSinglePaneSession, createTwoPaneSession, ensureCleanSession } from './helpers/tmux';
 
 test('sidebar: device disclosure persists and tabs stay mutually exclusive', async ({
@@ -45,12 +46,10 @@ test('sidebar: device disclosure persists and tabs stay mutually exclusive', asy
     await page.evaluate(() => window.localStorage.clear());
     await page.reload();
     await expect(page.getByTestId('devices-page')).toBeVisible();
-    await expect(
-      page.locator(`[data-testid="device-card"][data-device-id="${deviceId}"]`)
-    ).toBeVisible();
-    await expect(
-      page.locator(`[data-testid="device-card"][data-device-id="${offlineDeviceId}"]`)
-    ).toBeVisible();
+    for (const id of [deviceId, offlineDeviceId]) {
+      await revealDevice(page, id);
+      await page.keyboard.press('Escape');
+    }
 
     // 侧边栏三 Tab 互斥，默认 Panes；只有当前 Tab 的内容被挂载
     const panesTab = page.getByTestId('sidebar-tab-panes');

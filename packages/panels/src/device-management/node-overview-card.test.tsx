@@ -1,0 +1,170 @@
+// 概览卡片的静态渲染：三行结构、主设备与其余设备的归属、旧节点与未知窗口的退化。
+
+import { describe, expect, test } from 'bun:test';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { devicesQueryKey } from '@vibeterm/api-client';
+import type { Device, SystemOverview, SystemOverviewWindow } from '@vibeterm/shared';
+import { I18N_RESOURCES } from '@vibeterm/shared';
+import { createAppRuntime } from '@vibeterm/stores';
+import { RuntimeProvider } from '@vibeterm/stores/react';
+import { installWindowStorage } from '@vibeterm/stores/test-utils';
+import i18next from 'i18next';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { I18nextProvider } from 'react-i18next';
+import { MemoryRouter } from 'react-router';
+import type { DeviceConnectionAdapter } from '../device-connection';
+import { NodeOverviewCard } from './node-overview-card';
+import { fetchSystemOverview, systemOverviewQueryKey } from './use-system-overview';
+
+installWindowStorage();
+
+const i18n = i18next.createInstance();
+await i18n.init({
+  lng: 'zh_CN',
+  fallbackLng: 'zh_CN',
+  resources: I18N_RESOURCES,
+  interpolation: { escapeValue: false },
+  react: { useSuspense: false },
+});
+
+const LOCAL: Device = {
+  id: 'local-1',
+  name: 'office',
+  type: 'local',
+  authMode: 'auto',
+  sortOrder: 1,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+};
+const SSH: Device = { ...LOCAL, id: 'ssh-1', name: 'db-replica', type: 'ssh', sortOrder: 0 };
+
+const CONNECTION: DeviceConnectionAdapter = {
+  status: () => 'disconnected',
+  isConnected: () => false,
+  isIntentionallyDisconnected: () => false,
+  connect: () => undefined,
+  disconnect: () => undefined,
+  subscribe: () => () => undefined,
+};
+
+function windowOf(index: number): SystemOverviewWindow {
+  return {
+    id: `@${index}`,
+    index,
+    name: `win-${index}`,
+    customName: null,
+    title: null,
+    active: index === 2,
+    paneCount: 1,
+    activePaneId: `%${index}`,
+    command: 'bun',
+    path: '/home/alice/shop',
+  };
+}
+
+function overviewOf(windows: SystemOverviewWindow[] | null): SystemOverview {
+  return {
+    os: 'linux',
+    arch: 'x64',
+    uptimeSec: 86400,
+    cpu: { count: 4, usagePercent: 91.6 },
+    mem: { totalBytes: 100, usedBytes: 40 },
+    disk: null,
+    devices: [{ deviceId: LOCAL.id, windows }],
+  };
+}
+
+let seq = 0;
+
+/** `overview` 缺省 = 第一份回答还没到；null = 旧节点（404）。 */
+function render(devices: Device[], overview?: SystemOverview | null): string {
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(devicesQueryKey, { devices });
+  if (overview !== undefined) queryClient.setQueryData(systemOverviewQueryKey, overview);
+  const runtime = createAppRuntime({ nodeId: 'self', storagePrefix: `node-card-test-${seq++}:` });
+  const html = renderToStaticMarkup(
+    <MemoryRouter>
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={queryClient}>
+          <RuntimeProvider runtime={runtime}>
+            <NodeOverviewCard
+              nodeContext={{ runtimeNodeId: 'n1', name: 'build-farm', isSelf: false }}
+              connection={CONNECTION}
+              link={{ label: '局域网', rttMs: 2 }}
+              onDeviceSummary={() => undefined}
+            />
+          </RuntimeProvider>
+        </QueryClientProvider>
+      </I18nextProvider>
+    </MemoryRouter>
+  );
+  runtime.dispose();
+  return html;
+}
+
+describe('NodeOverviewCard', () => {
+  test('标题是节点名并链接到主设备；负载高时变色，测不出的写破折号', () => {
+    const html = render([LOCAL], overviewOf([]));
+    expect(html).toContain('data-testid="device-card" data-device-id="local-1"');
+    expect(html).toMatch(/data-testid="device-card-open-local-1"[^>]*href="\/devices\/local-1"/);
+    expect(html).toContain('build-farm');
+    expect(html).toContain('title="局域网 2 ms"');
+    expect(html).toContain('text-warning">92%');
+    expect(html).toContain('40%');
+    expect(html).toContain('—');
+    expect(html).toContain('没有打开的窗口');
+  });
+
+  test('窗口最多三个标签，当前窗口在前，其余进「+N」；进程与路径只在提示里', () => {
+    const html = render([LOCAL], overviewOf([0, 1, 2, 3, 4].map(windowOf)));
+    const at = (id: string) => html.indexOf(`device-window-chip-local-1-${id}"`);
+    expect(at('@2')).toBeGreaterThan(-1);
+    expect(at('@2')).toBeLessThan(at('@0'));
+    expect(at('@3')).toBe(-1);
+    expect(html).toContain('data-testid="device-windows-more-local-1"');
+    expect(html).toContain('>+2<');
+    expect(html).toContain('href="/devices/local-1/windows/@2/panes/');
+    expect(html).toContain('title="win-2\nbun ~/shop"');
+  });
+
+  test('SSH 设备只是主卡片上的一个标签，排在前面也不抢主设备', () => {
+    const html = render([SSH, LOCAL], overviewOf([]));
+    expect(html.split('data-testid="device-card"')).toHaveLength(2);
+    expect(html).toContain('data-testid="device-chip-ssh-1"');
+    expect(html).not.toContain('data-testid="device-chip-local-1"');
+  });
+
+  test('只有 SSH 设备：没有主设备，名称不是链接，也没有新建窗口', () => {
+    const html = render([SSH], overviewOf([]));
+    expect(html).toContain('data-testid="device-chip-ssh-1"');
+    expect(html).not.toContain('data-testid="device-card"');
+    expect(html).not.toContain('device-card-new-window-');
+  });
+
+  test('旧节点没有概览接口：不出负载行，窗口未知时给连接按钮', () => {
+    const html = render([LOCAL], null);
+    expect(html).not.toContain('data-testid="node-meters"');
+    expect(html).toContain('未连接');
+    expect(html).toContain('data-testid="device-card-connect-local-1"');
+  });
+
+  test('第一份回答到达前先占好负载行，不说「未连接」', () => {
+    const html = render([LOCAL]);
+    expect(html).toContain('data-testid="node-meters"');
+    expect(html).toContain('data-slot="skeleton"');
+    expect(html).not.toContain('未连接');
+  });
+
+  test('没有设备时给添加入口', () => {
+    expect(render([], overviewOf([]))).toContain('data-testid="devices-add-empty"');
+  });
+});
+
+test('fetchSystemOverview：404 是正常结论，其它失败才抛错', async () => {
+  const client = (status: number) =>
+    ({ fetch: async () => new Response('{}', { status }) }) as unknown as Parameters<
+      typeof fetchSystemOverview
+    >[0];
+  expect(await fetchSystemOverview(client(404))).toBeNull();
+  await expect(fetchSystemOverview(client(500))).rejects.toThrow();
+});

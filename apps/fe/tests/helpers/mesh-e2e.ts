@@ -2,6 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { type Page, expect } from '@playwright/test';
+import { revealDevice } from './devices-page';
 import { signedRequest } from './signed-request';
 
 /** mesh Playwright 项目读到的拓扑：入口是 relay-boot 的 node A，远端是 node B。 */
@@ -387,11 +388,10 @@ export async function deleteDeviceOnNode(
   await page.goto(meshUrl(state, '/devices'));
   const panel = page.getByTestId(`devices-node-panel-${nodeId}`);
   await expect(panel).toBeVisible({ timeout: 30000 });
-  const toggle = panel.getByTestId(`devices-node-toggle-${nodeId}`);
-  if ((await toggle.isVisible()) && (await toggle.getAttribute('aria-expanded')) === 'false')
-    await toggle.click();
-  await panel.getByTestId(`device-card-actions-${deviceId}`).click();
+  const card = await revealDevice(page, deviceId);
+  await card.getByTestId(`device-card-actions-${deviceId}`).click();
   await page.getByTestId(`device-card-delete-${deviceId}`).click();
   await page.locator('[data-slot="alert-dialog-action"]').click();
-  await expect(panel.getByTestId(`device-card-actions-${deviceId}`)).toHaveCount(0);
+  await expect(card).toHaveCount(0);
+  await expect(panel.getByTestId(`device-chip-${deviceId}`)).toHaveCount(0);
 }

@@ -1738,7 +1738,6 @@
     },
     "sidebar": {
       "noDevices": "No devices",
-      "manageDevices": "Manage Devices",
       "settings": "Settings",
       "addDevice": "Add Device",
       "topologyStale": "Windows from the last session; refreshes once connected",
@@ -3484,18 +3483,35 @@
       }
     },
     "devices": {
+      "overview": {
+        "summary": "Machines {{total}}, online {{online}}, windows {{windows}}",
+        "search": "Search machines or windows",
+        "filterLabel": "Filter",
+        "filter": {
+          "all": "All",
+          "online": "Online",
+          "offline": "Offline"
+        },
+        "noMatch": "No matching machines",
+        "outdated": "Outdated",
+        "uptime": "Up {{duration}}",
+        "memory": "Mem",
+        "disk": "Disk",
+        "session": "Session {{name}}",
+        "lastSeen": "Online {{time}}",
+        "notConnected": "Not connected",
+        "noWindows": "No open windows",
+        "allWindows": "All {{n}} windows",
+        "moreDevices": "{{n}} more devices"
+      },
       "nodes": {
         "status": {
-          "online": "Online",
           "offline": "Offline",
-          "signedOut": "Not signed in",
-          "unreachable": "Connection failed"
+          "signedOut": "Not signed in"
         },
-        "version": "Version {{version}}",
-        "signInToManage": "Sign in to manage devices on this node.",
+        "signInToManage": "Sign in to view this machine.",
         "noKnownDevices": "No devices were known when this node was last online.",
         "addDevice": "Add a device on {{name}}",
-        "offlineSnapshot": "Node is offline; showing the last known devices.",
         "deviceOffline": "Node offline"
       },
       "folders": {

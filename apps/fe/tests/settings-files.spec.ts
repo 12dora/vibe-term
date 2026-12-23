@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { createLocalDevice } from './helpers/device';
+import { revealDevice } from './helpers/devices-page';
 
-// 目录配置的唯一入口是「管理设备」→ 设备卡片 ⋯ →「文件」（设置页已无「设备与文件」标签）。
+// 目录配置的唯一入口是「管理设备」→ 设备 ⋯ →「目录」（设置页已无「设备与文件」标签）。
 test('device files modal roots query does not reuse the sidebar file tree cache shape', async ({
   page,
   request,
@@ -15,8 +16,7 @@ test('device files modal roots query does not reuse the sidebar file tree cache 
   await page.goto('/devices');
   await expect(page.getByTestId('devices-page')).toBeVisible();
 
-  const card = page.locator(`[data-testid="device-card"][data-device-id="${deviceId}"]`);
-  await expect(card).toBeVisible();
+  const card = await revealDevice(page, deviceId);
   await card.locator(`[data-testid="device-card-actions-${deviceId}"]`).click();
   await page.getByTestId(`device-card-files-${deviceId}`).click();
 
@@ -39,7 +39,8 @@ test('default home stays fixed when adding / as a separate directory', async ({
   const home = (await roots()).find((root) => root.virtual);
   if (!home) throw new Error('Missing default home in the test gateway');
   await page.goto('/devices');
-  await page.getByTestId(`device-card-actions-${home.deviceId}`).click();
+  const homeCard = await revealDevice(page, home.deviceId);
+  await homeCard.getByTestId(`device-card-actions-${home.deviceId}`).click();
   await page.getByTestId(`device-card-files-${home.deviceId}`).click();
   await expect(page.getByTestId(`settings-files-root-enabled-${home.id}`)).toBeDisabled();
   await expect(page.getByTestId(`settings-files-root-edit-${home.id}`)).toHaveCount(0);

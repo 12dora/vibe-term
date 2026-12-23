@@ -1738,7 +1738,6 @@
     },
     "sidebar": {
       "noDevices": "暂无设备",
-      "manageDevices": "管理设备",
       "settings": "设置",
       "addDevice": "添加设备",
       "topologyStale": "上次会话的窗口列表，连接后刷新",
@@ -3468,18 +3467,35 @@
       }
     },
     "devices": {
+      "overview": {
+        "summary": "{{total}} 台，{{online}} 台在线，{{windows}} 个窗口",
+        "search": "搜索机器或窗口",
+        "filterLabel": "筛选",
+        "filter": {
+          "all": "全部",
+          "online": "在线",
+          "offline": "离线"
+        },
+        "noMatch": "没有匹配的机器",
+        "outdated": "可更新",
+        "uptime": "运行 {{duration}}",
+        "memory": "内存",
+        "disk": "磁盘",
+        "session": "会话 {{name}}",
+        "lastSeen": "{{time}}在线",
+        "notConnected": "未连接",
+        "noWindows": "没有打开的窗口",
+        "allWindows": "全部 {{n}} 个窗口",
+        "moreDevices": "另外 {{n}} 台设备"
+      },
       "nodes": {
         "status": {
-          "online": "在线",
           "offline": "离线",
-          "signedOut": "未登录",
-          "unreachable": "连接失败"
+          "signedOut": "未登录"
         },
-        "version": "版本 {{version}}",
-        "signInToManage": "登录该节点后才能管理它的设备。",
+        "signInToManage": "登录后查看这台机器。",
         "noKnownDevices": "该节点最近一次在线时没有已知设备。",
         "addDevice": "在 {{name}} 上添加设备",
-        "offlineSnapshot": "节点离线，显示的是最近一次已知的设备。",
         "deviceOffline": "节点离线"
       },
       "folders": {

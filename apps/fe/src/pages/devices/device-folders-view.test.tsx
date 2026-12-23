@@ -14,43 +14,29 @@ installWindowStorage();
 mock.module('@vibeterm/panels/device-management', () => ({
   DeviceManagementPanel: ({
     nodeHeader,
-    listenOpenAddDeviceEvent,
     offline,
     fallbackDevices,
-    fitCards,
-    skeletonCount,
   }: {
     nodeHeader?: ReactNode;
-    listenOpenAddDeviceEvent?: boolean;
     offline?: boolean;
     fallbackDevices?: readonly { id: string }[];
-    fitCards?: boolean;
-    skeletonCount?: number;
   }) => (
     <>
       {nodeHeader}
       <span
         data-testid="device-panel"
-        data-listen={String(listenOpenAddDeviceEvent ?? true)}
         data-offline={String(offline ?? false)}
-        data-has-fit={String(fitCards !== undefined)}
-        data-has-skeleton={String(skeletonCount !== undefined)}
         data-fallback={(fallbackDevices ?? []).map((device) => device.id).join(',')}
       />
     </>
   ),
-  DeviceManagementActions: ({ onAddDevice }: { onAddDevice?: () => void }) => (
-    <span data-testid="device-actions" data-callback={String(Boolean(onAddDevice))} />
-  ),
-  // 分组与待同步占位都从这个模块拿骨架卡；mock 少了它，单独跑本文件会在导入期报缺导出
-  // （合跑时被 DevicesPage.test 先注册的 mock 掩盖）。
-  DeviceCardSkeleton: ({ count, fit }: { count?: number; fit?: boolean }) => (
-    <span
-      data-testid="devices-loading"
-      data-has-fit={String(fit !== undefined)}
-      data-has-count={String(count !== undefined)}
-    />
-  ),
+  DeviceCardSkeleton: () => <span data-testid="devices-loading" />,
+  NodeOverviewCard: () => <span data-testid="node-overview-card" />,
+  NodeCardFrame: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  NodeCardHeader: () => null,
+  NodeCardNotice: () => null,
+  NodeCardSkeleton: () => <span data-testid="devices-loading" />,
+  OfflineNodeMenu: () => null,
 }));
 
 let layout: DeviceFolderLayout = { folders: [], placements: [] };
@@ -91,8 +77,11 @@ function group(overrides: Partial<Group> & { runtimeNodeId: string }): Group {
     online: true,
     loggedIn: true,
     isSelf: false,
-    version: null,
     inventory: null,
+    reach: null,
+    rttMs: null,
+    lastSeenAt: null,
+    outdated: false,
     ...overrides,
   };
 }
@@ -125,11 +114,11 @@ function runtimeStub(): AppRuntime {
   return { nodeId: 'self', stores: { ui } } as unknown as AppRuntime;
 }
 
-function render(groups: Group[], showNodeHeaders: boolean): string {
+function render(groups: Group[], mesh: boolean): string {
   return renderToStaticMarkup(
     <RuntimeProvider runtime={runtimeStub()}>
       <MemoryRouter>
-        <DeviceFoldersView groups={groups} showNodeHeaders={showNodeHeaders} />
+        <DeviceFoldersView groups={groups} mesh={mesh} />
       </MemoryRouter>
     </RuntimeProvider>
   );
@@ -139,13 +128,6 @@ function slice(html: string, testId: string): string {
   const start = html.indexOf(`data-testid="${testId}"`);
   const next = html.indexOf('data-testid="device-folder-item-', start + 1);
   return html.slice(start, next === -1 ? undefined : next);
-}
-
-/** `testId` 那个元素的整段开标签 */
-function tagOf(html: string, testId: string): string {
-  const index = html.indexOf(`data-testid="${testId}"`);
-  expect(index).toBeGreaterThanOrEqual(0);
-  return html.slice(html.lastIndexOf('<', index), html.indexOf('>', index));
 }
 
 beforeEach(() => {
@@ -160,7 +142,27 @@ describe('nodeCandidates', () => {
   });
 });
 
-describe('DeviceFoldersView', () => {
+describe('DeviceFoldersView 的概览模式', () => {
+  test('先是最外层的机器，再逐个分组；没有任何拖拽外壳', () => {
+    layout = {
+      folders: [folder('a')],
+      placements: [{ nodeId: REMOTE_ID, folderId: 'a', sortOrder: 0 }],
+    };
+    const html = render([SELF, REMOTE], true);
+    const self = html.indexOf('data-testid="devices-node-group-self"');
+    const section = html.indexOf('data-testid="device-folder-a"');
+    const remote = html.indexOf(`data-testid="devices-node-group-${REMOTE_ID}"`);
+    expect(self).toBeGreaterThan(-1);
+    expect(self).toBeLessThan(section);
+    expect(section).toBeLessThan(remote);
+    expect(html).not.toContain('data-testid="device-folder-tree"');
+    expect(html).not.toContain('device-folder-item-');
+  });
+});
+
+describe('DeviceFoldersView 的整理模式', () => {
+  beforeEach(() => setDevicesOrganizing(true));
+
   test('没有任何 placement 时全部节点按分组顺序排在根层', () => {
     layout = { folders: [], placements: [] };
     const html = render([SELF, OFFLINE, REMOTE], true);
@@ -176,8 +178,7 @@ describe('DeviceFoldersView', () => {
     expect(html).toContain('data-testid="devices-node-header-self"');
   });
 
-  test('被放进分组的节点从根层消失，出现在分组里；整理态下把手落在节点头部', () => {
-    setDevicesOrganizing(true);
+  test('被放进分组的节点从根层消失，出现在分组里；把手落在节点头部', () => {
     layout = {
       folders: [folder('a')],
       placements: [{ nodeId: REMOTE_ID, folderId: 'a', sortOrder: 0 }],
@@ -246,8 +247,7 @@ describe('DeviceFoldersView', () => {
     expect(html).not.toContain('devices.folders.dragHandle');
   });
 
-  test('standalone 下进了分组的节点在整理态下仍然可以拖回去', () => {
-    setDevicesOrganizing(true);
+  test('standalone 下进了分组的节点仍然可以拖回去', () => {
     layout = {
       folders: [folder('a')],
       placements: [{ nodeId: 'self', folderId: 'a', sortOrder: 0 }],
@@ -259,69 +259,12 @@ describe('DeviceFoldersView', () => {
     expect(html).not.toContain('device-folder-move-out-');
   });
 
-  test('mesh：每个节点独占全宽纵向分节（无并排磁贴与跨度），头部对齐状态并弱化版本，不传 fitCards / skeletonCount', () => {
-    const VERSIONED = group({
-      runtimeNodeId: REMOTE_ID,
-      name: 'studio',
-      version: '2.1.0',
-    });
+  test('待同步节点就地渲染占位', () => {
+    const PENDING = group({ runtimeNodeId: REMOTE_ID, online: false, pending: true });
     layout = { folders: [], placements: [] };
-    const html = render([SELF, OFFLINE, VERSIONED], true);
-
-    expect(html).toContain('data-testid="devices-node-list"');
-    expect(html).not.toContain('data-testid="devices-node-grid"');
-    expect(html).not.toContain('data-span=');
-    expect(html).not.toContain('col-span-');
-    expect(html).not.toContain('grid-cols-2');
-    expect(html).not.toContain('grid-cols-3');
-
-    for (const nodeId of ['self', OFFLINE_ID, REMOTE_ID]) {
-      expect(tagOf(html, `device-folder-item-node:${nodeId}`)).toContain('w-full');
-      expect(tagOf(html, `devices-node-group-${nodeId}`)).toContain('w-full');
-      const headerTag = tagOf(html, `devices-node-header-${nodeId}`);
-      expect(headerTag).toContain('justify-between');
-      expect(headerTag).not.toContain('aria-expanded');
-      expect(tagOf(html, `node-badge-${nodeId}`)).toContain('data-variant="plain"');
-    }
-
-    expect(tagOf(html, `devices-node-version-${REMOTE_ID}`)).toContain('font-mono');
-    expect(tagOf(html, `devices-node-status-${REMOTE_ID}`)).toContain('data-state="ready"');
-    expect(tagOf(html, `devices-node-status-${OFFLINE_ID}`)).toContain('data-state="offline"');
-
-    const remote = slice(html, `device-folder-item-node:${REMOTE_ID}`);
-    expect(remote).toContain('data-has-fit="false"');
-    expect(remote).toContain('data-has-skeleton="false"');
-  });
-
-  test('待同步节点就地渲染默认占位（不传 fit / count）', () => {
-    const PENDING = group({
-      runtimeNodeId: REMOTE_ID,
-      name: 'studio',
-      online: false,
-      pending: true,
-      inventory: { devices: [{ id: 'a' }, { id: 'b' }] },
-    });
-    layout = { folders: [], placements: [] };
-    const html = render([SELF, PENDING], true);
-
-    const pending = slice(html, `device-folder-item-node:${REMOTE_ID}`);
+    const pending = slice(render([SELF, PENDING], true), `device-folder-item-node:${REMOTE_ID}`);
     expect(pending).toContain('data-state="pending"');
     expect(pending).toContain('data-testid="devices-loading"');
-    expect(pending).toContain('data-has-fit="false"');
-    expect(pending).toContain('data-has-count="false"');
-  });
-
-  test('standalone：根层节点同样全宽渲染，不传 fitCards / skeletonCount', () => {
-    layout = { folders: [], placements: [] };
-    const html = render([SELF], false);
-
-    expect(html).toContain('data-testid="devices-node-list"');
-    const itemTag = tagOf(html, 'device-folder-item-node:self');
-    expect(itemTag).toContain('w-full');
-    expect(itemTag).not.toContain('data-span=');
-    const self = slice(html, 'device-folder-item-node:self');
-    expect(self).toContain('data-has-fit="false"');
-    expect(self).toContain('data-has-skeleton="false"');
   });
 
   test('页面级容器不在这里：主体只是 w-full，不再套 max-width / padding', () => {

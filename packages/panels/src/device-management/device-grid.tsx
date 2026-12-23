@@ -15,18 +15,15 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { useQuery } from '@tanstack/react-query';
-import { fetchFileRoots } from '@vibeterm/api-client';
 import type { Device } from '@vibeterm/shared';
-import { useRuntime } from '@vibeterm/stores/react';
 import { cn } from '@vibeterm/ui';
 import { GripVertical } from 'lucide-react';
 import { type CSSProperties, memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { usePruneStaleFilesVisibility } from '../files/use-prune-files-visibility';
 import { DeviceCardHost, type DeviceCardHostProps } from './device-card-host';
 import { DEVICE_GRID_CLASS } from './device-card-skeleton';
 import { deviceGridCollisionDetection } from './device-grid-collision';
+import { useDeviceFileRoots } from './use-device-file-roots';
 import type { useDeviceManagementState } from './use-device-management-state';
 
 const HANDLE_CLASS =
@@ -106,10 +103,7 @@ export function DeviceGrid({
   );
   const { devices, deviceIds, reorderDisabled } = state;
   const sortingDisabled = !organizing || reorderDisabled;
-  const deviceIdsWithRoots = useDeviceIdsWithRoots(
-    card.nodeContext.runtimeNodeId,
-    card.offline ?? false
-  );
+  const deviceRoots = useDeviceFileRoots(card.nodeContext.runtimeNodeId, card.offline ?? false);
   // 宿主每次渲染都新建 card 字面量；按字段锁住引用，卡片的 memo 才拦得住
   const { queryKey, nodeContext, connection, offline } = card;
   const cardProps = useMemo<CardProps>(
@@ -138,7 +132,7 @@ export function DeviceGrid({
               key={device.id}
               device={device}
               disabled={sortingDisabled}
-              hasRoots={deviceIdsWithRoots.has(device.id)}
+              hasRoots={deviceRoots.has(device.id)}
               style={state.staggerStyle(device.id, index)}
               card={cardProps}
             />
@@ -147,23 +141,4 @@ export function DeviceGrid({
       </SortableContext>
     </DndContext>
   );
-}
-
-/**
- * 整个列表只订阅一次文件根，归并成设备 id 集合下发给卡片。
- * 与文件侧栏同一个 query key：`file-roots` 设置事件失效 ['files'] 后，
- * 在弹窗里配完目录，卡片上的「文件」开关立刻从禁用变可用。
- */
-function useDeviceIdsWithRoots(runtimeNodeId: string, offline: boolean): ReadonlySet<string> {
-  const runtime = useRuntime();
-  const rootsQuery = useQuery({
-    queryKey: ['files', 'roots'],
-    queryFn: () => fetchFileRoots(runtime.apiClient),
-    enabled: runtime.features.filesUi && !offline,
-    throwOnError: false,
-  });
-  // 设备页是文件开关的权威清理点：侧栏里没打开过的远端分节不挂运行时，拿不到目录列表
-  usePruneStaleFilesVisibility(runtimeNodeId, rootsQuery, !offline);
-  const roots = rootsQuery.data?.roots;
-  return useMemo(() => new Set((roots ?? []).map((root) => root.deviceId)), [roots]);
 }

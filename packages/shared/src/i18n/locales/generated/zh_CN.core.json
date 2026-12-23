@@ -327,7 +327,6 @@
     },
     "sidebar": {
       "noDevices": "暂无设备",
-      "manageDevices": "管理设备",
       "settings": "设置",
       "addDevice": "添加设备",
       "topologyStale": "上次会话的窗口列表，连接后刷新",

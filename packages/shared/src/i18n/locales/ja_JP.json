@@ -1738,7 +1738,6 @@
     },
     "sidebar": {
       "noDevices": "デバイスがありません",
-      "manageDevices": "デバイス管理",
       "settings": "設定",
       "addDevice": "デバイスを追加",
       "topologyStale": "前回のセッションのウィンドウ一覧です。接続すると更新されます",
@@ -3468,18 +3467,35 @@
       }
     },
     "devices": {
+      "overview": {
+        "summary": "{{total}} 台、オンライン {{online}} 台、ウィンドウ {{windows}} 個",
+        "search": "マシン・ウィンドウを検索",
+        "filterLabel": "絞り込み",
+        "filter": {
+          "all": "すべて",
+          "online": "オンライン",
+          "offline": "オフライン"
+        },
+        "noMatch": "一致するマシンがありません",
+        "outdated": "更新可能",
+        "uptime": "稼働 {{duration}}",
+        "memory": "メモリ",
+        "disk": "ディスク",
+        "session": "セッション {{name}}",
+        "lastSeen": "{{time}}にオンライン",
+        "notConnected": "未接続",
+        "noWindows": "開いているウィンドウはありません",
+        "allWindows": "すべてのウィンドウ（{{n}} 個）",
+        "moreDevices": "ほか {{n}} 台のデバイス"
+      },
       "nodes": {
         "status": {
-          "online": "オンライン",
           "offline": "オフライン",
-          "signedOut": "未サインイン",
-          "unreachable": "接続に失敗しました"
+          "signedOut": "未サインイン"
         },
-        "version": "バージョン {{version}}",
-        "signInToManage": "このノードのデバイスを管理するにはサインインしてください。",
+        "signInToManage": "サインインするとこのマシンを表示できます。",
         "noKnownDevices": "このノードが最後にオンラインだったとき、既知のデバイスはありませんでした。",
         "addDevice": "{{name}} にデバイスを追加",
-        "offlineSnapshot": "ノードはオフラインです。最後に確認されたデバイスを表示しています。",
         "deviceOffline": "ノードがオフライン"
       },
       "folders": {

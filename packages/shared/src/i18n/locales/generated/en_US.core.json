@@ -327,7 +327,6 @@
     },
     "sidebar": {
       "noDevices": "No devices",
-      "manageDevices": "Manage Devices",
       "settings": "Settings",
       "addDevice": "Add Device",
       "topologyStale": "Windows from the last session; refreshes once connected",

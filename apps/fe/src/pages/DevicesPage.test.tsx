@@ -13,27 +13,50 @@ installWindowStorage();
 // 真实面板要 QueryClient + runtime，而 `src/pages/FilePage.test.tsx` 用 mock.module 全局
 // 替换过 `@tanstack/react-query`，真实渲染会被那份泄漏的 mock 打断。
 mock.module('@vibeterm/panels/device-management', () => ({
-  DeviceManagementPanel: ({
-    nodeHeader,
+  NodeOverviewCard: ({
+    nodeContext,
+    link,
+    outdated,
+    titleFromDevice,
     listenOpenAddDeviceEvent,
-    offline,
-    fallbackDevices,
   }: {
-    nodeHeader?: ReactNode;
+    nodeContext: { name: string };
+    link?: { label: string; rttMs: number | null } | null;
+    outdated?: boolean;
+    titleFromDevice?: boolean;
     listenOpenAddDeviceEvent?: boolean;
-    offline?: boolean;
-    fallbackDevices?: readonly { id: string; name: string }[];
   }) => (
-    <>
-      {nodeHeader}
-      <span
-        data-testid="device-panel"
-        data-listen={String(listenOpenAddDeviceEvent ?? true)}
-        data-offline={String(offline ?? false)}
-        data-fallback={(fallbackDevices ?? []).map((device) => device.name).join(',')}
-      />
-    </>
+    <span
+      data-testid="node-overview-card"
+      data-name={nodeContext.name}
+      data-link={link ? `${link.label} ${link.rttMs}` : ''}
+      data-outdated={String(outdated)}
+      data-title-from-device={String(titleFromDevice)}
+      data-listen={String(listenOpenAddDeviceEvent)}
+    />
   ),
+  NodeCardFrame: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  NodeCardHeader: ({ nodeId, name, tone }: { nodeId: string; name: string; tone: string }) => (
+    <span data-testid={`devices-node-header-${nodeId}`} data-tone={tone}>
+      {name}
+    </span>
+  ),
+  NodeCardNotice: ({
+    children,
+    action,
+    tone: _tone,
+    ...props
+  }: { children: string; action?: ReactNode; tone?: string }) => (
+    <div {...props}>
+      {children}
+      {action}
+    </div>
+  ),
+  NodeCardSkeleton: () => <span data-testid="devices-loading" />,
+  OfflineNodeMenu: ({ devices }: { devices: readonly { name: string }[] }) => (
+    <span data-testid="offline-menu" data-devices={devices.map((d) => d.name).join(',')} />
+  ),
+  DeviceManagementPanel: () => <span data-testid="device-panel" />,
   DeviceManagementActions: ({ onAddDevice }: { onAddDevice?: () => void }) => (
     <span data-testid="device-actions" data-callback={String(Boolean(onAddDevice))} />
   ),
@@ -66,7 +89,7 @@ const { resetMeshNodesStateForTest, setMeshNodesStateForTest } = await import('@
 const DevicesPageModule = await import('./DevicesPage');
 const DevicesPage = DevicesPageModule.default;
 const { PageActions, devicesBodyReady } = DevicesPageModule;
-const { nodeDeviceGroupState, toNodeDeviceGroups } = await import('./devices/node-device-group');
+const { nodeDeviceGroupState, toNodeDeviceGroups } = await import('./devices/node-group-state');
 const { missingPendingCount } = await import('./devices/pending-node-groups');
 const { registerDevicesPageCommands, resetDevicesPageCommandsForTest } = await import(
   './devices/page-commands'
@@ -195,10 +218,17 @@ describe('toNodeDeviceGroups', () => {
     expect(groups.find((group) => group.id === REMOTE_ID)?.pending).toBe(true);
   });
 
-  test('带出 version 供分组头展示', () => {
-    const groups = toNodeDeviceGroups([meshNode({ id: REMOTE_ID, version: '1.2.3' })], null);
-    expect(groups[0]).toMatchObject({ version: '1.2.3' });
-    expect(groups[0]).not.toHaveProperty('isHub');
+  test('只有版本确实低于入口节点才算落后；无法解析的开发版不比较', () => {
+    const outdatedOf = (version: string | null, entryVersion: string) =>
+      toNodeDeviceGroups(
+        [meshNode({ id: ENTRY_ID, version: entryVersion }), meshNode({ id: REMOTE_ID, version })],
+        ENTRY_ID
+      ).map((group) => group.outdated);
+    expect(outdatedOf('1.9.0', '1.10.0')).toEqual([false, true]);
+    expect(outdatedOf('1.10.0', '1.10.0')).toEqual([false, false]);
+    expect(outdatedOf('1.11.0', '1.10.0')).toEqual([false, false]);
+    expect(outdatedOf('1.9.0_dev', '1.10.0')).toEqual([false, false]);
+    expect(outdatedOf(null, '1.10.0')).toEqual([false, false]);
   });
 
   test('paused 节点不进设备页分组，含 pending 占位', () => {
@@ -221,8 +251,11 @@ describe('nodeDeviceGroupState', () => {
     runtimeNodeId: REMOTE_ID,
     name: 'studio',
     isSelf: false,
-    version: null,
     inventory: null,
+    reach: null,
+    rttMs: null,
+    lastSeenAt: null,
+    outdated: false,
   };
 
   test('离线优先于登录态', () => {
@@ -305,28 +338,29 @@ describe('DevicesPage', () => {
     expect(html).toContain('data-testid="devices-node-group-self"');
   });
 
-  test('standalone（mode:none）根层直接是本机的卡片网格：有面板但没有分组头', () => {
+  test('standalone（mode:none）：一张以设备名作标题的卡片，没有工具栏与链路文案', () => {
     setMeshNodesStateForTest({ mode: { ...MODE, mode: 'none' }, modeLoaded: true });
     const html = render();
     expect(html).toContain('data-testid="devices-folders-view"');
-    expect(html).toContain('data-testid="device-panel"');
+    expect(html).toContain('data-testid="node-overview-card"');
     expect(html).toContain('data-listen="true"');
-    expect(html).not.toContain('data-testid="devices-node-header-self"');
-    expect(html).not.toContain('data-testid="node-badge-');
-    // 根层的 self 条目不套拖拽把手（standalone 只有它一个，拖不到别处去）
-    expect(html).not.toContain('devices.folders.dragHandle');
+    expect(html).toContain('data-title-from-device="true"');
+    expect(html).toContain('data-link=""');
+    expect(html).not.toContain('data-testid="devices-toolbar"');
+    // 默认是概览，不是可拖拽的整理列表
+    expect(html).not.toContain('data-testid="device-panel"');
   });
 
-  test('mesh 但节点列表还没回来：本机网格照常渲染，缺的节点摆骨架而不是当成不存在', () => {
+  test('mesh 但节点列表还没回来：本机卡片照常渲染，缺的节点摆骨架而不是当成不存在', () => {
     const html = renderMeshWith([], {
       loadedAt: null,
       pendingMembers: null,
       pendingMemberIds: null,
     });
-    expect(html).toContain('data-testid="device-panel"');
+    expect(html).toContain('data-testid="node-overview-card"');
     expect(html).toContain('data-testid="devices-pending-nodes"');
-    // 本机是「成员之一」而不是「唯一成员」：分组头要挂出来
-    expect(html).toContain('data-testid="devices-node-header-self"');
+    // 本机是「成员之一」而不是「唯一成员」：按 mesh 画
+    expect(html).toContain('data-testid="devices-toolbar"');
   });
 
   test('待同步成员已经在列表里：那一行就地画占位，不再另补匿名分组（否则是重影）', () => {
@@ -342,21 +376,18 @@ describe('DevicesPage', () => {
     expect(html).toMatch(
       new RegExp(`data-testid="devices-node-group-${REMOTE_ID}"[^>]*data-state="pending"`)
     );
-    // 就地占位（探针里的 DeviceCardSkeleton），且不建运行时
+    // 就地占位（探针里的 NodeCardSkeleton），且不建运行时
     expect(html).toContain('data-testid="devices-loading"');
     expect(html).not.toContain(`data-testid="devices-node-panel-${REMOTE_ID}"`);
     expect(html).not.toContain('data-testid="devices-pending-nodes"');
   });
 
-  test('旧网关不下发待同步 id：仍补一组全宽匿名占位', () => {
+  test('旧网关不下发待同步 id：仍补一组匿名占位', () => {
     const html = renderMeshWith([meshNode({ id: ENTRY_ID, name: 'entry' })], {
       pendingMembers: 2,
       pendingMemberIds: null,
     });
     expect(html).toContain('data-testid="devices-pending-nodes"');
-    expect(html).not.toContain('data-span=');
-    expect(html).not.toContain('grid-cols-2');
-    expect(html).not.toContain('grid-cols-3');
   });
 
   test('列表到齐且真的只有本机：不摆骨架，空态是合法结论', () => {
@@ -365,81 +396,55 @@ describe('DevicesPage', () => {
     expect(html).not.toContain('data-state="pending"');
   });
 
-  test('mesh：self 在前，三种节点形态各自渲染', () => {
+  test('mesh：在线的是卡片（self 在前），离线的收到末尾各占一行', () => {
     const html = renderMeshWith([
-      meshNode({
-        id: SIGNED_OUT_ID,
-        name: 'studio',
-        online: true,
-        loggedIn: false,
-      }),
+      meshNode({ id: SIGNED_OUT_ID, name: 'studio' }),
       meshNode({
         id: OFFLINE_ID,
         name: 'attic',
         online: false,
         inventory: { devices: [{ id: 'd1', name: '书房' }] },
       }),
-      meshNode({
-        id: ENTRY_ID,
-        name: 'entry',
-        loggedIn: false,
-        version: '1.2.3',
-      }),
+      meshNode({ id: ENTRY_ID, name: 'entry', version: '1.2.3' }),
+      meshNode({ id: REMOTE_ID, name: 'tower', loggedIn: true, rttMs: 2, version: '1.2.0' }),
     ]);
+    const at = (id: string) => html.indexOf(`data-testid="devices-node-group-${id}"`);
+    expect(at('self')).toBeGreaterThan(-1);
+    expect(at('self')).toBeLessThan(at(SIGNED_OUT_ID));
+    expect(at(SIGNED_OUT_ID)).toBeLessThan(at(REMOTE_ID));
+    expect(at(REMOTE_ID)).toBeLessThan(at(OFFLINE_ID));
 
-    expect(html).toContain('data-testid="devices-folders-view"');
-    expect(html).toContain('data-testid="devices-node-list"');
-    expect(html).not.toContain('data-testid="devices-node-grid"');
-    expect(html).not.toContain('data-span=');
-    // self 在最前，且带版本号
-    expect(html.indexOf('devices-node-group-self')).toBeGreaterThan(-1);
-    expect(html.indexOf('devices-node-group-self')).toBeLessThan(
-      html.indexOf(`devices-node-group-${OFFLINE_ID}`)
-    );
-    expect(html).not.toContain('data-testid="devices-node-hub-self"');
-    expect(html).toContain('1.2.3');
+    // self：保留全局事件（外壳右上角的 + 作用于 self）；远端关掉，链路与版本标记各归各
+    const self = html.slice(at('self'), at(SIGNED_OUT_ID));
+    expect(self).toContain('data-testid="devices-node-panel-self"');
+    expect(self).toContain('data-listen="true"');
+    expect(self).toContain('data-link="nodes.badge.local null"');
+    const remote = html.slice(at(REMOTE_ID), at(OFFLINE_ID));
+    expect(remote).toContain('data-listen="false"');
+    expect(remote).toContain('data-link="nodes.reach.lan 2"');
+    expect(remote).toContain('data-outdated="true"');
 
-    // self：在线已登录 → 挂面板，并保留全局事件（外壳右上角的 + 作用于 self）
-    expect(html).toContain('data-testid="devices-node-panel-self"');
-    expect(html).toContain('data-listen="true"');
-
-    // 离线：运行时与卡片面板仍在（offline 模式），卡片来自 inventory 兜底；不给登录按钮
-    const offlinePanel = html.slice(html.indexOf(`data-testid="devices-node-panel-${OFFLINE_ID}"`));
-    expect(offlinePanel).toContain('data-offline="true"');
-    expect(offlinePanel).toContain('data-fallback="书房"');
+    // 离线：一行，不建运行时，也不给登录按钮；菜单里是最近一次已知的设备
+    const offline = html.slice(at(OFFLINE_ID));
+    expect(offline).toContain('data-state="offline"');
+    expect(offline).toContain('data-devices="书房"');
+    expect(html).not.toContain(`data-testid="devices-node-panel-${OFFLINE_ID}"`);
     expect(html).not.toContain(`data-testid="node-login-${OFFLINE_ID}"`);
 
     // 在线未登录：先静默登录（静态渲染里门闸恒为 pending），既不给登录按钮也不挂面板
     expect(html).toContain(`data-testid="devices-node-signing-in-${SIGNED_OUT_ID}"`);
+    expect(html).toContain('data-tone="warn"');
     expect(html).not.toContain(`data-testid="node-login-${SIGNED_OUT_ID}"`);
     expect(html).not.toContain(`data-testid="devices-node-panel-${SIGNED_OUT_ID}"`);
   });
 
-  test('远端 node 已登录：挂自己的运行时，且关掉全局添加设备事件', () => {
-    const html = renderMeshWith([
-      meshNode({ id: ENTRY_ID, name: 'entry', loggedIn: true }),
-      meshNode({ id: REMOTE_ID, name: 'studio', online: true, loggedIn: true }),
-    ]);
-    expect(html).toContain(`data-testid="devices-node-panel-${REMOTE_ID}"`);
-    expect(html).toContain('data-listen="false"');
-    // 每组不再有自己的 +：全页只留顶栏那一个
-    expect(html).not.toContain('data-testid="devices-node-add-');
-    // 状态徽标：两个 node 都是 ready
-    expect(html).toContain(`data-testid="devices-node-status-${REMOTE_ID}"`);
-    expect(html).toContain('data-state="ready"');
-  });
-
-  test('离线 node 的分组头灰显徽标', () => {
-    const html = renderMeshWith([
-      meshNode({ id: ENTRY_ID, name: 'entry', loggedIn: true }),
-      meshNode({ id: OFFLINE_ID, name: 'attic', online: false }),
-    ]);
-    expect(html).toContain(`data-testid="node-badge-${OFFLINE_ID}"`);
-    expect(html).toContain('data-online="false"');
-    expect(html).toContain('data-state="offline"');
-    // inventory 为空且没有快照：面板拿到空的兜底列表，由面板渲染离线空态
-    const offlinePanel = html.slice(html.indexOf(`data-testid="devices-node-panel-${OFFLINE_ID}"`));
-    expect(offlinePanel).toContain('data-fallback=""');
+  test('搜索与筛选只在机器超过三台时出现', () => {
+    const nodes = [ENTRY_ID, REMOTE_ID, OFFLINE_ID].map((id) => meshNode({ id, loggedIn: true }));
+    expect(renderMeshWith(nodes)).toContain('data-testid="devices-summary"');
+    expect(renderMeshWith(nodes)).not.toContain('data-testid="devices-search"');
+    const html = renderMeshWith([...nodes, meshNode({ id: SIGNED_OUT_ID })]);
+    expect(html).toContain('data-testid="devices-search"');
+    expect(html).toContain('data-testid="devices-filter-offline"');
   });
 });
 

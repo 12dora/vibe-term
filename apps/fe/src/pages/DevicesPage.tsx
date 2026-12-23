@@ -1,12 +1,9 @@
-// 设备管理页。页面主体是一个分组列表：分组只有一层，里面放整个 node；node 下的设备永远跟着
-// 节点走，只能在节点内排序。没被放进任何分组的 node 按老顺序（self 在前、其余按名）排在根层末尾。
-// standalone / mesh 列表还没回来时根层只有一个 self 条目，直接就是今天的卡片网格（不显示分组头）。
+// 设备页。默认是概览：每台机器一张卡片（负载、延迟、正在跑的窗口），离线的收成一行；
+// 「整理」切到分组列表，在那里拖拽节点与设备。分组只有一层，里面放整个 node。
+// standalone / mesh 列表还没回来时只有一个 self 条目。
 //
 // 分组布局只存在 entry 自己的库里，所有 `/api/device-folders/*` 请求都在本页顶层的 runtime
 // 上发（见 `devices/use-device-folders.ts`），远端 node 的运行时里不发这类请求。
-//
-// 版式：每个节点独占一个全宽分节、全部默认展开、上下依次排布（不并排成磁贴），顺序永远
-// 等于数据顺序。分组仍是整行宽的虚线框。
 //
 // 宽度 / 内边距只由 `DevicesPageContainer` 一处负责：loading、空态、错误态、就绪态共用，
 // 内层面板一律 `w-full`，不再各自套 max-width / padding。
@@ -25,7 +22,7 @@ import { useAddDeviceTargets } from './devices/add-device-targets';
 import { DeviceFoldersView } from './devices/device-folders-view';
 import { pruneDeviceSnapshots } from './devices/device-snapshot-store';
 import { DevicesActionsMenu } from './devices/devices-actions-menu';
-import { type NodeDeviceGroupEntry, toNodeDeviceGroups } from './devices/node-device-group';
+import { type NodeDeviceGroupEntry, toNodeDeviceGroups } from './devices/node-group-state';
 import {
   setDevicesOrganizing,
   toggleDevicesOrganizing,
@@ -43,8 +40,11 @@ function selfGroup(name: string): NodeDeviceGroupEntry {
     online: true,
     loggedIn: true,
     isSelf: true,
-    version: null,
     inventory: null,
+    reach: null,
+    rttMs: null,
+    lastSeenAt: null,
+    outdated: false,
   };
 }
 
@@ -52,7 +52,7 @@ export function DevicesPageContainer({ children }: { children: ReactNode }) {
   return (
     <div
       data-testid="devices-page-container"
-      className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-4 px-4 py-3 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-5 xl:max-w-7xl"
+      className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-3 px-4 py-3 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-5 xl:max-w-7xl"
     >
       {children}
     </div>
@@ -101,14 +101,11 @@ function DevicesBody({
     pruneDeviceSnapshots(groups.map((group) => group.runtimeNodeId));
   }, [meshEnabled, ready, groups]);
 
-  // 成员还没到齐时本机那一组照常渲染（它的设备是真实的），但要挂上分组头并把缺的节点
+  // 成员还没到齐时本机那一张照常渲染（它的设备是真实的），但要按 mesh 画并把缺的节点
   // 摆成骨架：否则一份「成功但不完整」的列表会被画成「本机是唯一成员」。
   return (
     <>
-      <DeviceFoldersView
-        groups={groups}
-        showNodeHeaders={meshGroups.length > 0 || readiness.loading}
-      />
+      <DeviceFoldersView groups={groups} mesh={meshGroups.length > 0 || readiness.loading} />
       {readiness.loading && <PendingNodeGroups count={missingPending} />}
     </>
   );
@@ -148,7 +145,7 @@ export default function DevicesPage() {
 // Page title component
 export function PageTitle() {
   const { t } = useTranslation();
-  return <>{t('sidebar.manageDevices')}</>;
+  return <>{t('nav.manageDevicesShort')}</>;
 }
 
 // Page actions component

@@ -97,10 +97,12 @@ function toOverviewWindow(window: TmuxWindow, customName?: string): SystemOvervi
   return {
     id: window.id,
     index: window.index,
-    name: customName?.trim() || window.name,
+    name: window.name,
+    customName: customName?.trim() || null,
     active: window.active,
     paneCount: window.panes.length,
     activePaneId: pane?.id ?? null,
+    title: pane?.title?.trim() || null,
     command: pane?.currentCommand ?? null,
     path: pane?.currentPath ?? null,
   };
