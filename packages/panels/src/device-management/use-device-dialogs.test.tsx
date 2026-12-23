@@ -48,8 +48,8 @@ function opened(open: (dialogs: DeviceDialogs) => void, offline: boolean): boole
     .children;
   return [
     Boolean(edit),
-    Boolean(remove && remove.props.device),
-    Boolean(files && files.props.open),
+    Boolean(remove ? remove.props.device : null),
+    Boolean(files ? files.props.open : null),
   ];
 }
 

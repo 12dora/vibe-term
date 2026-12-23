@@ -509,7 +509,7 @@ describe('UpgradeController detached spawn', () => {
       },
     });
     expect(controller.start('1.2.3')).toBe(true);
-    await settle();
+    await waitFor(() => controller.status().state === 'idle');
     expect(controller.status().state).toBe('idle');
     expect(controller.status().error).toMatch(
       /not the VibeTerm runtime|does not belong|ownership/i
@@ -981,13 +981,8 @@ describe('staged package', () => {
     });
     const pending = controller.stagePackage('1.2.3', hex, body);
     const stagedDir = join(install.installDir as string, 'staging', 'staged');
-    for (let i = 0; i < 50; i += 1) {
-      const parts = existsSync(stagedDir)
-        ? readdirSync(stagedDir).filter((name) => name.includes('.part'))
-        : [];
-      if (parts.length > 0) break;
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
+    const part = join(stagedDir, `vibeterm-cli-1.2.3.tgz.part-${hex.slice(0, 16)}`);
+    await waitFor(() => existsSync(part) && statSync(part).size === 32);
     streamCtl.error(new Error('aborted'));
     const result = await pending;
     expect(result.ok).toBe(false);
@@ -1495,7 +1490,7 @@ describe('UpgradeController.cancel', () => {
     });
     expect(controller.start('1.2.3')).toBe(true);
     expect(controller.status().state).toBe('downloading');
-    await settle();
+    await waitFor(() => seenSignal !== undefined);
     const result = await controller.cancel();
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error('expected ok');
