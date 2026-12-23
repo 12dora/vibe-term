@@ -6,14 +6,20 @@
 
 入口经中继向节点推送升级包（10–14 MB）时，中继隧道流被 RST（节点顶号重连、心跳判死、上行切换）会让整条 peer 链路连坐；若把 PUT 视为不可重试并删除 `.part`，整次升级就失败。中继 RST 在接收端表现为请求体「干净结束」而非报错，不比对 `content-length` 就会把半成品当坏包删掉。因此推包按偏移 / 区间续传。
 
-节点若能自己从 GitHub 拉包，就不必走这条中继推送。2.3.7 起远程升级按三通道投递：先让节点速度门控自拉，慢或不通则入口代下再推，推失败再强制节点打 GitHub。
+节点若能自己从 GitHub 拉包，就不必走这条中继推送。2.3.7 起远程升级按三通道投递：先让节点速度门控自拉，慢、不通或中途失败则入口代下再推，推失败再强制节点打 GitHub。
 
 ## 三通道决策树
 
 `POST /api/mesh/nodes/:id/upgrade`（`apps/gateway/src/system/upgrade-service.ts` + `remote-upgrade-delivery.ts`）：
 
 1. **版本**：body `{version}` 必须是已发布且带 CLI tarball 的 tag，否则 `400 RELEASE_NOT_FOUND`。缺省仍走 latest（查不到 `502 RELEASE_UNAVAILABLE`）。`vibeterm nodes upgrade --version <ver>` 把该字段写入 POST body。
-2. **有 `release-speed-probe`**：job 先 `POST /api/system/upgrade {version, source:'release', requireFastSource:true}`。节点探测发行资产（默认 3 s / 64 KiB Range）：`fast` 启动自拉并 hand-off；`slow` / `unreachable` → `409 RELEASE_SLOW` / `RELEASE_UNREACHABLE` 且**不改**升级状态。
+2. **有 `release-speed-probe`**：job 先 `POST /api/system/upgrade {version, source:'release', requireFastSource:true}`。节点探测发行资产（默认 3 s / 64 KiB Range）：`fast` 启动自拉，入口继续观察（见下）；`slow` / `unreachable` → `409 RELEASE_SLOW` / `RELEASE_UNREACHABLE` 且**不改**升级状态。
+   自拉被接受后，入口每 2 s 读一次节点的 `GET /api/system/upgrade`，直到节点离开下载阶段：
+   - `executing`、idle 且无错误（已重启到新版本）、节点侧已取消、目标版本已变或 4xx → hand-off，不再推包。
+   - idle 且带错误（自拉失败）→ 进入推包，错误原文进入聚合串。
+   - 停在下载超过下载时限（10 min）→ 先 `DELETE /api/system/upgrade` 停掉节点的下载，成功后进入推包；节点拒绝停止或没有 `upgrade-cancel` 能力 → hand-off。
+   - 节点不可达（5xx / 断链）→ 继续轮询，到时限仍不可达则 hand-off，不推包。
+   - 观察期间用户取消 → 作业立即 hand-off，取消请求转发给节点，不推包。
 3. **无该能力（≤ 2.3.6）**：跳过门控自拉，直接推包。
 4. **推包失败**（入口下载失败 / push timeout / `NODE_UNREACHABLE` / 启动失败，含重试用尽）→ `POST {source:'release', requireFastSource:false}` 强制节点打 GitHub。
 5. **推包已成功、启动未确认**：`POST {source:'staged'}` 非成功同样回退强制节点 GitHub，失败细节进入聚合串。例外：`409 UPGRADE_IN_PROGRESS` 视为节点已经开始装包（handed-off），不再发第二次 start；启动超时后若 `GET /api/system/upgrade` 已是 `executing` / 非 idle，同样视为 handed-off。

@@ -9,6 +9,7 @@ import {
   consumeBoundedBody,
   isAuthForwardError,
 } from './remote-upgrade-io';
+import { type SelfDownloadWatchPolicy, watchNodeSelfDownload } from './remote-upgrade-watch';
 import type { AuthorizedUpgradeForward } from './upgrade-service';
 
 export type DeliveryStepResult<T> =
@@ -226,6 +227,7 @@ type NodeGithubChannelOpts<T> = {
   forward: AuthorizedUpgradeForward;
   req: Request;
   timeoutMs: number;
+  watch: SelfDownloadWatchPolicy;
   snapshot: () => T;
   fail: (error: string) => T;
   markCancelled: () => T;
@@ -276,6 +278,21 @@ export async function runNodeGithubChannel<T>(
     signal: job.abort.signal,
     timeoutMs: opts.timeoutMs,
   });
+  if (result.kind === 'accepted' && opts.requireFastSource && !job.abort.signal.aborted) {
+    job.phase = 'download';
+    const failure = await watchNodeSelfDownload({
+      forward: opts.forward,
+      req: opts.req,
+      nodeId: job.nodeId,
+      version: job.version,
+      signal: job.abort.signal,
+      timeoutMs: opts.timeoutMs,
+      ...opts.watch,
+    });
+    if (failure) {
+      return { kind: 'fallback', detail: summarizeChannelFailure(job.channel, failure) };
+    }
+  }
   return concludeNodeGithubChannel(opts, result);
 }
 

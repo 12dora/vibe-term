@@ -44,7 +44,7 @@ export const UPSTREAM_BODY_TIMEOUT_MS = 30 * 1000;
 const AUTH_FORWARD_PREFIX = 'auth:';
 const AUTH_FORWARD_CODES = new Set(['POP_REQUIRED', 'POP_INVALID', 'NODE_LOGIN_REQUIRED']);
 
-function parseJsonObject(text: string): Record<string, unknown> | null {
+export function parseJsonObject(text: string): Record<string, unknown> | null {
   try {
     const parsed: unknown = JSON.parse(text);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -350,28 +350,36 @@ export async function postStagedUpgradeStart(input: {
   }
 }
 
-/** start 超时后问一次节点状态：已在执行则视为交出，而不是失败。 */
-export async function probeNodeUpgradeStarted(input: {
+export type NodeUpgradeStatusQuery = {
   forward: AuthorizedUpgradeForward;
   req: Request;
   nodeId: string;
   timeoutMs: number;
   signal?: AbortSignal;
-}): Promise<boolean> {
+};
+
+export async function fetchNodeUpgradeStatus(
+  input: NodeUpgradeStatusQuery
+): Promise<{ status: number; text: string }> {
+  const res = await withTimeout(
+    input.forward.forwardAuthorizedHttp(input.req, {
+      nodeId: input.nodeId,
+      method: 'GET',
+      path: '/api/system/upgrade',
+      signal: input.signal,
+    }),
+    input.timeoutMs,
+    'status timeout'
+  );
+  return { status: res.status, text: await consumeBoundedBody(res) };
+}
+
+/** start 超时后问一次节点状态：已在执行则视为交出，而不是失败。 */
+export async function probeNodeUpgradeStarted(input: NodeUpgradeStatusQuery): Promise<boolean> {
   try {
-    const res = await withTimeout(
-      input.forward.forwardAuthorizedHttp(input.req, {
-        nodeId: input.nodeId,
-        method: 'GET',
-        path: '/api/system/upgrade',
-        signal: input.signal,
-      }),
-      input.timeoutMs,
-      'status timeout'
-    );
-    const text = await consumeBoundedBody(res);
-    throwIfForwardAuth(res.status, text);
-    if (res.status < 200 || res.status >= 300) return false;
+    const { status, text } = await fetchNodeUpgradeStatus(input);
+    throwIfForwardAuth(status, text);
+    if (status < 200 || status >= 300) return false;
     const state = parseJsonObject(text)?.state;
     return typeof state === 'string' && isUpgradeBusyState(state);
   } catch (err) {

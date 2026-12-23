@@ -266,9 +266,14 @@ export async function cancelRemoteUpgradeJob(opts: {
 }): Promise<RemoteUpgradeCancelResult> {
   const job = jobs.get(opts.nodeId);
   if (!job) return { handled: false };
-  if (job.state === 'handed-off' || job.state === 'failed') return { handled: false };
   if (job.state === 'cancelled') return { handled: true, snapshot: snapshotOf(job) };
   if (job.state !== 'running') return { handled: false };
+  if (job.channel === 'node-github' && job.phase === 'download') {
+    // 下载在节点上跑：交出作业，由调用方把取消转发给节点。
+    job.state = 'handed-off';
+    job.abort.abort();
+    return { handled: false };
+  }
 
   const canCancelTarget = supportsUpgradeCancel(job);
 
@@ -367,6 +372,12 @@ async function runJob(job: Job, deps: JobDeps): Promise<RemoteUpgradeJobSnapshot
           forward: deps.forward,
           req: deps.req,
           timeoutMs: deps.timeouts.startMs,
+          watch: {
+            stallMs: deps.timeouts.downloadMs,
+            canCancel: supportsUpgradeCancel(job),
+            now: deps.nowFn,
+            sleep: deps.sleep,
+          },
           snapshot: () => snapshotOf(job),
           fail: (error) => fail(job, error, deps.nowFn),
           markCancelled: () => markCancelled(job, deps.nowFn),
