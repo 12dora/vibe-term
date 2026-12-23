@@ -1,6 +1,7 @@
 // 指标面板的取数层：从一份 `RelayMetricsResponse` 里派生序列、中位数与成员排序。
 // 全是纯函数，组件只负责摆版式。
 
+import type { OnlineFilter } from '@/lib/online-filter';
 import { TONE_CLASS } from '@/lib/tone';
 import type {
   RelayMetricsMember,
@@ -138,7 +139,7 @@ export interface MemberSort {
 
 export const DEFAULT_MEMBER_SORT: MemberSort = { key: 'node', direction: 'asc' };
 
-export type MemberStateFilter = 'all' | 'online' | 'offline';
+export type MemberStateFilter = OnlineFilter;
 
 export interface MemberFilter {
   /** 匹配节点名 / 节点号 / 租户号，大小写不敏感。 */

@@ -2,6 +2,7 @@
 //
 // 每个节点有自己的运行时与查询缓存，页面顶层读不到它们；卡片把名字报上来，工具栏订阅这一份。
 
+import type { OnlineFilter } from '@/lib/online-filter';
 import type { DeviceSummary } from '@vibeterm/panels/device-management';
 import type { NodeDeviceGroupEntry } from './node-group-state';
 
@@ -35,8 +36,6 @@ export function createOverviewIndex(): OverviewIndex {
   };
 }
 
-export type NodeFilter = 'all' | 'online' | 'offline';
-
 /** 还没同步到的节点画占位卡片，不算离线。 */
 export function isOfflineNode(node: NodeDeviceGroupEntry): boolean {
   return !node.online && !node.pending;
@@ -56,7 +55,7 @@ export function overviewCounts(
 export function matchesOverview(
   node: NodeDeviceGroupEntry,
   snapshot: OverviewSnapshot,
-  { query, filter }: { query: string; filter: NodeFilter }
+  { query, filter }: { query: string; filter: OnlineFilter }
 ): boolean {
   if (filter === 'online' && !node.online) return false;
   if (filter === 'offline' && !isOfflineNode(node)) return false;

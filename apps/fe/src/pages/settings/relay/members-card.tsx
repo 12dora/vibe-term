@@ -1,6 +1,7 @@
 // 接入节点卡：检索 / 状态过滤 / 列排序都在这里收口，表格本身只摆版式。
 // 选中租户时只留该租户的节点，卡头把范围写明白。
 
+import { ONLINE_FILTERS } from '@/lib/online-filter';
 import type { RelayTenantSummary } from '@vibeterm/api-client/relay/admin-api';
 import type { RelayMetricsMember } from '@vibeterm/api-client/relay/metrics-types';
 import { Button } from '@vibeterm/ui/button';
@@ -21,8 +22,6 @@ import {
   sortMembersBy,
   toggleMemberSort,
 } from './relay-metrics-model';
-
-const STATE_FILTERS: MemberStateFilter[] = ['all', 'online', 'offline'];
 
 const STATE_FILTER_KEY: Record<MemberStateFilter, string> = {
   all: 'relay.metrics.members.all',
@@ -50,7 +49,7 @@ export function MemberStateFilterGroup({
       onValueChange={onChange}
       aria-label={t('relay.metrics.members.stateFilter')}
       data-testid="relay-members-state-filter"
-      items={STATE_FILTERS.map((state) => ({
+      items={ONLINE_FILTERS.map((state) => ({
         value: state,
         label: t(STATE_FILTER_KEY[state]),
         testId: `relay-members-filter-${state}`,

@@ -20,6 +20,7 @@ import { offlineDevices, writeDeviceSnapshot } from './device-snapshot-store';
 import { NodeAccessNotice } from './node-access-notice';
 import {
   type NodeDeviceGroupEntry,
+  isNodeAccessBlocked,
   useAddDeviceRegistration,
   useNodeGroupState,
 } from './node-group-state';
@@ -130,7 +131,7 @@ export function NodeDeviceGroup({ node, showHeader = true, dragControls }: NodeD
       {state === 'pending' ? (
         // 状态块还没解开：这台的设备一个都不作数（快照可能是上一代的），先摆占位
         <DeviceCardSkeleton />
-      ) : state === 'unreachable' || state === 'signedOut' ? (
+      ) : isNodeAccessBlocked(state) ? (
         <div className="flex rounded-lg border border-border/60 bg-muted/30 px-3 py-2">
           <NodeAccessNotice node={node} gate={gate} state={state} />
         </div>

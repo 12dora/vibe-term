@@ -26,6 +26,7 @@ import { NodeAccessNotice } from './node-access-notice';
 import { nodeDeviceContext } from './node-device-group';
 import {
   type NodeDeviceGroupEntry,
+  isNodeAccessBlocked,
   sameNodeEntry,
   useAddDeviceRegistration,
   useNodeGroupState,
@@ -129,7 +130,7 @@ export const NodeCard = memo(function NodeCard({ node, mesh, hidden, onReport }:
             />
           </NodeRuntimeScope>
         </div>
-      ) : state === 'signedOut' || state === 'unreachable' ? (
+      ) : isNodeAccessBlocked(state) ? (
         <NodeCardFrame>
           <NodeCardHeader
             nodeId={runtimeNodeId}

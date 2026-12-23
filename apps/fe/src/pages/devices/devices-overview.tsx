@@ -1,6 +1,7 @@
 // 设备页的概览（默认模式）：工具栏、最外层的机器，再逐个分组；没有任何拖拽。
 // 每一节里先是在线机器的卡片网格，离线机器收在节末，每台一行。
 
+import { ONLINE_FILTERS, type OnlineFilter } from '@/lib/online-filter';
 import {
   ROOT_CONTAINER_ID,
   folderContainerId,
@@ -19,7 +20,6 @@ import { useTranslation } from 'react-i18next';
 import { NODE_GRID_CLASS, NodeCard, type NodeCardProps, OfflineNodeRow } from './node-card';
 import type { NodeDeviceGroupEntry } from './node-group-state';
 import {
-  type NodeFilter,
   createOverviewIndex,
   isOfflineNode,
   matchesOverview,
@@ -29,11 +29,9 @@ import {
 /** 机器不多时一眼看得完，不摆搜索与筛选 */
 const FILTER_MIN_NODES = 4;
 
-const FILTERS: readonly NodeFilter[] = ['all', 'online', 'offline'];
-
 interface FilterState {
   query: string;
-  filter: NodeFilter;
+  filter: OnlineFilter;
 }
 
 const NO_FILTER: FilterState = { query: '', filter: 'all' };
@@ -66,12 +64,12 @@ function OverviewToolbar({
             className="min-w-0 flex-1 sm:w-48"
             onChange={(event) => onChange({ ...value, query: event.target.value })}
           />
-          <SegmentedControl<NodeFilter>
+          <SegmentedControl<OnlineFilter>
             size="sm"
             value={value.filter}
             aria-label={t('devices.overview.filterLabel')}
             onValueChange={(filter) => onChange({ ...value, filter })}
-            items={FILTERS.map((filter) => ({
+            items={ONLINE_FILTERS.map((filter) => ({
               value: filter,
               label: t(`devices.overview.filter.${filter}`),
               testId: `devices-filter-${filter}`,

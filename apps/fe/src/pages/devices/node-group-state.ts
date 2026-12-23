@@ -35,6 +35,13 @@ export interface NodeDeviceGroupEntry {
 
 export type NodeDeviceGroupState = 'pending' | 'offline' | 'unreachable' | 'signedOut' | 'ready';
 
+/** 在线但还进不去：只能给登录或重试入口，不挂运行时。 */
+export function isNodeAccessBlocked(
+  state: NodeDeviceGroupState
+): state is 'unreachable' | 'signedOut' {
+  return state === 'unreachable' || state === 'signedOut';
+}
+
 /**
  * 待同步且还打不通时才算 `pending`：链路已经通的那台读到的是真实设备，
  * 不能拿占位把它盖掉。
