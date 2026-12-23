@@ -131,6 +131,8 @@ export function ExplorerTransfersButton(): ReactElement {
         </IconTooltip>
         <PopoverContent
           align="end"
+          // 焦点留在触发按钮上：再按一次 Enter 是收起，而不是「清除已完成」
+          initialFocus={false}
           aria-label={label}
           data-testid="explorer-transfers-popover"
           className="max-h-[min(60vh,calc(var(--available-height)-var(--vibeterm-safe-area-bottom)))] w-88 overscroll-contain rounded-xl"

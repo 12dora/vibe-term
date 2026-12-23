@@ -113,12 +113,12 @@ function RelayRow({
   return (
     <RelayRowShell relay={relay} host={host}>
       {selectable && !relay.attached ? (
-        <span className="flex w-fit items-center gap-2">
+        <span className="flex w-fit max-w-full items-center gap-2">
           <Button
             type="button"
             variant="link"
             size="xs"
-            className="h-auto gap-2 px-0 py-0.5 font-normal text-inherit transition-opacity hover:no-underline hover:opacity-70"
+            className="h-auto min-w-0 shrink gap-2 px-0 py-0.5 font-normal text-inherit transition-opacity hover:no-underline hover:opacity-70"
             onClick={() => onSelect?.(relay)}
             data-testid={`nodes-relay-switch-${host}`}
           >

@@ -197,12 +197,14 @@ export function ReplaySeekSlider({
   seekLabel: string;
   onChange: (ms: number) => void;
 }) {
+  const max = Math.ceil(durationMs / SCRUB_STEP_MS);
   return (
     <Slider
       // 轨道中线对齐刻度尺。
       className="absolute inset-x-0 top-1.5 z-10 pointer-coarse:top-0.5"
-      max={Math.ceil(durationMs / SCRUB_STEP_MS)}
-      value={Math.round(currentMs / SCRUB_STEP_MS)}
+      max={max}
+      // 时长不是整格时，取整会让已到结尾的滑块退回一格
+      value={currentMs >= durationMs ? max : Math.round(currentMs / SCRUB_STEP_MS)}
       disabled={disabled}
       aria-label={seekLabel}
       aria-valuetext={wallClock}

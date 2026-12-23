@@ -67,6 +67,35 @@ function TriggerTypeField({
   );
 }
 
+function FormActions({
+  editing,
+  saving,
+  onCancel,
+}: {
+  editing: boolean;
+  saving: boolean;
+  onCancel: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex justify-end gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        disabled={saving}
+        onClick={onCancel}
+        data-testid="watch-form-cancel"
+      >
+        {t('common.cancel')}
+      </Button>
+      <Button type="submit" disabled={saving} data-testid="watch-form-save">
+        {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+        {t(editing ? 'watch.form.save' : 'watch.form.create')}
+      </Button>
+    </div>
+  );
+}
+
 export function WatchRuleForm({
   deviceId,
   paneId,
@@ -195,21 +224,7 @@ export function WatchRuleForm({
 
       <ScheduleFields formId={formId} draft={draft} setField={setField} minInterval={minInterval} />
 
-      <div className="flex justify-end gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={saveMutation.isPending}
-          onClick={onCancel}
-          data-testid="watch-form-cancel"
-        >
-          {t('common.cancel')}
-        </Button>
-        <Button type="submit" disabled={saveMutation.isPending} data-testid="watch-form-save">
-          {saveMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-          {rule ? t('watch.form.save') : t('watch.form.create')}
-        </Button>
-      </div>
+      <FormActions editing={rule !== null} saving={saveMutation.isPending} onCancel={onCancel} />
     </form>
   );
 }

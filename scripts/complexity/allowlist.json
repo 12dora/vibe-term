@@ -1,7 +1,7 @@
 {
   "apps/fe/src/components/side-panels/account-security/passkey-section.tsx:PasskeySection": {
     "reason": "同上，纯条件 JSX 表单区（第二十一轮复核）",
-    "lines": 166
+    "lines": 136
   },
   "apps/fe/src/components/side-panels/account-security/totp-section.tsx:TotpSection": {
     "reason": "纯条件 JSX 表单区，单一职责；1.1.16/1.1.18/1.1.20 的 TOTP/passkey 增量把行数推高，拆分只会把同一段条件渲染搬到另一个文件（第二十一轮复核）",
@@ -9,7 +9,7 @@
   },
   "apps/fe/src/pages/LoginPage.tsx:LoginForm": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 195
+    "lines": 189
   },
   "apps/fe/src/pages/devices/use-device-folders.ts:useDeviceFolders": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
@@ -17,7 +17,7 @@
   },
   "apps/fe/src/pages/settings/nodes/https/acme-panel.tsx:AcmePanel": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 171
+    "lines": 155
   },
   "apps/fe/src/pages/settings/nodes/https/selfsigned-panel.tsx:SelfSignedPanel": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
@@ -25,26 +25,19 @@
   },
   "apps/fe/src/pages/settings/nodes/local-machine-card.tsx:LocalMachineCard": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "cc": 13,
-    "lines": 138
+    "lines": 115
   },
   "apps/fe/src/pages/settings/nodes/management/enrollment-section.tsx:EnrollmentSection": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 128
+    "lines": 115
   },
   "apps/fe/src/pages/settings/nodes/management/nodes-management.tsx:NodesManagement": {
     "reason": "节点管理页装配根：状态与子组件接线，无独立业务分支可抽（第二十一轮复核）",
-    "cc": 13,
-    "lines": 234
-  },
-  "apps/fe/src/pages/settings/nodes/management/nodes-table.tsx:NodeRowView": {
-    "reason": "节点行纯条件 JSX，拆子组件只增行（G8 判定）",
-    "cc": 13,
-    "lines": 107
+    "lines": 205
   },
   "apps/fe/src/pages/settings/nodes/management/use-node-upgrade.ts": {
     "reason": "升级执行流程内聚体（POST / 轮询 / 回读 / 取消闸门）；round28 T10 把 React 编排层拆到 use-node-upgrade-controller.ts 后剩余部分",
-    "fileLines": 821
+    "fileLines": 769
   },
   "apps/fe/src/pages/settings/nodes/membership/use-leave-mesh.ts:useLeaveMesh": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
@@ -54,11 +47,11 @@
   "apps/fe/src/pages/settings/remote-access/named-step.tsx:HostnameStep": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
     "cc": 13,
-    "lines": 137
+    "lines": 126
   },
   "apps/fe/src/pages/settings/remote-access/status-card.tsx:TunnelStatusCard": {
     "reason": "纯条件 JSX 状态卡，拆子组件只增行（U2 评估结论）",
-    "lines": 95
+    "lines": 92
   },
   "apps/fe/src/pages/settings/remote-access/tunnel-model.ts:wizardStepState": {
     "reason": "向导步骤状态穷举 switch，步骤间递归依赖（U2 评估结论）",
@@ -245,12 +238,12 @@
   },
   "packages/panels/src/device-folders/device-folder-tree.tsx:DeviceFolderTree": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 240
+    "lines": 191
   },
   "packages/panels/src/device-folders/folder-section.tsx:FolderSection": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
     "cc": 13,
-    "lines": 174
+    "lines": 173
   },
   "packages/panels/src/device-folders/folder-tree-model.ts:resolveDrop": {
     "reason": "拖拽落点语法即分支（历轮保留）",
@@ -262,7 +255,7 @@
   },
   "packages/panels/src/device-tree/sidebar-device-list.tsx:SideBarDeviceList": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 212
+    "lines": 204
   },
   "packages/panels/src/settings/directory-picker-modal.tsx:DirectoryPickerModal": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
@@ -270,7 +263,7 @@
   },
   "packages/panels/src/settings/llm-provider-form-modal.tsx:LlmProviderFormModal": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 204
+    "lines": 125
   },
   "packages/panels/src/settings/llm-provider-row.tsx:LlmProviderRow": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
@@ -278,7 +271,7 @@
   },
   "packages/panels/src/settings/search-tab.tsx:SearchTab": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 201
+    "lines": 199
   },
   "packages/panels/src/settings/telegram-bot-chats-modal.tsx:TelegramBotChatsModal": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
@@ -286,19 +279,19 @@
   },
   "packages/panels/src/settings/terminal-settings-panel.tsx:TerminalSettingsPanel": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 148
+    "lines": 116
   },
   "packages/panels/src/settings/use-version-tab.ts:useVersionTab": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 136
+    "lines": 132
   },
   "packages/panels/src/settings/webhooks-tab.tsx:WebhooksTab": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 198
+    "lines": 191
   },
   "packages/panels/src/settings/weixin-account-login-modal.tsx:WeixinAccountLoginModal": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 249,
+    "lines": 245,
     "nesting": 5
   },
   "packages/panels/src/settings/weixin-account-row.tsx:WeixinAccountRow": {
@@ -307,11 +300,11 @@
   },
   "packages/panels/src/watch/regex-trigger-fields.tsx:RegexTriggerFields": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 165
+    "lines": 150
   },
   "packages/panels/src/watch/watch-rule-form.tsx:WatchRuleForm": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 140
+    "lines": 132
   },
   "packages/shared/src/auth/key-log.ts:applyAdmitNode": {
     "reason": "顺序安全校验，改表会掩盖检查顺序（S2 判定）",
@@ -355,15 +348,11 @@
   },
   "packages/terminal-ui/src/components/Terminal.tsx:<anon>": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 207
-  },
-  "packages/terminal-ui/src/components/TerminalPreview.tsx:TerminalPreview": {
-    "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 160
+    "lines": 202
   },
   "packages/terminal-ui/src/components/split/SplitPaneView.tsx:SplitPaneView": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 118
+    "lines": 102
   },
   "packages/terminal-ui/src/hooks/use-keyboard-avoidance.ts:<anon>": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
@@ -377,21 +366,13 @@
     "reason": "WebRTC 直连生命周期状态机（S2 判定）；2.0 改名桥接（新旧名双读/双发、别名回退）+行",
     "fileLines": 1113
   },
-  "apps/fe/src/node/enrollment.ts": {
-    "reason": "round22 文件门禁 900→600 时的存量，只降不升；拆分时机见 EX4/EX5 报告；2.0 改名桥接（新旧名双读/双发、别名回退）+行",
-    "fileLines": 661
-  },
   "apps/fe/src/node/enrollment-engine.ts": {
     "reason": "round22 文件门禁 900→600 时的存量，只降不升；拆分时机见 EX4/EX5 报告",
-    "fileLines": 821
-  },
-  "apps/fe/src/node/mesh-nodes.ts": {
-    "reason": "round22 文件门禁 900→600 时的存量，只降不升；拆分时机见 EX4/EX5 报告",
-    "fileLines": 579
+    "fileLines": 815
   },
   "apps/fe/src/pages/settings/remote-access/access-step.tsx": {
     "reason": "round22 文件门禁 900→600 时的存量，只降不升；拆分时机见 EX4/EX5 报告",
-    "fileLines": 786
+    "fileLines": 781
   },
   "apps/gateway/src/mesh/mesh-routes.ts": {
     "reason": "round22 文件门禁 900→600 时的存量，只降不升；拆分时机见 EX4/EX5 报告",
@@ -511,27 +492,23 @@
   },
   "apps/fe/src/auth/session-key-store.ts": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "fileLines": 544
+    "fileLines": 519
   },
   "apps/fe/src/node/mesh-events.ts": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "fileLines": 571
+    "fileLines": 561
   },
   "apps/fe/src/node/node-runtimes.ts": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "fileLines": 559
-  },
-  "apps/fe/src/node/device-node-badges.tsx": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "fileLines": 541
+    "fileLines": 522
   },
   "apps/fe/src/pages/LoginPage.tsx": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "fileLines": 511
+    "fileLines": 504
   },
   "apps/fe/src/pages/settings/remote-access/status-card.tsx": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "fileLines": 548
+    "fileLines": 547
   },
   "apps/fe/src/pages/settings/remote-access/tunnel-model.ts": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -641,10 +618,6 @@
     "reason": "round46 收紧门禁时冻结的存量",
     "fileLines": 507
   },
-  "packages/panels/src/device-folders/device-folder-tree.tsx": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "fileLines": 569
-  },
   "packages/transfer/src/node/sink.ts": {
     "reason": "round46 收紧门禁时冻结的存量",
     "fileLines": 524
@@ -679,24 +652,19 @@
   },
   "apps/fe/src/auth/credential-prompt-dialog.tsx:CredentialPromptFields": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "cc": 13,
-    "lines": 111
+    "lines": 86
   },
   "apps/fe/src/auth/credential-prompt.tsx:useCredentialPrompt": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 111
+    "lines": 94
   },
   "apps/fe/src/components/page-layouts/components/app-sidebar.tsx:AppSidebar": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 101
-  },
-  "apps/fe/src/components/side-panels/connect-devices/use-connect-machine.ts:useConnectMachine": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "cc": 13
+    "lines": 82
   },
   "apps/fe/src/components/side-panels/account-security/password-section.tsx:PasswordSection": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 115
+    "lines": 106
   },
   "apps/fe/src/components/app-error-boundary.tsx:AppErrorFallback": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -711,21 +679,17 @@
     "reason": "round46 收紧门禁时冻结的存量",
     "lines": 102
   },
-  "apps/fe/src/node/node-runtimes.ts:attachDirectLink": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 83
-  },
   "apps/fe/src/node/node-address.ts:nodeReachLabel": {
     "reason": "round46 收紧门禁时冻结的存量",
     "cc": 13
   },
   "apps/fe/src/pages/settings/nodes/https/acme-dns-fields.tsx:AcmeDnsFields": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 103
+    "lines": 98
   },
   "apps/fe/src/pages/settings/nodes/https/sans-editor.tsx:SansEditor": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 89
+    "lines": 88
   },
   "apps/fe/src/pages/settings/nodes/https/https-section.tsx:HttpsSection": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -753,43 +717,27 @@
   },
   "apps/fe/src/pages/settings/nodes/setup/become-relay-form.tsx:BecomeRelayForm": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 112
+    "lines": 111
   },
   "apps/fe/src/pages/settings/nodes/management/bulk-actions-menu.tsx:executePauseBatch": {
     "reason": "round46 收紧门禁时冻结的存量",
     "params": 6
   },
-  "apps/fe/src/pages/settings/nodes/management/bulk-actions-menu.tsx:BulkActionsMenu": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 92
-  },
   "apps/fe/src/pages/settings/nodes/management/use-upgrade-batch.ts:useUpgradeBatch": {
     "reason": "round46 收紧门禁时冻结的存量",
     "lines": 102
-  },
-  "apps/fe/src/pages/settings/nodes/management/use-node-uninstall.ts:useNodeUninstall": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 97
-  },
-  "apps/fe/src/pages/settings/nodes/management/use-create-enrollment.ts:useCreateEnrollment": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 90
   },
   "apps/fe/src/pages/settings/nodes/management/node-direct-plugin.ts:useNodeDirectPlugin": {
     "reason": "round46 收紧门禁时冻结的存量",
     "lines": 115
   },
-  "apps/fe/src/pages/settings/nodes/management/node-row-cells.tsx:StatusCell": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 85
-  },
   "apps/fe/src/pages/settings/nodes/management/node-detail-dialog.tsx:NodeDetailDialog": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 91
+    "lines": 88
   },
   "apps/fe/src/pages/settings/nodes/nodes-tab.tsx:NodesTab": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 92
+    "lines": 84
   },
   "apps/fe/src/pages/settings/nodes/relay/use-relay-actions.ts:useRelayActions": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -797,27 +745,23 @@
   },
   "apps/fe/src/pages/settings/nodes/relay/relay-dialogs.tsx:RelayEnrollForm": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 90
+    "lines": 89
   },
   "apps/fe/src/pages/settings/nodes/relay/relay-quota.ts:relayQuotaRows": {
     "reason": "round46 收紧门禁时冻结的存量",
     "cc": 14
   },
-  "apps/fe/src/pages/settings/use-node-rename-channel.ts:useNodeRenameChannel": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "cc": 15
-  },
   "apps/fe/src/pages/settings/use-site-settings-form.ts:useSiteSettingsForm": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 112
+    "lines": 106
   },
   "apps/fe/src/pages/settings/remote-access/remote-access-tab.tsx:SelfRemoteAccess": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 119
+    "lines": 118
   },
   "apps/fe/src/pages/settings/remote-access/login-protection.tsx:EnableLocalAuth": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 91
+    "lines": 88
   },
   "apps/fe/src/pages/settings/remote-access/login-protection.tsx:BootstrapFields": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -830,7 +774,7 @@
   "apps/fe/src/pages/settings/remote-access/named-step.tsx:CreateStep": {
     "reason": "round46 收紧门禁时冻结的存量",
     "cc": 13,
-    "lines": 90
+    "lines": 86
   },
   "apps/fe/src/pages/settings/remote-access/status-card.tsx:TunnelStatusActions": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -839,11 +783,11 @@
   },
   "apps/fe/src/pages/settings/remote-access/external-card.tsx:ExternalTunnelCard": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 95
+    "lines": 88
   },
   "apps/fe/src/pages/settings/remote-access/access-step.tsx:RulesEditor": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 112
+    "lines": 110
   },
   "apps/fe/src/pages/settings/remote-access/access-step.tsx:AccessAppStatus": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -863,15 +807,11 @@
   },
   "apps/fe/src/pages/settings/relay/quota-fields.tsx:QuotaFields": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 102
+    "lines": 99
   },
   "apps/fe/src/pages/settings/share/use-replay-player.ts:useReplayPlayer": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 119
-  },
-  "apps/fe/src/pages/settings/share/use-replay-terminal.ts:useReplayTerminal": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 92
+    "lines": 107
   },
   "apps/fe/src/pages/settings/share/use-replay-log.ts:useReplayLog": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -879,11 +819,7 @@
   },
   "apps/fe/src/pages/settings/share/share-settings-card.tsx:ShareSettingsCard": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 113
-  },
-  "apps/fe/src/pages/settings/share/active-shares-table.tsx:ActiveRow": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 89
+    "lines": 111
   },
   "apps/fe/src/pages/settings/share/share-tab.tsx:ShareTab": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -891,7 +827,7 @@
   },
   "apps/fe/src/pages/devices/device-folders-view.tsx:DeviceFoldersView": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 93
+    "lines": 84
   },
   "apps/fe/src/pages/devices/transfer/pane-state.ts:applyPaneAction": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -899,11 +835,11 @@
   },
   "apps/fe/src/pages/devices/transfer/entry-list.tsx:TransferEntryList": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 82
+    "lines": 81
   },
   "apps/fe/src/pages/devices/transfer/use-transfer-pane.ts:useTransferPane": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 92
+    "lines": 87
   },
   "apps/fe/src/pages/devices/transfer/use-transfer-jobs-sync.ts:useTransferJobsSync": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -911,7 +847,7 @@
   },
   "apps/fe/src/pages/devices/transfer/transfer-dialog.tsx:TransferDialog": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 95
+    "lines": 86
   },
   "apps/fe/src/pages/devices/portmap/portmap-dialog.tsx:PortMapDialog": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -920,14 +856,6 @@
   "apps/fe/src/pages/devices/portmap/use-portmap-mutations.ts:usePortMapMutations": {
     "reason": "round46 收紧门禁时冻结的存量",
     "lines": 88
-  },
-  "apps/fe/src/pages/devices/portmap/portmap-form-fields.tsx:PortMapFormFields": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 89
-  },
-  "apps/fe/src/pages/devices/portmap/portmap-table.tsx:PortMapTable": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 95
   },
   "apps/fe/src/share/use-share-session.ts:useShareSession": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -1603,10 +1531,6 @@
     "reason": "round46 收紧门禁时冻结的存量",
     "lines": 90
   },
-  "packages/ui/src/components/otp-input.tsx:OtpInput": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 117
-  },
   "packages/ui/src/components/stat-tile.tsx:StatTile": {
     "reason": "round46 收紧门禁时冻结的存量",
     "lines": 82
@@ -1714,7 +1638,7 @@
   },
   "packages/panels/src/settings/integration-account-form-modal.tsx:IntegrationAccountFormModal": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 84
+    "lines": 83
   },
   "packages/panels/src/settings/telegram-bot-row.tsx:TelegramBotRow": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -1724,17 +1648,9 @@
     "reason": "round46 收紧门禁时冻结的存量",
     "lines": 101
   },
-  "packages/panels/src/device-management/device-management-panel.tsx:DeviceManagementPanel": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 88
-  },
   "packages/panels/src/device-management/device-dialog.tsx:DeviceDialog": {
     "reason": "round46 收紧门禁时冻结的存量",
     "lines": 89
-  },
-  "packages/panels/src/device-management/device-card.tsx:DeviceCardMenu": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 83
   },
   "packages/panels/src/markdown/markdown-preview.tsx:buildComponents": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -1742,11 +1658,11 @@
   },
   "packages/panels/src/device-console/use-pane-size-sync.ts:usePaneSizeSync": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 85
+    "lines": 84
   },
   "packages/panels/src/device-console/use-pane-route-reconciliation.ts:usePaneRouteReconciliation": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 111
+    "lines": 109
   },
   "packages/panels/src/device-console/editor-input-panel.tsx:EditorInputPanel": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -1755,14 +1671,6 @@
   "packages/panels/src/device-console/terminal-stage.tsx:KeepAliveTerminalStack": {
     "reason": "round46 收紧门禁时冻结的存量",
     "lines": 85
-  },
-  "packages/panels/src/device-console/use-device-pane-selection.ts:useDevicePaneSelection": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 85
-  },
-  "packages/panels/src/device-folders/folder-name-editor.tsx:FolderNameEditor": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 81
   },
   "packages/panels/src/code-viewer/highlight-client.ts:createHighlightClient": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -1782,15 +1690,7 @@
   },
   "packages/panels/src/agent/agent-status-banners.tsx:AgentStatusBanners": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 105
-  },
-  "packages/panels/src/files/transfer-toast.tsx:startTransferToast": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 85
-  },
-  "packages/panels/src/files/use-directory-upload.ts:useDirectoryUpload": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 101
+    "lines": 103
   },
   "packages/panels/src/files/file-icon.tsx:fileIconFor": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -1812,11 +1712,6 @@
     "reason": "round46 收紧门禁时冻结的存量",
     "params": 7
   },
-  "packages/panels/src/files/directory-node-view.tsx:DirectoryNodeView": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "cc": 13,
-    "lines": 96
-  },
   "packages/panels/src/watch/watch-events-init.tsx:handleTriggered": {
     "reason": "round46 收紧门禁时冻结的存量",
     "params": 6
@@ -1827,15 +1722,11 @@
   },
   "packages/panels/src/connection-indicator.tsx:ConnectionIndicator": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 97
+    "lines": 89
   },
   "packages/panels/src/share/use-share-dialog.ts:useShareDialog": {
     "reason": "round46 收紧门禁时冻结的存量",
     "lines": 118
-  },
-  "packages/terminal-ui/src/components/split/useSplitPaneTerminals.ts:useSplitPaneTerminals": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 89
   },
   "packages/terminal-ui/src/components/split/useSplitDragInteractions.ts:beginTitleBarDrag": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -1864,10 +1755,6 @@
   "packages/terminal-ui/src/components/hooks/useTerminalInput.ts:useTerminalInput": {
     "reason": "round46 收紧门禁时冻结的存量",
     "lines": 99
-  },
-  "packages/terminal-ui/src/components/hooks/usePaneSinkRegistration.ts:usePaneSinkRegistration": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 109
   },
   "packages/transfer/src/push-driver.ts:runPush": {
     "reason": "round46 收紧门禁时冻结的存量",
