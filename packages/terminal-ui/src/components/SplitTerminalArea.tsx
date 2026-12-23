@@ -13,15 +13,19 @@
 // 本文件是组合根：几何、尺寸上报、拖拽交互、单 pane 渲染分别在 ./split/ 下。
 
 import type { TmuxWindow } from '@vibeterm/shared';
+import { useTmuxStore } from '@vibeterm/stores/react';
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { SplitGutterHandle } from './split/SplitGutterHandle';
 import { SplitPaneView } from './split/SplitPaneView';
 import { cellsToPercent } from './split/constants';
+import type { GutterKeyResize } from './split/gutterKeyResize';
 import { paneDisplayName } from './split/paneLabels';
 import { useSplitDragInteractions } from './split/useSplitDragInteractions';
 import { useSplitGeometry } from './split/useSplitGeometry';
 import { useSplitPaneTerminals } from './split/useSplitPaneTerminals';
 import { useWindowResizeReporter } from './split/useWindowResizeReporter';
+import type { SplitGutter } from './splitLayoutGeometry';
 import type { TerminalRef, TerminalTheme } from './types';
 
 export interface SplitTerminalAreaProps {
@@ -60,7 +64,7 @@ function PaneDragLabel({ drag, name }: { drag: PaneDragState; name: string }) {
         : null;
   return (
     <div
-      className="pointer-events-none fixed z-50 rounded border border-primary/40 bg-popover/95 px-2 py-1 font-mono text-[10.5px] text-popover-foreground shadow-md"
+      className="pointer-events-none fixed z-floating rounded border border-primary/40 bg-popover/95 px-2 py-1 font-mono text-[10.5px] text-popover-foreground shadow-md"
       style={{ left: drag.pointerX + 12, top: drag.pointerY + 12 }}
     >
       <div>{name}</div>
@@ -128,9 +132,21 @@ export function SplitTerminalArea({
       reportWindowSize: reportNow,
     });
 
+  const resizePaneInWindow = useTmuxStore((state) => state.resizePaneInWindow);
+
   if (!geometry) {
     return null;
   }
+
+  const paneSizeAt = (gutter: SplitGutter): number => {
+    const pane = geometry.panes.find((item) => item.paneId === gutter.edgeLeafPaneId);
+    return (gutter.axis === 'x' ? pane?.cols : pane?.rows) ?? 0;
+  };
+
+  const resizeByKeyboard = (gutter: SplitGutter, size: GutterKeyResize) => {
+    reportNow();
+    resizePaneInWindow(deviceId, gutter.edgeLeafPaneId, size);
+  };
 
   return (
     <div
@@ -188,7 +204,7 @@ export function SplitTerminalArea({
         <div
           data-testid="split-pane-sidebar-drop"
           data-drop-type={paneDrag.target.type}
-          className="pointer-events-none fixed z-40 rounded-lg bg-primary/15 ring-1 ring-inset ring-primary/50"
+          className="pointer-events-none fixed z-floating rounded-lg bg-primary/15 ring-1 ring-inset ring-primary/50"
           style={{
             left: paneDrag.target.rect.left,
             top: paneDrag.target.rect.top,
@@ -211,7 +227,8 @@ export function SplitTerminalArea({
         const isDragging = dragState?.gutterIndex === index;
         return (
           <div
-            key={`${tmuxWindow.layout ?? ''}:${index}`}
+            // 不带 layout：方向键每按一次 layout 都变，重挂会丢掉焦点
+            key={`${gutter.axis}:${gutter.edgeLeafPaneId}`}
             className="absolute z-20"
             style={{
               left: cellsToPercent(gutter.rect.left, rootCols),
@@ -224,24 +241,15 @@ export function SplitTerminalArea({
                 : cellsToPercent(1, rootRows),
             }}
           >
-            <div
-              data-testid="split-gutter"
-              data-axis={gutter.axis}
-              className={`absolute touch-none select-none ${
-                isVertical
-                  ? '-inset-x-1 inset-y-0 cursor-col-resize'
-                  : 'inset-x-0 -inset-y-1 cursor-row-resize'
-              }`}
+            <SplitGutterHandle
+              gutter={gutter}
+              isDragging={isDragging}
+              label={paneDisplayName(paneInfoById.get(gutter.edgeLeafPaneId))}
+              size={paneSizeAt(gutter)}
+              maxSize={isVertical ? rootCols : rootRows}
               onPointerDown={(event) => handleGutterPointerDown(index, gutter, event)}
-            >
-              <div
-                className={`absolute bg-foreground/[0.08] transition-colors duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none ${
-                  isVertical
-                    ? 'inset-y-0 left-1/2 w-px -translate-x-1/2'
-                    : 'inset-x-0 top-1/2 h-px -translate-y-1/2'
-                } ${isDragging ? 'bg-primary/60' : 'hover:bg-primary/50'}`}
-              />
-            </div>
+              onResize={(size) => resizeByKeyboard(gutter, size)}
+            />
             {/* 拖拽参考线 */}
             {isDragging && dragState && (
               <div

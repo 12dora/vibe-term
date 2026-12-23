@@ -12,6 +12,7 @@ import {
 } from '@vibeterm/stores/explorer';
 import { useRuntime } from '@vibeterm/stores/react';
 import { cn } from '@vibeterm/ui';
+import { Button } from '@vibeterm/ui/button';
 import { Globe } from 'lucide-react';
 import { type MouseEvent, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -59,20 +60,21 @@ function ExplorerOpenButton({ root, path, name, isRoot }: FolderExplorerControlP
   const testId = isRoot ? `file-root-explorer-${root.id}` : `file-dir-explorer-${root.id}-${path}`;
 
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
+      size="xs"
       data-state={isOpen ? 'open' : 'closed'}
       data-testid={testId}
       onClick={onClick}
       aria-label={t(isOpen ? 'files.explorer.closeNamed' : 'files.explorer.openNamed', { name })}
       className={cn(
-        'h-5 shrink-0 rounded px-1.5 text-[11px] transition-colors hover:bg-sidebar-accent-foreground/10',
-        isOpen ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
+        'h-5 px-1.5 text-[11px] font-normal hover:bg-sidebar-accent-foreground/10',
+        isOpen ? 'text-primary hover:text-primary' : 'text-muted-foreground',
         !isRoot && !isOpen && REVEAL_ON_ROW_ACTIVE
       )}
     >
       {isOpen ? t('files.explorer.close') : t('files.explorer.open')}
-    </button>
+    </Button>
   );
 }
 

@@ -1,4 +1,5 @@
 import { cn } from '@vibeterm/ui';
+import { Button } from '@vibeterm/ui/button';
 import { ChevronRight, Globe, GripVertical, Monitor } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { DeviceConnectionStatus } from '../device-connection';
@@ -45,26 +46,29 @@ export function DeviceRowHeader({
           <GripVertical className="h-3.5 w-3.5 [@media(any-pointer:coarse)]:h-5 [@media(any-pointer:coarse)]:w-5" />
         </button>
         <DeviceIcon className="h-4 w-4 text-muted-foreground shrink-0" />
-        <span className="flex-1 truncate text-xs font-medium">{device.name}</span>
+        <span className="flex-1 truncate text-xs font-medium" title={device.name}>
+          {device.name}
+        </span>
 
         <DeviceStatusBadge deviceId={deviceId} className="shrink-0" />
         <DeviceConnectionControl deviceId={deviceId} status={status} />
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="icon"
           data-testid={`device-expand-${deviceId}`}
           aria-expanded={isExpanded}
           aria-label={isExpanded ? t('common.collapse') : t('common.expand')}
           title={isExpanded ? t('common.collapse') : t('common.expand')}
           onClick={() => onExpandedChange(deviceId, !isExpanded)}
-          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground [@media(any-pointer:coarse)]:h-9 [@media(any-pointer:coarse)]:w-9"
+          className="size-6 text-muted-foreground pointer-coarse:size-9 [@media(any-pointer:coarse)]:size-9"
         >
           <ChevronRight
             className={cn(
-              'h-3.5 w-3.5 transition-transform duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none',
+              'size-3.5 transition-transform duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none',
               isExpanded && 'rotate-90'
             )}
           />
-        </button>
+        </Button>
       </div>
     </div>
   );

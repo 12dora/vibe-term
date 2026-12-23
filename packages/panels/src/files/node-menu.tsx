@@ -4,6 +4,7 @@ import { formatBytes } from '@vibeterm/api-client';
 import type { FileErrorCode, FileRootDto } from '@vibeterm/shared';
 import type { HostServices } from '@vibeterm/stores';
 import { useRuntime } from '@vibeterm/stores/react';
+import { Button } from '@vibeterm/ui/button';
 import { ContextMenuItem } from '@vibeterm/ui/context-menu';
 import { Bot, Copy, Globe, Link, Monitor, RotateCw, TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -83,7 +84,9 @@ export function NodeMenuHeader({
       <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
         <span className="flex min-w-0 items-center gap-1">
           <DeviceIcon className="h-3 w-3 shrink-0" />
-          <span className="truncate">{root.deviceName ?? root.deviceId}</span>
+          <span className="truncate" title={root.deviceName ?? root.deviceId}>
+            {root.deviceName ?? root.deviceId}
+          </span>
         </span>
         {size != null && <span className="shrink-0 tabular-nums">{formatBytes(size)}</span>}
       </div>
@@ -109,14 +112,16 @@ export function NodeError({
     >
       <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
       <span className="min-w-0 flex-1">{t(fileErrorKey(code))}</span>
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="icon-xs"
         onClick={onRetry}
-        className="shrink-0 text-muted-foreground hover:text-foreground"
+        className="-my-1 text-muted-foreground"
+        aria-label={t('files.retry')}
         title={t('files.retry')}
       >
-        <RotateCw className="h-3 w-3" />
-      </button>
+        <RotateCw />
+      </Button>
     </div>
   );
 }

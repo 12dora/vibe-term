@@ -1,6 +1,8 @@
 // 地址栏：面包屑（按量得宽度摆放，当前目录优先）与可编辑路径输入之间切换；每一级同时是拖放目标。
 
 import type { FileRootDto } from '@vibeterm/shared';
+import { cn } from '@vibeterm/ui';
+import { Button } from '@vibeterm/ui/button';
 import { ChevronRight, Pencil } from 'lucide-react';
 import {
   type DragEvent,
@@ -145,17 +147,20 @@ interface CrumbProps {
 function CrumbButton({ crumb, index, maxWidth, onNavigate, onDropOnCrumb }: CrumbProps) {
   const { over, handlers } = useCrumbDrop(crumb.path, onDropOnCrumb);
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
+      size="xs"
       data-testid={`explorer-crumb-${index}`}
       data-drop-over={over || undefined}
-      className={crumbClass({ current: false, interactive: true, dropOver: over })}
+      title={crumb.label}
+      // 宽度由影子节点量得：影子没有边框，这里也去掉
+      className={cn(crumbClass({ current: false, interactive: true, dropOver: over }), 'border-0')}
       style={crumbWidthStyle(maxWidth)}
       onClick={() => onNavigate(crumb.path)}
       {...handlers}
     >
       <span className="truncate">{crumb.label}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -417,19 +422,20 @@ function EditPathButton({
   onClick(): void;
 }) {
   return (
-    <button
+    <Button
       ref={buttonRef}
-      type="button"
+      variant="ghost"
+      size="sm"
       data-testid="explorer-path-edit"
       aria-label={label}
       title={label}
-      className="group/edit flex h-7 min-w-6 flex-1 cursor-text items-center rounded-md px-1 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      className="group/edit min-w-6 flex-1 justify-start px-1 hover:bg-transparent dark:hover:bg-transparent"
       onClick={onClick}
     >
       <Pencil
         aria-hidden
-        className="size-3 text-muted-foreground opacity-0 transition-opacity duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none group-hover/edit:opacity-60 group-focus-visible/edit:opacity-60"
+        className="size-3 text-muted-foreground opacity-0 transition-opacity duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none group-hover/edit:opacity-60 group-focus-visible/edit:opacity-60 pointer-coarse:opacity-60"
       />
-    </button>
+    </Button>
   );
 }

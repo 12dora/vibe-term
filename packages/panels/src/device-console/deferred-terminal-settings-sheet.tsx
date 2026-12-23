@@ -109,7 +109,7 @@ export function TerminalSettingsFallback({
   const { t } = useTranslation();
   return (
     <div
-      className="fixed inset-x-0 bottom-0 z-50 border-t bg-background px-4 py-5 text-sm shadow-lg"
+      className="fixed inset-x-0 bottom-0 z-overlay border-t bg-background px-4 py-5 text-sm shadow-lg"
       role={view.role}
       aria-live="polite"
       data-testid="terminal-settings-fallback"

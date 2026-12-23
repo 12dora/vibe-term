@@ -85,6 +85,7 @@ function FilesTabInner({ hideHeader, sections, onRefresh }: FilesTabProps) {
               variant="ghost"
               size="icon-xs"
               onClick={refresh}
+              aria-label={t('files.refresh')}
               title={t('files.refresh')}
               data-testid="files-refresh"
             >

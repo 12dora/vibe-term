@@ -52,8 +52,8 @@ export function TerminalHideKeyboardButton({ terminalRef }: TerminalHideKeyboard
     <Button
       type="button"
       variant="ghost"
-      size="sm"
-      className="terminal-shortcut-btn h-8 w-9 shrink-0 rounded-full [@media(any-pointer:coarse)]:h-9 [@media(any-pointer:coarse)]:w-10"
+      size="icon"
+      className="terminal-shortcut-btn rounded-full"
       title={label}
       aria-label={label}
       data-testid="terminal-keyboard-hide"
@@ -61,7 +61,7 @@ export function TerminalHideKeyboardButton({ terminalRef }: TerminalHideKeyboard
       onMouseDown={(event) => event.preventDefault()}
       onClick={hide}
     >
-      <KeyboardOff className="h-4 w-4" />
+      <KeyboardOff />
     </Button>
   );
 }

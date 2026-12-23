@@ -11,17 +11,17 @@ const allStatuses: DeviceConnectionStatus[] = [
 ];
 
 describe('deviceStatusDotClass', () => {
-  test('connected is green', () => {
-    expect(deviceStatusDotClass('connected')).toBe('bg-emerald-500');
+  test('connected uses the success colour', () => {
+    expect(deviceStatusDotClass('connected')).toBe('bg-success');
   });
 
-  test('disconnected is grey', () => {
-    expect(deviceStatusDotClass('disconnected')).toBe('bg-gray-400');
+  test('disconnected is muted', () => {
+    expect(deviceStatusDotClass('disconnected')).toBe('bg-muted-foreground/50');
   });
 
-  test('transient and error states are amber', () => {
+  test('transient and error states use the warning colour', () => {
     for (const status of ['connecting', 'reconnecting', 'error'] as const) {
-      expect(deviceStatusDotClass(status)).toBe('bg-amber-500');
+      expect(deviceStatusDotClass(status)).toBe('bg-warning');
     }
   });
 

@@ -136,14 +136,14 @@ describe('ExplorerToolbar', () => {
     expect(render(<ExplorerToolbar {...toolbarProps()} />)).not.toContain('animate-spin');
   });
 
-  test('视图切换用 aria-pressed 标出当前模式', () => {
+  test('视图切换用单选组标出当前模式', () => {
     const list = render(<ExplorerToolbar {...toolbarProps({ viewMode: 'list' })} />);
-    expect(openTag(list, 'explorer-view-list')).toContain('aria-pressed="true"');
-    expect(openTag(list, 'explorer-view-grid')).toContain('aria-pressed="false"');
+    expect(openTag(list, 'explorer-view-list')).toContain('aria-checked="true"');
+    expect(openTag(list, 'explorer-view-grid')).toContain('aria-checked="false"');
 
     const grid = render(<ExplorerToolbar {...toolbarProps({ viewMode: 'grid' })} />);
-    expect(openTag(grid, 'explorer-view-list')).toContain('aria-pressed="false"');
-    expect(openTag(grid, 'explorer-view-grid')).toContain('aria-pressed="true"');
+    expect(openTag(grid, 'explorer-view-list')).toContain('aria-checked="false"');
+    expect(openTag(grid, 'explorer-view-grid')).toContain('aria-checked="true"');
   });
 
   test('筛选框回显查询词，有内容时出现清除按钮', () => {

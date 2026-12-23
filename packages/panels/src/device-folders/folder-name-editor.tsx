@@ -61,7 +61,6 @@ export function FolderNameEditor({
         aria-invalid={error !== null}
         maxLength={DEVICE_FOLDER_NAME_MAX_LENGTH * 2}
         placeholder={t('devices.folders.namePlaceholder')}
-        className="h-7 text-sm"
         onChange={(event) => {
           setValue(event.target.value);
           if (error) setError(null);

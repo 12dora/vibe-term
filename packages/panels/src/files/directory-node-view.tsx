@@ -139,6 +139,8 @@ function DirectoryToggleButton({
     <button
       type="button"
       onClick={onToggle}
+      aria-expanded={expanded}
+      title={name}
       data-testid={testId}
       style={{ paddingLeft: indent }}
       className={cn(

@@ -1,3 +1,4 @@
+import { Button } from '@vibeterm/ui/button';
 import { FitAddon, TERMINAL_ENGINE } from 'ghostty-terminal';
 import { Loader2 } from 'lucide-react';
 import { forwardRef, memo, useCallback, useEffect, useMemo, useRef } from 'react';
@@ -208,13 +209,9 @@ const TerminalView = forwardRef<TerminalRef, TerminalComponentProps>(
                   {bootState.status === 'loading' ? t('common.loading') : bootState.message}
                 </h3>
                 {bootState.status === 'error' && (
-                  <button
-                    type="button"
-                    className="rounded-md border border-border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted"
-                    onClick={retry}
-                  >
+                  <Button variant="outline" onClick={retry}>
                     Retry terminal
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>

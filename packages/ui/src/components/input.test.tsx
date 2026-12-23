@@ -42,6 +42,13 @@ describe('控件样式', () => {
     expect(trigger).not.toContain('pointer-coarse:after:');
   });
 
+  test('sm 输入框不随触屏放大', () => {
+    const html = renderToStaticMarkup(<Input size="sm" />);
+    expect(html).toContain('h-7');
+    expect(html).not.toContain('pointer-coarse:h-10');
+    expect(html).not.toContain(' size=');
+  });
+
   test('sm 下拉触发器只扩点击区', () => {
     const trigger = renderToStaticMarkup(
       <Select>

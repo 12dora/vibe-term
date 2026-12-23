@@ -24,7 +24,7 @@ export interface RowDragHandlers {
 }
 
 const DRAG_PILL_CLASS =
-  'pointer-events-none fixed left-[-1000px] top-[-1000px] z-50 flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-2 text-xs font-medium tabular-nums text-primary-foreground shadow-md';
+  'pointer-events-none fixed left-[-1000px] top-[-1000px] z-floating flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-2 text-xs font-medium tabular-nums text-primary-foreground shadow-md';
 
 /** 多选拖拽时的拖影：一个带数量的小药丸，放在屏幕外供浏览器截图，下一帧移除。 */
 function setCountDragImage(dataTransfer: DataTransfer, count: number): void {

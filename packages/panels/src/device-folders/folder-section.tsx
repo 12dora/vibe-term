@@ -7,6 +7,7 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import type { DeviceFolder } from '@vibeterm/shared';
 import { cn } from '@vibeterm/ui';
+import { Button } from '@vibeterm/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -96,6 +97,7 @@ export function FolderSection({
   } = useSortable({ id: folderElementId(folder.id), data, disabled: dragDisabled });
   const headerZone = useDropZone(dropZoneId(folderContainerId(folder.id)));
 
+  const FolderIcon = expanded ? FolderOpen : Folder;
   return (
     <section
       ref={setNodeRef}
@@ -142,7 +144,7 @@ export function FolderSection({
               data-testid={`device-folder-toggle-${folder.id}`}
               aria-expanded={expanded}
               title={expanded ? t('devices.folders.collapse') : t('devices.folders.expand')}
-              className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-sm outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-sm hover:bg-accent/40"
               onClick={() => onToggle(!expanded)}
               onDoubleClick={onStartRename}
             >
@@ -152,13 +154,10 @@ export function FolderSection({
                   expanded && 'rotate-90'
                 )}
               />
-              {expanded ? (
-                <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
-              ) : (
-                <Folder className="size-4 shrink-0 text-muted-foreground" />
-              )}
+              <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
               <span
                 data-testid={`device-folder-name-${folder.id}`}
+                title={folder.name}
                 className="min-w-0 truncate font-medium"
               >
                 {folder.name}
@@ -174,12 +173,13 @@ export function FolderSection({
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
                     data-testid={`device-folder-menu-${folder.id}`}
                     aria-label={t('devices.folders.folderMenu')}
                     title={t('devices.folders.folderMenu')}
-                    className={HANDLE_CLASS}
+                    className="text-muted-foreground/70"
                   />
                 }
               >

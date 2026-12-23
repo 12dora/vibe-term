@@ -1,4 +1,6 @@
 import { useRuntime, useTmuxStore } from '@vibeterm/stores/react';
+import { cn } from '@vibeterm/ui';
+import { Button } from '@vibeterm/ui/button';
 import { motionDurations, useReducedMotion } from '@vibeterm/ui/motion';
 import type { ConnectionState } from '@vibeterm/ws-client';
 import { Loader2, RefreshCcw } from 'lucide-react';
@@ -88,9 +90,6 @@ export function ConnectionIndicator() {
 
   if (phase === 'hidden') return null;
 
-  const isClosed = mode === 'closed';
-  const isFirstConnect = mode === 'first';
-
   const easing = phase === 'exiting' ? 'var(--vibeterm-ease-in)' : 'var(--vibeterm-ease-out)';
   const duration = `${motionDurations.layout}ms`;
   const transitionStyle: React.CSSProperties = {
@@ -107,41 +106,36 @@ export function ConnectionIndicator() {
     opacity: phase === 'visible' ? 1 : 0,
   };
 
-  if (isClosed) {
-    return (
-      <button
-        type="button"
-        className="fixed z-50 right-4 flex items-center rounded-full bg-background border border-border shadow-lg px-3 py-2 gap-2 text-sm text-destructive cursor-pointer"
-        style={transitionStyle}
-        onTransitionEnd={handleTransitionEnd}
-        onClick={() => runtime.client.reconnect()}
-      >
-        <RefreshCcw className="size-4" />
-        <span>{t('websocket.reconnect')}</span>
-      </button>
-    );
-  }
-
-  if (isFirstConnect) {
-    return (
-      <div
-        className="fixed z-50 right-4 flex items-center rounded-full bg-background border border-border shadow-lg p-2.5 text-sm text-muted-foreground"
-        style={transitionStyle}
-        onTransitionEnd={handleTransitionEnd}
-      >
-        <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
-      </div>
-    );
-  }
-
   return (
+    // biome-ignore lint/a11y/useSemanticElements: 浮动状态条，<output> 的表单语义不适用
     <div
-      className="fixed z-50 right-4 flex items-center rounded-full bg-background border border-border shadow-lg px-3 py-2 gap-2 text-sm text-muted-foreground"
+      role="status"
+      className="fixed right-4 z-floating rounded-full bg-background shadow-lg"
       style={transitionStyle}
       onTransitionEnd={handleTransitionEnd}
     >
-      <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
-      <span>{t('websocket.reconnecting')}</span>
+      {mode === 'closed' ? (
+        <Button
+          variant="outline"
+          className="rounded-full px-3 text-destructive hover:text-destructive"
+          onClick={() => runtime.client.reconnect()}
+        >
+          <RefreshCcw />
+          {t('websocket.reconnect')}
+        </Button>
+      ) : (
+        <div
+          className={cn(
+            'flex items-center gap-2 rounded-full border border-border text-sm text-muted-foreground',
+            mode === 'first' ? 'p-2.5' : 'px-3 py-2'
+          )}
+        >
+          <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+          <span className={cn(mode === 'first' && 'sr-only')}>
+            {t(mode === 'first' ? 'device.connecting' : 'websocket.reconnecting')}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

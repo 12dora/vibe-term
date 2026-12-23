@@ -3,6 +3,7 @@
 import { useBellStore } from '@vibeterm/notifications';
 import type { TmuxPane } from '@vibeterm/shared';
 import { usePaneAgentState } from '@vibeterm/stores/react';
+import { Button } from '@vibeterm/ui/button';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Terminal } from '../Terminal';
@@ -76,17 +77,51 @@ export interface SplitPaneViewProps {
   structureActions?: boolean;
 }
 
+const TITLE_TEXT_CLASS =
+  'truncate font-mono leading-none transition-colors duration-(--vibeterm-motion-standard) ease-out motion-reduce:transition-none';
+
+function PaneTitle({
+  paneInfo,
+  isFocused,
+}: { paneInfo: TmuxPane | undefined; isFocused: boolean }) {
+  const name = paneDisplayName(paneInfo);
+  const meta = paneMetaText(paneInfo);
+  return (
+    <>
+      <span
+        title={name}
+        className={`shrink-0 text-[10.5px] ${TITLE_TEXT_CLASS} ${
+          isFocused ? 'text-foreground/90' : 'text-foreground/50'
+        }`}
+      >
+        {name}
+      </span>
+      {meta && (
+        <span
+          title={meta}
+          className={`min-w-0 flex-1 text-[10px] ${TITLE_TEXT_CLASS} ${
+            isFocused ? 'text-muted-foreground' : 'text-muted-foreground/60'
+          }`}
+        >
+          {meta}
+        </span>
+      )}
+    </>
+  );
+}
+
 function PaneCloseButton({ paneId, onClose }: { paneId: string; onClose: () => void }) {
   const { t } = useTranslation();
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
+      size="icon-xs"
       data-testid={`split-pane-close-${paneId}`}
       // 与 paneCloseTarget.ts 的 PANE_CLOSE_ATTR 对应：pane 根元素据此放过这次点击。
       data-pane-close=""
       aria-label={t('window.closePane')}
       title={t('window.closePane')}
-      className="ml-auto flex h-4 w-4 shrink-0 items-center justify-center rounded text-muted-foreground/50 opacity-70 transition-[opacity,color,background-color] duration-(--vibeterm-motion-fast) ease-out hover:bg-foreground/10 hover:text-foreground hover:opacity-100 group-hover/pane-titlebar:opacity-100 motion-reduce:transition-none"
+      className="ml-auto size-4 rounded text-muted-foreground/50 hover:bg-foreground/10 dark:hover:bg-foreground/10"
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.stopPropagation();
@@ -94,7 +129,7 @@ function PaneCloseButton({ paneId, onClose }: { paneId: string; onClose: () => v
       }}
     >
       <span className="text-xs leading-none">×</span>
-    </button>
+    </Button>
   );
 }
 
@@ -119,7 +154,6 @@ function SplitPaneView({
   structureActions = true,
 }: SplitPaneViewProps) {
   const paneId = pane.paneId;
-  const meta = paneMetaText(paneInfo);
 
   const bindTerminalRef = useCallback(
     (ref: TerminalRef | null) => registerTerminal(paneId, ref),
@@ -165,22 +199,7 @@ function SplitPaneView({
         >
           <PaneBellIcon paneId={paneId} />
           <PaneAgentBadge deviceId={deviceId} paneId={paneId} />
-          <span
-            className={`shrink-0 truncate font-mono text-[10.5px] leading-none transition-colors duration-(--vibeterm-motion-standard) ease-out motion-reduce:transition-none ${
-              isFocused ? 'text-foreground/90' : 'text-foreground/50'
-            }`}
-          >
-            {paneDisplayName(paneInfo)}
-          </span>
-          {meta && (
-            <span
-              className={`min-w-0 flex-1 truncate font-mono text-[10px] leading-none transition-colors duration-(--vibeterm-motion-standard) ease-out motion-reduce:transition-none ${
-                isFocused ? 'text-muted-foreground' : 'text-muted-foreground/60'
-              }`}
-            >
-              {meta}
-            </span>
-          )}
+          <PaneTitle paneInfo={paneInfo} isFocused={isFocused} />
           {structureActions && <PaneCloseButton paneId={paneId} onClose={closePane} />}
         </div>
       </div>

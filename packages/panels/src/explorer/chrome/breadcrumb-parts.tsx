@@ -29,7 +29,7 @@ export interface CrumbClassOptions {
 export function crumbClass({ current, interactive, dropOver }: CrumbClassOptions): string {
   return cn(
     CRUMB_BASE_CLASS,
-    current ? 'max-w-64 font-medium text-foreground' : 'max-w-40 text-muted-foreground',
+    current ? 'max-w-64 font-medium text-foreground' : 'max-w-40 font-normal text-muted-foreground',
     interactive &&
       'hover:bg-muted hover:text-foreground data-popup-open:bg-muted data-popup-open:text-foreground',
     dropOver && 'vibeterm-explorer-drop bg-primary/10 text-foreground ring-1 ring-primary/40'
@@ -194,7 +194,8 @@ export function BreadcrumbPathInput({
       data-testid="explorer-path-input"
       aria-label={t('explorer.toolbar.editPath')}
       aria-invalid={invalid || undefined}
-      className="h-7 min-w-0 flex-1 rounded-md px-2 font-mono text-xs md:text-xs"
+      size="sm"
+      className="flex-1 font-mono"
       spellCheck={false}
       autoCapitalize="off"
       autoCorrect="off"

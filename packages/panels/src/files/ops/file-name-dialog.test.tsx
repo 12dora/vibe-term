@@ -14,6 +14,7 @@ const shell =
   ({
     children,
     open: _open,
+    busy: _busy,
     onOpenChange: _onOpenChange,
     onOpenChangeComplete: _onOpenChangeComplete,
     initialFocus: _initialFocus,

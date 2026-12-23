@@ -2,6 +2,7 @@
 
 import type { ExplorerSort, ExplorerSortKey } from '@vibeterm/stores';
 import { cn } from '@vibeterm/ui';
+import { Button } from '@vibeterm/ui/button';
 import type { TFunction } from 'i18next';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { memo } from 'react';
@@ -58,12 +59,12 @@ function HeaderCell({ column, sort, t, onSort }: HeaderCellProps) {
   return (
     // biome-ignore lint/a11y/useSemanticElements: 列表用 div 布局以支持容器查询折叠列，无法换成 <th>
     <div role="columnheader" aria-sort={ariaSort(sort, column.key)} className={column.cellClass}>
-      <button
-        type="button"
-        tabIndex={-1}
+      <Button
+        variant="ghost"
+        size="xs"
         data-testid={`explorer-sort-${column.key}`}
         className={cn(
-          'flex h-7 w-full min-w-0 items-center gap-1 outline-none transition-colors duration-(--vibeterm-motion-fast) ease-out hover:text-foreground motion-reduce:transition-none',
+          'w-full min-w-0 justify-start px-0 text-[11px] hover:bg-transparent dark:hover:bg-transparent',
           column.alignEnd && 'flex-row-reverse',
           active && 'text-foreground'
         )}
@@ -77,7 +78,7 @@ function HeaderCell({ column, sort, t, onSort }: HeaderCellProps) {
             active ? 'opacity-100' : 'opacity-0'
           )}
         />
-      </button>
+      </Button>
     </div>
   );
 }

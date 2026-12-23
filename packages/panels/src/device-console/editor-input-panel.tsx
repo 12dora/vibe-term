@@ -5,6 +5,7 @@ import type { TerminalShortcutItem } from '@vibeterm/shared';
 import { useUIStore } from '@vibeterm/stores/react';
 import { Button } from '@vibeterm/ui/button';
 import { Switch } from '@vibeterm/ui/switch';
+import { Textarea } from '@vibeterm/ui/textarea';
 import { Loader2, Send, Trash2 } from 'lucide-react';
 import { type KeyboardEvent, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,6 +19,9 @@ function SendIcon({ isSending }: { isSending: boolean }) {
     <Send className="h-4 w-4" />
   );
 }
+
+// 高度不随内容变：输入框增高会让终端跟着改行数
+const INPUT_CLASS = 'field-sizing-fixed min-h-[88px] max-h-[28vh] resize-y bg-background px-3';
 
 export interface EditorInputPanelProps {
   editor: EditorInput;
@@ -73,10 +77,10 @@ export function EditorInputPanel({
           disabled={!canInteractWithPane}
         />
       )}
-      <textarea
+      <Textarea
         ref={editorTextareaRef}
         data-testid="editor-input"
-        className="min-h-[88px] max-h-[28vh] w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground shadow-xs outline-none transition-colors duration-(--vibeterm-motion-fast) ease-out focus:border-ring motion-reduce:transition-none"
+        className={INPUT_CLASS}
         value={editorText}
         onChange={(e) => editor.handleEditorChange(e.target.value)}
         placeholder={t('terminal.inputPlaceholder')}

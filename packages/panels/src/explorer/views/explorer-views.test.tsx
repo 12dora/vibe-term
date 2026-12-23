@@ -111,7 +111,8 @@ describe.each(VIEWS)('%s view', (_name, View) => {
     expect(container).toContain('role="listbox"');
     expect(container).toContain('aria-multiselectable="true"');
     expect(container).toContain('tabindex="0"');
-    expect(count(html, 'tabindex="0"')).toBe(1);
+    // 条目本身不占 Tab 停靠点；列表视图另有表头的排序按钮可聚焦
+    expect(html.match(/<(?!button)[^>]*tabindex="0"/g)).toHaveLength(1);
   });
 
   test('renders one option per entry with its path', () => {

@@ -38,7 +38,7 @@ const TILE_CLASS =
   'relative flex min-h-24 min-w-0 scroll-m-2 flex-col items-center gap-1.5 rounded-lg px-1.5 py-2.5 outline-none group-focus-within/view:data-focused:ring-1 group-focus-within/view:data-focused:ring-inset group-focus-within/view:data-focused:ring-primary/60';
 const TILE_NAME_CLASS =
   'line-clamp-2 w-full text-center text-[11px] leading-[14px] [overflow-wrap:anywhere]';
-const TILE_EDITOR_CLASS = 'w-full px-1 text-center text-[11px]';
+const TILE_EDITOR_CLASS = 'px-1 text-center text-[11px] md:text-[11px]';
 const TILE_ICON_CLASS = 'size-10 shrink-0';
 
 const FALLBACK_LAYOUT: ViewLayout = { columns: 1, rowHeight: GRID_TILE_HEIGHT + 4 };

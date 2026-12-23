@@ -66,7 +66,7 @@ export function NodeBadge({
           aria-hidden="true"
           className={cn(
             'h-1.5 w-1.5 shrink-0 rounded-full',
-            appearance.dimmed ? 'bg-gray-400' : 'bg-emerald-500'
+            appearance.dimmed ? 'bg-muted-foreground/50' : 'bg-success'
           )}
         />
         <span className="truncate">{appearance.label}</span>

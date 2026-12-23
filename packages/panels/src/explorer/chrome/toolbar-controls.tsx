@@ -13,6 +13,7 @@ import {
 } from '@vibeterm/ui/dropdown-menu';
 import { IconTooltip } from '@vibeterm/ui/icon-tooltip';
 import { Input } from '@vibeterm/ui/input';
+import { SegmentedControl } from '@vibeterm/ui/segmented-control';
 import { Switch } from '@vibeterm/ui/switch';
 import { EyeOff, Keyboard, LayoutGrid, List, MoreHorizontal, Search, X } from 'lucide-react';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
@@ -81,20 +82,18 @@ export interface ToolbarFilterProps {
 function FilterClearButton({ onClear }: { onClear(): void }) {
   const { t } = useTranslation();
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
+      size="icon-xs"
       data-testid="explorer-filter-clear"
       aria-label={t('explorer.toolbar.clearFilter')}
-      className={cn(
-        'absolute top-1/2 right-1 inline-flex size-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50',
-        MOTION_CLASS
-      )}
+      className="absolute top-1/2 right-1 size-5 -translate-y-1/2 text-muted-foreground"
       // 不抢走输入框焦点
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClear}
     >
-      <X className="size-3" />
-    </button>
+      <X />
+    </Button>
   );
 }
 
@@ -156,7 +155,8 @@ export function ToolbarFilter({
           data-testid="explorer-filter"
           aria-label={label}
           placeholder={label}
-          className="h-7 rounded-md pr-7 pl-7 text-xs md:text-xs"
+          size="sm"
+          className="pr-7 pl-7"
           spellCheck={false}
           autoComplete="off"
           value={query}
@@ -180,41 +180,6 @@ export function ToolbarFilter({
   );
 }
 
-function ViewToggleButton({
-  label,
-  testId,
-  pressed,
-  onClick,
-  children,
-}: {
-  label: string;
-  testId: string;
-  pressed: boolean;
-  onClick(): void;
-  children: ReactNode;
-}) {
-  return (
-    <IconTooltip label={label}>
-      <button
-        type="button"
-        data-testid={testId}
-        aria-label={label}
-        aria-pressed={pressed}
-        className={cn(
-          'inline-flex h-[22px] w-6 items-center justify-center rounded-[5px] outline-none transition-[color,background-color,box-shadow] focus-visible:ring-2 focus-visible:ring-ring/50 [&_svg]:size-3.5',
-          MOTION_CLASS,
-          pressed
-            ? 'bg-background text-foreground shadow-xs ring-1 ring-foreground/10'
-            : 'text-muted-foreground hover:text-foreground'
-        )}
-        onClick={onClick}
-      >
-        {children}
-      </button>
-    </IconTooltip>
-  );
-}
-
 export function ViewToggle({
   viewMode,
   onViewModeChange,
@@ -223,30 +188,25 @@ export function ViewToggle({
   onViewModeChange(mode: ExplorerViewMode): void;
 }) {
   const { t } = useTranslation();
+  const item = (value: ExplorerViewMode, label: string, icon: ReactNode) => ({
+    value,
+    label: null,
+    ariaLabel: label,
+    testId: `explorer-view-${value}`,
+    icon: <IconTooltip label={label}>{icon}</IconTooltip>,
+  });
   return (
-    // biome-ignore lint/a11y/useSemanticElements: 分段按钮组，<fieldset> 自带的边框与表单语义不适用
-    <div
-      role="group"
+    <SegmentedControl
+      size="sm"
       data-testid="explorer-view-toggle"
-      className="inline-flex h-7 shrink-0 items-center gap-0.5 rounded-lg bg-muted p-[3px]"
-    >
-      <ViewToggleButton
-        label={t('explorer.toolbar.viewList')}
-        testId="explorer-view-list"
-        pressed={viewMode === 'list'}
-        onClick={() => onViewModeChange('list')}
-      >
-        <List />
-      </ViewToggleButton>
-      <ViewToggleButton
-        label={t('explorer.toolbar.viewGrid')}
-        testId="explorer-view-grid"
-        pressed={viewMode === 'grid'}
-        onClick={() => onViewModeChange('grid')}
-      >
-        <LayoutGrid />
-      </ViewToggleButton>
-    </div>
+      className="shrink-0"
+      value={viewMode}
+      onValueChange={onViewModeChange}
+      items={[
+        item('list', t('explorer.toolbar.viewList'), <List className="size-3.5" />),
+        item('grid', t('explorer.toolbar.viewGrid'), <LayoutGrid className="size-3.5" />),
+      ]}
+    />
   );
 }
 

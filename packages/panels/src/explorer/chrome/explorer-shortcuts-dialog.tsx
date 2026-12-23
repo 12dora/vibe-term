@@ -118,7 +118,10 @@ export function ExplorerShortcutsDialog({ open, onClose }: { open: boolean; onCl
                   data-testid={`explorer-shortcut-${row.id}`}
                   className="flex min-h-7 items-center justify-between gap-4"
                 >
-                  <dt className="min-w-0 truncate text-[13px] text-foreground">
+                  <dt
+                    className="min-w-0 truncate text-[13px] text-foreground"
+                    title={t(row.labelKey)}
+                  >
                     {t(row.labelKey)}
                   </dt>
                   <dd className="m-0">

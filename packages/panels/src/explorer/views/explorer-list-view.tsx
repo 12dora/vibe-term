@@ -73,7 +73,7 @@ function RowName({ entry, renaming, coarse, t, onRenameCommit, onRenameCancel }:
           <InlineNameEditor
             initialName={entry.name}
             selectStem={!dir}
-            className="flex-1 text-[13px]"
+            className="flex-1 text-[13px] md:text-[13px]"
             onCommit={(name) => onRenameCommit(entry.path, name)}
             onCancel={onRenameCancel}
           />
@@ -140,7 +140,7 @@ function PendingRow({ name, coarse, onCommit, onCancel }: PendingRowProps) {
       <InlineNameEditor
         initialName={name}
         commitUnchanged
-        className="flex-1 text-[13px]"
+        className="flex-1 text-[13px] md:text-[13px]"
         onCommit={onCommit}
         onCancel={onCancel}
       />

@@ -34,6 +34,7 @@ export function RenameDialog({ state }: { state: RenameDialogState }) {
               maxLength={64}
               value={value}
               onChange={(e) => setValue(e.target.value)}
+              aria-label={t('window.rename')}
               placeholder={t('window.renamePlaceholder')}
               data-testid="window-rename-input"
             />

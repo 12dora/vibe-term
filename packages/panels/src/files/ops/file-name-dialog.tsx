@@ -8,8 +8,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@vibeterm/ui/dialog';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
-import { type FormEvent, type RefObject, useId, useRef, useState } from 'react';
+import { type FormEvent, type RefObject, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fileNameErrorKey, splitStem, validateFileName } from './file-name';
 
@@ -22,7 +23,7 @@ export interface FileNameDialogProps {
   takenNames?: ReadonlySet<string>;
   /** 打开时只选中主名（最后一个点之前），用于文件重命名。 */
   selectStem?: boolean;
-  /** 返回 true 才关闭；对话框在结果回来之前已被关掉或重新打开时，这个结果作废。 */
+  /** 返回 true 才关闭；结果回来之前对话框关不掉。 */
   onSubmit: (name: string) => Promise<boolean> | boolean;
   onClose: () => void;
 }
@@ -63,10 +64,6 @@ function useFileNameForm(props: FileNameDialogProps): FileNameForm {
   const inputRef = useRef<HTMLInputElement | null>(null);
   // 用户动过输入之后就不再替他改选区
   const touched = useRef(false);
-  // 每打开一次算一轮；提交结果回来时轮次对不上（已关掉 / 已重开）就作废
-  const session = useRef(0);
-  const openRef = useRef(open);
-  openRef.current = open;
 
   // 每次打开都从 initialName 重新开始（渲染期对齐，避免先闪一帧上次的输入）
   if (open !== prevOpen) {
@@ -75,7 +72,6 @@ function useFileNameForm(props: FileNameDialogProps): FileNameForm {
       setValue(initialName);
       setPending(false);
       touched.current = false;
-      session.current += 1;
     }
   }
 
@@ -106,16 +102,14 @@ function useFileNameForm(props: FileNameDialogProps): FileNameForm {
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (errorKey || pending) return;
-    const submitted = session.current;
     setPending(true);
     let done = false;
     try {
       done = await onSubmit(value);
     } finally {
-      // 轮次变了说明对话框已经在为下一次打开服务，pending 已由那次打开清零
-      if (session.current === submitted) setPending(false);
+      setPending(false);
     }
-    if (done && openRef.current && session.current === submitted) onClose();
+    if (done) onClose();
   };
 
   return {
@@ -133,14 +127,13 @@ function useFileNameForm(props: FileNameDialogProps): FileNameForm {
 export function FileNameDialog(props: FileNameDialogProps) {
   const { open, onClose } = props;
   const { t } = useTranslation();
-  const inputId = useId();
-  const errorId = useId();
   const form = useFileNameForm(props);
   const { value, pending, errorKey } = form;
 
   return (
     <Dialog
       open={open}
+      busy={pending}
       onOpenChange={(next) => !next && onClose()}
       onOpenChangeComplete={form.ensureFocus}
     >
@@ -149,30 +142,24 @@ export function FileNameDialog(props: FileNameDialogProps) {
           <DialogHeader>
             <DialogTitle>{props.title}</DialogTitle>
           </DialogHeader>
-          <div className="space-y-1.5 py-4">
-            <label className="block text-xs font-medium" htmlFor={inputId}>
-              {t('files.ops.nameLabel')}
-            </label>
+          <FormField
+            id="file-name"
+            className="py-4"
+            label={t('files.ops.nameLabel')}
+            error={errorKey ? t(errorKey) : undefined}
+          >
             <Input
-              id={inputId}
               ref={form.inputRef}
               autoComplete="off"
               spellCheck={false}
               value={value}
-              aria-invalid={errorKey ? true : undefined}
-              aria-describedby={errorKey ? errorId : undefined}
               onChange={(event) => form.onInputChange(event.target.value)}
               onFocus={form.selectUntouched}
               data-testid="file-name-input"
             />
-            {errorKey ? (
-              <p id={errorId} className="text-destructive text-xs" data-testid="file-name-error">
-                {t(errorKey)}
-              </p>
-            ) : null}
-          </div>
+          </FormField>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button type="button" variant="outline" disabled={pending} onClick={onClose}>
               {t('common.cancel')}
             </Button>
             <Button

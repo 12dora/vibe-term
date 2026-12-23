@@ -1,3 +1,4 @@
+import { Button } from '@vibeterm/ui/button';
 import { ClipboardPaste, Copy, X } from 'lucide-react';
 import { forwardRef, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -47,42 +48,41 @@ export const SelectionToolbar = forwardRef<HTMLDivElement, SelectionToolbarProps
         data-testid="terminal-selection-toolbar"
       >
         {showCopy && (
-          <button
-            type="button"
-            className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors duration-(--vibeterm-motion-fast) ease-out hover:bg-accent hover:text-accent-foreground motion-reduce:transition-none"
+          <Button
+            variant="ghost"
             onPointerUp={copyAction.onPointerUp}
             onMouseDown={copyAction.onMouseDown}
             onClick={copyAction.onClick}
             data-testid="terminal-selection-copy"
           >
-            <Copy className="h-4 w-4" />
+            <Copy />
             {t('terminal.copy')}
-          </button>
+          </Button>
         )}
         {canPaste && (
-          <button
-            type="button"
-            className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors duration-(--vibeterm-motion-fast) ease-out hover:bg-accent hover:text-accent-foreground motion-reduce:transition-none"
+          <Button
+            variant="ghost"
             onPointerUp={pasteAction.onPointerUp}
             onMouseDown={pasteAction.onMouseDown}
             onClick={pasteAction.onClick}
             data-testid="terminal-selection-paste"
           >
-            <ClipboardPaste className="h-4 w-4" />
+            <ClipboardPaste />
             {t('terminal.paste')}
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors duration-(--vibeterm-motion-fast) ease-out hover:bg-accent hover:text-accent-foreground motion-reduce:transition-none"
+        <Button
+          variant="ghost"
+          size="icon"
+          className="text-muted-foreground"
           onPointerUp={dismissAction.onPointerUp}
           onMouseDown={dismissAction.onMouseDown}
           onClick={dismissAction.onClick}
           aria-label={t('terminal.clearSelection')}
           data-testid="terminal-selection-dismiss"
         >
-          <X className="h-4 w-4" />
-        </button>
+          <X />
+        </Button>
       </div>
     );
   }

@@ -35,7 +35,9 @@ export function PathBadge({ path, t }: TProps & { path: TransferPath }) {
 function Header({ title, path, t }: TProps & { title: string; path: TransferPath | null }) {
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <span className="min-w-0 truncate text-sm font-medium">{title}</span>
+      <span className="min-w-0 truncate text-sm font-medium" title={title}>
+        {title}
+      </span>
       {path ? <PathBadge path={path} t={t} /> : null}
     </div>
   );
@@ -78,7 +80,9 @@ function ItemRow({ row, t }: TProps & { row: ItemView }) {
   return (
     <li className="flex flex-col gap-0.5" data-testid="transfer-item">
       <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="min-w-0 truncate">{row.name}</span>
+        <span className="min-w-0 truncate" title={row.name}>
+          {row.name}
+        </span>
         <span className="shrink-0 tabular-nums text-muted-foreground">
           {showPct ? `${row.pct}%` : t(`files.transfer.stage.${row.stage}`)}
         </span>

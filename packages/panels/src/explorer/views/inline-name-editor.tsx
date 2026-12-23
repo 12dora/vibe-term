@@ -2,6 +2,7 @@
 // 自己吞掉键盘与指针事件，免得冒泡到视图容器触发选择、打开或拖拽。
 
 import { cn } from '@vibeterm/ui';
+import { Input } from '@vibeterm/ui/input';
 import type { KeyboardEvent, SyntheticEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -19,8 +20,7 @@ export interface InlineNameEditorProps {
   onCancel(): void;
 }
 
-const EDITOR_CLASS =
-  'h-6 min-w-0 rounded-sm border border-input bg-background px-1.5 text-foreground outline-none ring-2 ring-primary/40 transition-[border-color,box-shadow] duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none';
+const EDITOR_CLASS = 'h-6 rounded-sm bg-background px-1.5';
 
 function stopPropagation(event: SyntheticEvent): void {
   event.stopPropagation();
@@ -83,7 +83,7 @@ export function InlineNameEditor({
   };
 
   return (
-    <input
+    <Input
       ref={inputRef}
       type="text"
       value={value}
@@ -96,7 +96,8 @@ export function InlineNameEditor({
       autoCapitalize="off"
       autoCorrect="off"
       draggable={false}
-      className={cn(EDITOR_CLASS, error && 'border-destructive ring-destructive/50', className)}
+      size="sm"
+      className={cn(EDITOR_CLASS, className)}
       onChange={(event) => setValue(event.target.value)}
       onKeyDown={onKeyDown}
       onBlur={() => settle(error === null)}
