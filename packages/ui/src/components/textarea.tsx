@@ -1,16 +1,22 @@
+import { Input as InputPrimitive } from '@base-ui/react/input';
 import type * as React from 'react';
 
 import { cn } from '../utils';
+import { controlStateClassName } from './control-styles';
 
+/** 经 Base UI 的 Field 控件渲染，放进 FormField 时标题、说明与错误能关联到它。 */
 function Textarea({ className, ...props }: React.ComponentProps<'textarea'>) {
   return (
-    <textarea
+    <InputPrimitive
+      render={<textarea />}
       data-slot="textarea"
       className={cn(
-        'border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/30 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 disabled:bg-input/50 dark:disabled:bg-input/80 rounded-lg border bg-transparent px-2.5 py-2 text-base transition-colors duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none focus-visible:ring-2 aria-invalid:ring-2 md:text-sm placeholder:text-muted-foreground flex field-sizing-content min-h-16 w-full outline-none disabled:cursor-not-allowed disabled:opacity-50',
+        'border-input dark:bg-input/30 rounded-lg border bg-transparent px-2.5 py-2 text-base transition-colors duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none md:text-sm placeholder:text-muted-foreground flex field-sizing-content min-h-16 w-full',
+        controlStateClassName,
         className
       )}
-      {...props}
+      // InputPrimitive 的类型按 input 声明，实际元素是上面的 textarea。
+      {...(props as object)}
     />
   );
 }

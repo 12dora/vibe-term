@@ -7,6 +7,10 @@
 @plugin "tailwindcss-animate";
 
 @custom-variant dark (&:is(.dark *));
+/* Base UI 用 `data-orientation` 表达方向，Tailwind 默认的布尔写法匹配不到；
+   `group-data-horizontal/…` 这类组合写法一并生效。 */
+@custom-variant data-horizontal (&:where([data-orientation="horizontal"]));
+@custom-variant data-vertical (&:where([data-orientation="vertical"]));
 @custom-variant short-landscape {
   @media (min-width: 568px) and (max-height: 525px) {
     @slot;
@@ -55,6 +59,10 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -66,6 +74,11 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+
+  --color-scrim: var(--scrim);
+  /* 层级工具类 z-floating / z-overlay */
+  --z-index-floating: var(--layer-floating);
+  --z-index-overlay: var(--layer-overlay);
 
   --font-sans: var(--text-family);
   /* 等宽栈与终端 XTERM_FONT_FAMILY 保持一致（components/terminal/theme.ts）：
@@ -85,7 +98,13 @@
     -webkit-user-drag: none;
   }
 
-  /* 上面那条是为了挡掉图片、链接被误拖出残影；显式声明 draggable 的元素（文件行、标签页）
+  /* 列表整行按钮、链接等没有自带聚焦环的元素统一用这一条；共享控件自带 outline-none。 */
+  :where(a, button, [role="button"], [role="tab"], [tabindex="0"]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+
+  /* 上面那条 -webkit-user-drag 是为了挡掉图片、链接被误拖出残影；显式声明 draggable 的元素（文件行、标签页）
      必须放行，否则 Chromium / Safari 根本不会发 dragstart。 */
   [draggable="true"] {
     -webkit-user-drag: element;
@@ -121,12 +140,6 @@
   [data-slot="sheet-trigger"],
   [data-slot="collapsible-trigger"] {
     @apply cursor-pointer!;
-  }
-
-  [data-slot="dialog-overlay"],
-  [data-slot="sheet-overlay"],
-  [data-slot="drawer-overlay"] {
-    @apply bg-black/20! backdrop-blur-sm;
   }
 }
 

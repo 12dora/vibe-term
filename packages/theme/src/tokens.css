@@ -78,3 +78,29 @@
 
   --chat-surface: #121212;
 }
+
+/* 状态色（正文与浅底）。单独成块：主题预设不覆盖它们，只随明暗切换继承；
+   取值保证在默认与各预设的卡片底色上（含叠加浅底后）对比度不低于 4.5。 */
+:root {
+  --success: #166534;
+  --success-soft: color-mix(in oklab, var(--success) 10%, transparent);
+  --warning: #92400e;
+  --warning-soft: color-mix(in oklab, var(--warning) 10%, transparent);
+}
+
+.dark {
+  --success: #6ee7b7;
+  --success-soft: color-mix(in oklab, var(--success) 10%, transparent);
+  --warning: #fcd34d;
+  --warning-soft: color-mix(in oklab, var(--warning) 10%, transparent);
+}
+
+/* 与主题预设无关的 token：单独成块，预设不需要定义它们 */
+:root {
+  /* 弹层遮罩（dialog / alert-dialog / sheet 共用） */
+  --scrim: rgb(0 0 0 / 20%);
+
+  /* 层级：浮动状态与拖拽残影 / 弹层。弹层之间不分高低，由 portal 挂载顺序决定。 */
+  --layer-floating: 40;
+  --layer-overlay: 50;
+}

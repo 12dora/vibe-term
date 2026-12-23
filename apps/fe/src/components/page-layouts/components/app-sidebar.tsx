@@ -277,7 +277,7 @@ export function AppSidebar({ ...props }: ComponentProps<typeof Sidebar>) {
           value={sidebarTab}
           onValueChange={(value) => onSidebarTabChange(value as typeof sidebarTab)}
         >
-          <TabsList className="w-full p-1 rounded-xl border border-border/60 group-data-horizontal/tabs:h-11">
+          <TabsList className="w-full p-1 rounded-xl border border-border/60 h-9 pointer-coarse:h-11">
             <TabsTrigger
               value="panes"
               data-testid="sidebar-tab-panes"

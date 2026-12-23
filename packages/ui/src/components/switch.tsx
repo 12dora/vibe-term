@@ -1,6 +1,7 @@
 import { Switch as SwitchPrimitive } from '@base-ui/react/switch';
 
 import { cn } from '../utils';
+import { controlStateClassName } from './control-styles';
 
 function Switch({
   className,
@@ -14,7 +15,8 @@ function Switch({
       data-slot="switch"
       data-size={size}
       className={cn(
-        'data-checked:bg-primary data-unchecked:bg-input focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 dark:data-unchecked:bg-input/80 shrink-0 rounded-full border border-transparent focus-visible:ring-3 aria-invalid:ring-3 data-[size=default]:h-[18.4px] data-[size=default]:w-[32px] data-[size=sm]:h-[14px] data-[size=sm]:w-[24px] peer group/switch relative inline-flex items-center transition-[background-color,border-color,box-shadow] duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none outline-none after:absolute after:-inset-x-3 after:-inset-y-2 data-disabled:cursor-not-allowed data-disabled:opacity-50',
+        'data-checked:bg-primary data-unchecked:bg-input dark:data-unchecked:bg-input/80 shrink-0 rounded-full border border-transparent data-[size=default]:h-[18.4px] data-[size=default]:w-[32px] data-[size=sm]:h-[14px] data-[size=sm]:w-[24px] peer group/switch relative inline-flex items-center transition-[background-color,border-color,box-shadow] duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none after:absolute after:-inset-x-3 after:-inset-y-2',
+        controlStateClassName,
         className
       )}
       {...props}

@@ -60,7 +60,7 @@ export function PageWrapper({
           {withSidebar ? <SidebarToggle /> : <Brand size="sm" linkTo="/" />}
           <Separator
             orientation="vertical"
-            className="mr-2 shrink-0 data-[orientation=vertical]:h-4"
+            className="mr-2 data-vertical:h-4 data-vertical:self-center"
           />
           <span className="min-w-0 flex-1 truncate text-sm font-semibold">
             {PageTitle ? <PageTitle {...params} /> : ''}

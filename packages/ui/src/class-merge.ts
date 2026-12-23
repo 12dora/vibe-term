@@ -107,7 +107,7 @@ overflow-x::overflow-x-(auto|hidden|clip|visible|scroll);overflow-y::overflow-y-
 overscroll::overscroll-(auto|contain|none);overscroll-x::overscroll-x-(auto|contain|none);overscroll-y::overscroll-y-(auto|contain|none)
 position::static|fixed|absolute|relative|sticky;inset::inset-($inset);inset-x::inset-x-($inset);inset-y::inset-y-($inset);start::start-($inset)
 end::end-($inset);top::top-($inset);right::right-($inset);bottom::bottom-($inset);left::left-($inset);visibility::visible|invisible|collapse
-z::z-(<int>|auto|$arb);basis::basis-(<frac>|full|auto|<tshirt>|$space);flex-direction::flex-(row|row-reverse|col|col-reverse)
+z::z-(<int>|auto|floating|overlay|$arb);basis::basis-(<frac>|full|auto|<tshirt>|$space);flex-direction::flex-(row|row-reverse|col|col-reverse)
 flex-wrap::flex-(nowrap|wrap|wrap-reverse);flex::flex-(<num>|<frac>|auto|initial|none|<a>);grow::grow-($filter);shrink::shrink-($filter)
 order::order-(<int>|first|last|none|$arb);grid-cols::grid-cols-(<int>|none|subgrid|$arb);col-start-end::col-(auto|span-(full|<int>|$arb)|<int>|$arb)
 col-start::col-start-(<int>|auto|$arb);col-end::col-end-(<int>|auto|$arb);grid-rows::grid-rows-(<int>|none|subgrid|$arb)
