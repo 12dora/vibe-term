@@ -1,6 +1,6 @@
 # 远程执行与主机快照
 
-本文描述在设备上执行命令的两条路径：主路径 exec 通道（EC1，`GET /api/exec/ws`）与兼容路径 `POST /api/exec`，以及同属会话面的 `GET /api/system/facts`。面向改动 `packages/shared/src/exec-channel/`、`apps/gateway/src/exec/`、`apps/gateway/src/mesh/exec-*.ts`、`packages/cli/src/core/exec-channel*.ts` 的开发者。客户端命令见 [CLI 使用手册](../operations/cli-usage.md)，令牌模型见 [访问令牌](../security/access-tokens.md)。
+本文描述在设备上执行命令的两条路径：主路径 exec 通道（EC1，`GET /api/exec/ws`）与兼容路径 `POST /api/exec`，以及同属会话面的 `GET /api/system/facts` 与 `GET /api/system/overview`。面向改动 `packages/shared/src/exec-channel/`、`apps/gateway/src/exec/`、`apps/gateway/src/mesh/exec-*.ts`、`packages/cli/src/core/exec-channel*.ts` 的开发者。客户端命令见 [CLI 使用手册](../operations/cli-usage.md)，令牌模型见 [访问令牌](../security/access-tokens.md)。
 
 ## 1. 目标与路径
 
@@ -202,13 +202,23 @@ CLI 的退出码映射见 [CLI 使用手册](../operations/cli-usage.md)：远�
 | --- | --- |
 | `hostname` / `os` / `arch` / `kernel` / `uptimeSec` | `os.hostname()`、`process.platform`、`process.arch`、`os.release()`、`os.uptime()` |
 | `cpu` | `os.cpus().length`、`os.loadavg()` |
-| `mem` | `os.totalmem()` / `os.freemem()`；Linux 另读 `/proc/meminfo` 的 `MemAvailable` 填 `availableBytes` |
+| `mem` | `os.totalmem()` / `os.freemem()`；`availableBytes` 在 Linux 取 `/proc/meminfo` 的 `MemAvailable`，macOS 取 `vm_stat` 的 free + inactive + speculative + purgeable 页 |
 | `disk.root` / `disk.home` | `fs.statfsSync("/")` 与 `$HOME`；失败为 `null` |
 | `tmux` | 复用 `getTmuxHealth()`（`healthy`、可选版本、`reason`） |
 | `docker` | `Bun.which("docker")` 或存在 `/var/run/docker.sock` → `present`；`socket` 只表示该路径是否存在 |
 | `install` | `getInstallInfo()` 的 `deployment` / `installDir` / `cliVersion` |
 | `memoryProfile` | `getMemoryProfile()`：`"standard"` \| `"small"` |
 | `ports` | 角色端口计划映射为 MeshNode 风格 `{ purpose, proto, port\|range, status:"unknown", code:"not_probed" }`。不探测、不扫监听口；构造失败则省略该字段 |
+
+### 5.1 `GET /api/system/overview`
+
+设备页的节点概览，远端节点经 `/n/<nodeId>/api/system/overview` 访问；鉴权与 `GET /api/system/info` 相同，访问令牌不可调用。字段见契约 `packages/shared/src/contracts/system-overview.ts`：CPU 占用、内存、主目录所在卷，以及每个已配置设备的窗口列表。
+
+- 整份结果单飞并缓存 5 秒；单条 tmux 命令超时 1.5 秒。某一项取不到时该项为 `null`（设备列表读取失败时为空数组），不返回 500。
+- CPU 占用是相隔约 200 ms 的两次 `os.cpus()` 采样之差；内存已用量为总量减 `availableBytes`（取不到时减 `freeBytes`）。
+- 窗口优先取网关现有快照。没有快照的本机设备只读查询一次 tmux（不建会话与窗口、不 attach），会话不存在返回空列表；没有快照的 SSH 设备为 `null`，不为此建立连接。
+- 窗口名优先用网关内的自定义名，护盾窗口不出现。
+- 没有该接口的旧版本节点返回 404。
 
 ## 6. 与 `term run` 的边界
 

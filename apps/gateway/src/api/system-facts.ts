@@ -5,6 +5,7 @@ import { getMemoryProfile } from '../memory-profile';
 import { getInstallInfo } from '../system/install-info';
 import { json } from './http';
 import { plannedPortReach } from './system-facts-ports';
+import { runBounded } from './system-overview-exec';
 import { getTmuxHealth } from './tmux-health';
 
 const DOCKER_SOCK = '/var/run/docker.sock';
@@ -54,7 +55,7 @@ export async function collectSystemFacts(): Promise<SystemFacts> {
     kernel: release(),
     uptimeSec: Math.floor(uptime()),
     cpu: { count: cpus().length, load1: load[0] ?? 0, load5: load[1] ?? 0, load15: load[2] ?? 0 },
-    mem: collectMem(),
+    mem: await collectMem(),
     disk: collectDisk(),
     tmux: {
       healthy: tmux.healthy,
@@ -75,19 +76,23 @@ export async function collectSystemFacts(): Promise<SystemFacts> {
   return facts;
 }
 
-function collectMem(): SystemFacts['mem'] {
+export async function collectMem(): Promise<SystemFacts['mem']> {
   const mem: SystemFacts['mem'] = { totalBytes: totalmem(), freeBytes: freemem() };
-  const available = readMemAvailable();
+  const available = await readAvailableBytes();
   if (available !== undefined) mem.availableBytes = available;
   return mem;
 }
 
 function collectDisk(): SystemFacts['disk'] {
-  const home = safeHomedir();
   return {
     root: diskOf('/'),
-    home: home ? diskOf(home) : null,
+    home: homeDisk(),
   };
+}
+
+export function homeDisk(): SystemFactsDisk | null {
+  const home = safeHomedir();
+  return home ? diskOf(home) : null;
 }
 
 function diskOf(path: string): SystemFactsDisk | null {
@@ -116,15 +121,34 @@ function collectPorts(): MeshPortReach[] | undefined {
   }
 }
 
-function readMemAvailable(): number | undefined {
+async function readAvailableBytes(): Promise<number | undefined> {
+  // macOS 的 freemem() 只算完全空闲页，可回收的缓存页要从 vm_stat 里取。
+  if (process.platform === 'darwin') {
+    const result = await runBounded(['/usr/bin/vm_stat']);
+    return result?.exitCode === 0 ? parseVmStatAvailable(result.stdout) : undefined;
+  }
   try {
-    const text = readFileSync('/proc/meminfo', 'utf8');
-    const match = /^MemAvailable:\s+(\d+)\s+kB/m.exec(text);
-    if (!match?.[1]) return undefined;
-    return Number(match[1]) * 1024;
+    return parseMemAvailable(readFileSync('/proc/meminfo', 'utf8'));
   } catch {
     return undefined;
   }
+}
+
+export function parseMemAvailable(meminfo: string): number | undefined {
+  const match = /^MemAvailable:\s+(\d+)\s+kB/m.exec(meminfo);
+  return match?.[1] ? Number(match[1]) * 1024 : undefined;
+}
+
+export function parseVmStatAvailable(output: string): number | undefined {
+  const pageSize = Number(/page size of (\d+) bytes/.exec(output)?.[1]);
+  if (!pageSize) return undefined;
+  let pages = 0;
+  for (const kind of ['free', 'inactive', 'speculative', 'purgeable']) {
+    const match = new RegExp(`^Pages ${kind}:\\s+(\\d+)`, 'm').exec(output);
+    if (!match?.[1]) return undefined;
+    pages += Number(match[1]);
+  }
+  return pages * pageSize;
 }
 
 function safeHomedir(): string | null {

@@ -82,6 +82,7 @@ export {
 // ==================== 领域契约 ====================
 
 export * from './contracts/system';
+export * from './contracts/system-overview';
 export * from './contracts/devices';
 export { THEME_MODES, type ThemeMode } from './contracts/theme-mode';
 export * from './contracts/site-settings';

@@ -46,3 +46,9 @@ let treeOverlayBridge: TreeOverlayBridge | null = null;
 export function registerTreeOverlayBridge(bridge: TreeOverlayBridge | null): void {
   treeOverlayBridge = bridge;
 }
+
+export function readCustomNames(
+  deviceId: string
+): ReturnType<TreeOverlayBridge['getCustomNames']> | null {
+  return treeOverlayBridge?.getCustomNames(deviceId) ?? null;
+}

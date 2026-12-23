@@ -40,7 +40,7 @@
 | [device-tree-reorder.md](./device-tree-reorder.md) | 设备树拖拽排序 |
 | [file-transfer.md](./file-transfer.md) | 浏览器文件传输：分块上传、流式下载、`POST /api/files/mkdir`、本机免 rsync 与虚拟 `home` 根 |
 | [file-explorer.md](./file-explorer.md) | 文件管理器：删除 / 移动 / 重命名 / 打包下载接口、工作区模型、拖拽与剪贴板语义 |
-| [remote-exec.md](./remote-exec.md) | 远程执行：exec 通道（EC1，WebSocket / mesh 流、断线续传、PTY、进程模型）、旧接口 `POST /api/exec` 与主机快照 `GET /api/system/facts` |
+| [remote-exec.md](./remote-exec.md) | 远程执行：exec 通道（EC1，WebSocket / mesh 流、断线续传、PTY、进程模型）、旧接口 `POST /api/exec`、主机快照 `GET /api/system/facts` 与节点概览 `GET /api/system/overview` |
 
 ## Agent、Watch、通知与消息
 

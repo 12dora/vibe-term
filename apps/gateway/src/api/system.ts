@@ -56,6 +56,10 @@ export function handleSystemApiRequest(
     return handleSystemFacts();
   }
 
+  if (path === '/api/system/overview' && req.method === 'GET') {
+    return handleOverviewOpen();
+  }
+
   if (path === '/api/system/addresses' && req.method === 'GET') {
     return handleAccessAddresses();
   }
@@ -64,6 +68,11 @@ export function handleSystemApiRequest(
   if (upgrade !== undefined) return upgrade;
 
   return handleUninstallApiRequest(req, path);
+}
+
+async function handleOverviewOpen(): Promise<Response> {
+  const { handleSystemOverview } = await import('./system-overview');
+  return handleSystemOverview();
 }
 
 async function handleAccessAddresses(): Promise<Response> {
