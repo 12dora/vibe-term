@@ -6,6 +6,8 @@ import { useNodeLoginFailure } from '@/auth/node-login-retry';
 import type { NodeRow } from '@/node/mesh-nodes';
 import { useNodeRequestBlocked } from '@/node/node-unreachable-backoff';
 import { type NodeView, buildNodeView, useMinuteClock } from '@/node/node-view-model';
+import { upgradeBlockReason } from '@/node/upgrade/upgrade-batch';
+import { canCancelUpgrade, isUpgradeBusy, upgradePhaseText } from '@/node/upgrade/upgrade-phase';
 import { Button } from '@vibeterm/ui/button';
 import { Download, Loader2, ShieldAlert, Square, SquareCheckBig, SquareMinus } from 'lucide-react';
 import { useState } from 'react';
@@ -20,10 +22,8 @@ import type {
   NodeUninstallController,
   RevokeController,
 } from './types';
-import { upgradeBlockReason } from './upgrade-batch';
 import { useNodeRowActions } from './use-node-row-actions';
 import { isUninstalling } from './use-node-uninstall';
-import { isUpgradeBusy, upgradePhaseText } from './use-node-upgrade';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -206,8 +206,7 @@ export function UpgradeButton({
 }
 
 /**
- * 「停止升级」：只在这一行有升级在跑时出现。下载阶段（含刚发出请求的 `pending`）可以打断；
- * 进到安装 / 重启就只剩一个禁用的按钮说明原因——半路掐掉安装会留下一台装坏的机器。
+ * 「停止升级」：只在这一行有升级在跑时出现；不能停的阶段留一个禁用的按钮说明原因。
  * 停止请求在途时按钮转圈并锁住，连点不会发出第二条 DELETE。
  */
 export function UpgradeCancelButton({
@@ -217,7 +216,7 @@ export function UpgradeCancelButton({
   const { t } = useTranslation();
   const { phase, cancelling } = upgrade.entryOf(row.id);
   if (!isUpgradeBusy(phase)) return null;
-  const interruptible = phase === 'pending' || phase === 'downloading';
+  const interruptible = canCancelUpgrade(phase);
   const title = t(cancelKey(interruptible, cancelling));
 
   return (

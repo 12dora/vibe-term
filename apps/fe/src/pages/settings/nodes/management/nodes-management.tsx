@@ -15,6 +15,8 @@ import {
   useEnrollmentEngineState,
 } from '@/node/enrollment-engine';
 import { mergeNodes, setEntryNodeId, useMeshNodes } from '@/node/mesh-nodes';
+import { UpgradeConfirmDialog } from '@/node/upgrade/upgrade-confirm-dialog';
+import { useNodeUpgrade } from '@/node/upgrade/use-node-upgrade-controller';
 import type { AuthApi, AuthKdfParamsJson, AuthModeResponse } from '@vibeterm/api-client/auth/index';
 import { defaultAuthApi } from '@vibeterm/api-client/auth/index';
 import { Button } from '@vibeterm/ui/button';
@@ -41,11 +43,9 @@ import { NodesTable } from './nodes-table';
 import { RevokeDialog } from './revoke-dialog';
 import type { NodeSelection, ResolvedMode } from './types';
 import { UninstallDialog } from './uninstall-dialog';
-import { UpgradeConfirmDialog } from './upgrade-confirm-dialog';
 import { useMemoryLimitsBatch } from './use-memory-limits-batch';
 import { useBulkRevoke } from './use-node-row-actions';
 import { useNodeUninstall } from './use-node-uninstall';
-import { useNodeUpgrade } from './use-node-upgrade-controller';
 
 /** 上级链路的只读视图：本页不再自己轮询中继，一律取本机卡建好的那一份。 */
 export type NodesManagementUplink = Pick<LocalUplinkController, 'relay' | 'prompt' | 'refreshAll'>;

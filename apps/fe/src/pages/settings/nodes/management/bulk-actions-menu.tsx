@@ -4,6 +4,8 @@
 // Base UI 的菜单走 portal，静态渲染什么都不输出，因此下拉内容也单独导出成不带 hook 的组件。
 
 import type { NodeRow } from '@/node/mesh-nodes';
+import type { NodeUpgradeController } from '@/node/upgrade/types';
+import { isBatchEligible } from '@/node/upgrade/upgrade-batch';
 import { Button } from '@vibeterm/ui/button';
 import {
   DropdownMenu,
@@ -31,8 +33,7 @@ import type { Translate } from './node-detail-types';
 import { planMemoryLimits } from './node-memory-limits';
 import { eligiblePauseRows, eligibleResumeRows } from './pause-eligibility';
 import { usePauseInflightGeneration } from './pause-inflight';
-import type { NodeUninstallController, NodeUpgradeController } from './types';
-import { isBatchEligible } from './upgrade-batch';
+import type { NodeUninstallController } from './types';
 import type { MemoryLimitsBatchController } from './use-memory-limits-batch';
 import { defaultPauseIo, runPauseBatch } from './use-node-pause';
 import { isUninstalling } from './use-node-uninstall';

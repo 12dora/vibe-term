@@ -731,6 +731,7 @@
         "signingIn": "サインインしています…",
         "usePasskey": "パスキーを使う",
         "credentialsRequired": "ユーザー名とパスワードを入力してください。",
+        "totpTitle": "2 段階認証",
         "totpRequired": "認証アプリのコードを入力してください。",
         "totpInsteadOfPasskey": "コードを入力すれば二段階の確認は完了します。パスキーは不要です。",
         "nodeListFailed": "ノード一覧を読み込めませんでした。もう一度お試しください。",

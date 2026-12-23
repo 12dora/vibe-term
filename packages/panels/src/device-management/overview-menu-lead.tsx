@@ -8,6 +8,7 @@ import {
   DropdownMenuSeparator,
 } from '@vibeterm/ui/dropdown-menu';
 import { ArrowUpRight, FolderOpen, Link2, Link2Off, Plus } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { type DeviceConnectionAdapter, useDeviceConnectionStatus } from '../device-connection';
@@ -22,12 +23,17 @@ export interface OverviewMenuLeadProps {
   root: FileRootDto | undefined;
   /** 系统与运行时长；浮层里的设备不带 */
   systemLine?: string | null;
+  /** 节点暂时连不上：只留得住的动作可点 */
+  offline?: boolean;
+  /** 排在连接动作之后的宿主动作 */
+  children?: ReactNode;
 }
 
 function ConnectionItem({
   device,
   connection,
-}: Pick<OverviewMenuLeadProps, 'device' | 'connection'>) {
+  offline,
+}: Pick<OverviewMenuLeadProps, 'device' | 'connection' | 'offline'>) {
   const { t } = useTranslation();
   const action = deviceConnectAction(
     useDeviceConnectionStatus(connection, device.id) ?? 'disconnected'
@@ -36,7 +42,7 @@ function ConnectionItem({
   return (
     <DropdownMenuItem
       data-testid={`device-card-connection-${device.id}`}
-      disabled={action === 'pending'}
+      disabled={offline || action === 'pending'}
       onClick={() => (connected ? connection.disconnect(device.id) : connection.connect(device.id))}
     >
       {connected ? <Link2Off className="h-4 w-4" /> : <Link2 className="h-4 w-4" />}
@@ -51,6 +57,8 @@ export function OverviewMenuLead({
   launch,
   root,
   systemLine,
+  offline = false,
+  children,
 }: OverviewMenuLeadProps) {
   const { t } = useTranslation();
   const runtime = useRuntime();
@@ -73,7 +81,7 @@ export function OverviewMenuLead({
         <ArrowUpRight className="h-4 w-4" />
         {t('device.open')}
       </DropdownMenuItem>
-      <DropdownMenuItem disabled={launch.creating} onClick={launch.createWindow}>
+      <DropdownMenuItem disabled={offline || launch.creating} onClick={launch.createWindow}>
         <Plus className="h-4 w-4" />
         {t('window.new')}
       </DropdownMenuItem>
@@ -86,7 +94,8 @@ export function OverviewMenuLead({
           {t('files.title')}
         </DropdownMenuItem>
       )}
-      <ConnectionItem device={device} connection={connection} />
+      <ConnectionItem device={device} connection={connection} offline={offline} />
+      {children}
       <DropdownMenuSeparator />
     </>
   );

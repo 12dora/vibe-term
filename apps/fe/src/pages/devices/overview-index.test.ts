@@ -21,7 +21,6 @@ function node(id: string, over: Partial<NodeDeviceGroupEntry> = {}): NodeDeviceG
     reach: null,
     rttMs: null,
     lastSeenAt: null,
-    outdated: false,
     ...over,
   };
 }
@@ -77,5 +76,12 @@ describe('计数与匹配', () => {
     expect(shown('online')).toEqual([alpha]);
     expect(shown('offline')).toEqual([beta]);
     expect(isOfflineNode(pending)).toBe(false);
+  });
+
+  test('升级重启中的节点仍按在线显示与计数', () => {
+    const restarting = node('delta', { online: false, restarting: true });
+    expect(isOfflineNode(restarting)).toBe(false);
+    expect(matchesOverview(restarting, snapshot, { query: '', filter: 'online' })).toBe(true);
+    expect(overviewCounts([restarting], snapshot).online).toBe(1);
   });
 });

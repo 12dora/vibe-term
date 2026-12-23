@@ -38,13 +38,17 @@ function supported(query: { state: { data?: SystemOverview | null } }): boolean 
   return query.state.data !== null;
 }
 
-/** react-query 在页面隐藏时自动停掉 `refetchInterval`，这里不必再判可见性。 */
-export function useSystemOverview(): SystemOverviewState {
+/**
+ * `offline`：节点暂时连不上，停止请求，保留上一份回答。
+ * react-query 在页面隐藏时自动停掉 `refetchInterval`，这里不必再判可见性。
+ */
+export function useSystemOverview(offline: boolean): SystemOverviewState {
   const runtime = useRuntime();
   const queryClient = useQueryClient();
   const { data, error, isPending } = useQuery({
     queryKey: systemOverviewQueryKey,
     queryFn: ({ signal }) => fetchSystemOverview(runtime.apiClient, signal),
+    enabled: !offline,
     refetchInterval: (query) => (query.state.data === null ? false : REFRESH_MS),
     refetchOnWindowFocus: supported,
     refetchOnReconnect: supported,
@@ -58,5 +62,5 @@ export function useSystemOverview(): SystemOverviewState {
       void queryClient.invalidateQueries({ queryKey: defaultDevicesQueryKey });
     }
   }, [error, queryClient]);
-  return { overview: data ?? null, loading: isPending };
+  return { overview: data ?? null, loading: isPending && !offline };
 }

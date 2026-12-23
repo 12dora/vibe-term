@@ -2298,6 +2298,7 @@
         "signingIn": "Signing in…",
         "usePasskey": "Use a passkey",
         "credentialsRequired": "Enter your username and password.",
+        "totpTitle": "Two-step verification",
         "totpRequired": "Enter your authenticator code.",
         "totpInsteadOfPasskey": "Entering this code completes the second step; no passkey needed.",
         "nodeListFailed": "Could not load the node list. Try again.",
@@ -3041,7 +3042,7 @@
           "loginRequired": "Sign in to that node first.",
           "unreachable": "Unable to connect to this node.",
           "notAllowed": "That node was not deployed by the VibeTerm installer and cannot be uninstalled remotely.",
-          "openrcNeedsTerminal": "This node runs as an OpenRC system service. Uninstall it from a terminal on the node: vibeterm uninstall",
+          "openrcNeedsTerminal": "This node runs as a system service. Uninstall it from a terminal on the node: vibeterm uninstall",
           "unsupported": "That node runs a version without remote uninstall.",
           "selfBlocked": "This machine cannot be uninstalled.",
           "upgradeInProgress": "That node is upgrading. Try again later.",
@@ -3222,7 +3223,10 @@
         "cancelFailed": "Could not stop the upgrade: {{error}}",
         "restoring": "Syncing upgrade status…",
         "allResumed": "Resumed the previous batch upgrade.",
-        "allOtherTab": "Another tab is running a batch upgrade."
+        "allOtherTab": "Another tab is running a batch upgrade.",
+        "all": "Upgrade all",
+        "failedTag": "Upgrade failed",
+        "retry": "Retry upgrade"
       },
       "badge": {
         "direct": "Direct",

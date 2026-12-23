@@ -15,7 +15,7 @@ import { DeviceManagementActions } from '@vibeterm/panels/device-management';
 import { Button } from '@vibeterm/ui/button';
 import { IconTooltip } from '@vibeterm/ui/icon-tooltip';
 import { ArrowUpDown, Check, FolderPlus, Loader2 } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AddDeviceMenu } from './devices/add-device-menu';
 import { useAddDeviceTargets } from './devices/add-device-targets';
@@ -23,6 +23,8 @@ import { DeviceFoldersView } from './devices/device-folders-view';
 import { pruneDeviceSnapshots } from './devices/device-snapshot-store';
 import { DevicesActionsMenu } from './devices/devices-actions-menu';
 import { type NodeDeviceGroupEntry, toNodeDeviceGroups } from './devices/node-group-state';
+import { NodeUpgradeLoader } from './devices/node-upgrade-controls';
+import { NodeUpgradeContext, createNodeUpgradeStore } from './devices/node-upgrade-store';
 import {
   setDevicesOrganizing,
   toggleDevicesOrganizing,
@@ -44,7 +46,6 @@ function selfGroup(name: string): NodeDeviceGroupEntry {
     reach: null,
     rttMs: null,
     lastSeenAt: null,
-    outdated: false,
   };
 }
 
@@ -70,6 +71,7 @@ function DevicesBody({
   // standalone 下一个 `/api/mesh/*` 请求都不发
   const { nodes, pendingMemberIds } = useMeshNodes({ enabled: meshEnabled });
   const readiness = useInventoryReadiness();
+  const [upgrades] = useState(createNodeUpgradeStore);
   // 待同步成员多半已经在成员集里（成员集由证书驱动）：这些行就地画占位，不再另补匿名分组。
   const pendingIds = useMemo(
     () => (pendingMemberIds === null ? undefined : new Set(pendingMemberIds)),
@@ -104,10 +106,11 @@ function DevicesBody({
   // 成员还没到齐时本机那一张照常渲染（它的设备是真实的），但要按 mesh 画并把缺的节点
   // 摆成骨架：否则一份「成功但不完整」的列表会被画成「本机是唯一成员」。
   return (
-    <>
+    <NodeUpgradeContext value={upgrades}>
       <DeviceFoldersView groups={groups} mesh={meshGroups.length > 0 || readiness.loading} />
       {readiness.loading && <PendingNodeGroups count={missingPending} />}
-    </>
+      {meshEnabled && <NodeUpgradeLoader store={upgrades} />}
+    </NodeUpgradeContext>
   );
 }
 

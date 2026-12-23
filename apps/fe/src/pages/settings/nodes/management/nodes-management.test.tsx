@@ -3,24 +3,19 @@
 
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { NodeRow } from '@/node/mesh-nodes';
-import type { AuthModeResponse, MeshNode } from '@vibeterm/api-client/auth/index';
-import type { UpgradeStatus } from '@vibeterm/shared';
-import { encodeBase64url } from '@vibeterm/shared/auth';
-import { installWindowStorage } from '@vibeterm/stores/test-utils';
-import { Children, type ReactElement, type ReactNode } from 'react';
-import type {
-  NodeActionDeps,
-  NodeSelection,
-  NodeUninstallController,
-  NodeUpgradeController,
-  NodeUpgradeEntry,
-} from './types';
+import type { NodeUpgradeController, NodeUpgradeEntry } from '@/node/upgrade/types';
 import type {
   UpgradeIo,
   UpgradePollOutcome,
   UpgradeStartOutcome,
   UpgradeToasts,
-} from './use-node-upgrade';
+} from '@/node/upgrade/use-node-upgrade';
+import type { AuthModeResponse, MeshNode } from '@vibeterm/api-client/auth/index';
+import type { UpgradeStatus } from '@vibeterm/shared';
+import { encodeBase64url } from '@vibeterm/shared/auth';
+import { installWindowStorage } from '@vibeterm/stores/test-utils';
+import { Children, type ReactElement, type ReactNode } from 'react';
+import type { NodeActionDeps, NodeSelection, NodeUninstallController } from './types';
 
 installWindowStorage();
 
@@ -57,15 +52,11 @@ const {
 const { UninstallDialogBody } = await import('./uninstall-dialog');
 const { NodesTable } = await import('./nodes-table');
 const { NodeMoreMenuList } = await import('./node-more-menu');
-const { IDLE_UPGRADE_ENTRY, IDLE_UPGRADE_BATCH } = await import('./types');
-const {
-  classifyPollFailure,
-  isUpgradeBusy,
-  resumeNodeUpgrade,
-  runNodeUpgrade,
-  upgradeErrorText,
-  upgradePhaseText,
-} = await import('./use-node-upgrade');
+const { IDLE_UPGRADE_ENTRY, IDLE_UPGRADE_BATCH } = await import('@/node/upgrade/types');
+const { classifyPollFailure, resumeNodeUpgrade, runNodeUpgrade, upgradeErrorText } = await import(
+  '@/node/upgrade/use-node-upgrade'
+);
+const { isUpgradeBusy, upgradePhaseText } = await import('@/node/upgrade/upgrade-phase');
 
 const MODE: AuthModeResponse = {
   mode: 'mesh',
@@ -1790,9 +1781,11 @@ describe('远程卸载', () => {
       'nodes.uninstall.errors.unsupported'
     );
     expect(uninstallErrorText(t, 'WAT')).toBe('WAT');
-    expect(uninstallErrorText(t, 'UNINSTALL_NOT_ALLOWED', 'openrc_needs_terminal')).toBe(
-      'nodes.uninstall.errors.openrcNeedsTerminal'
-    );
+    for (const reason of ['system_service_needs_terminal', 'openrc_needs_terminal']) {
+      expect(uninstallErrorText(t, 'UNINSTALL_NOT_ALLOWED', reason)).toBe(
+        'nodes.uninstall.errors.openrcNeedsTerminal'
+      );
+    }
     expect(uninstallErrorText(t, 'UNINSTALL_NOT_ALLOWED', 'not_cli_install')).toBe(
       'nodes.uninstall.errors.notAllowed'
     );

@@ -38,13 +38,25 @@ import { type DeviceLaunch, useDeviceLaunch } from './use-device-launch';
 import { useDeviceList } from './use-device-list';
 import { type SystemOverviewState, useSystemOverview } from './use-system-overview';
 
+/** 宿主给整台机器加的内容，与主设备无关 */
+export interface NodeCardSlots {
+  /** 紧跟名称的状态标签 */
+  tag?: ReactNode;
+  /** 「更多」菜单里的动作 */
+  menuItems?: ReactNode;
+  /** 没有主设备、因而没有「更多」菜单时，放在标题行末尾的替代入口 */
+  menu?: ReactNode;
+}
+
 export interface NodeOverviewCardProps {
   nodeContext: DeviceNodeContext;
   connection: DeviceConnectionAdapter;
-  outdated?: boolean;
+  slots?: NodeCardSlots;
   link?: NodeCardLink | null;
   /** 没有节点名可用（standalone）：以主设备名作标题 */
   titleFromDevice?: boolean;
+  /** 暂时连不上（正在重启）：保留现有内容，不发请求，需要连接的动作禁用 */
+  offline?: boolean;
   listenOpenAddDeviceEvent?: boolean;
   onDevicesLoaded?: (devices: Device[]) => void;
   onDeviceSummary: ReportDeviceSummary;
@@ -67,12 +79,16 @@ function overviewWindows(
   return overview?.devices.find((device) => device.deviceId === deviceId)?.windows ?? null;
 }
 
-type HeaderFacts = Pick<NodeOverviewCardProps, 'outdated' | 'link'> & { nodeId: string };
+type CardFacts = Pick<NodeOverviewCardProps, 'link'> & {
+  nodeId: string;
+  slots: NodeCardSlots;
+  offline: boolean;
+};
 
 interface PrimaryDeviceProps {
   device: Device;
   title: string;
-  header: HeaderFacts;
+  facts: CardFacts;
   connection: DeviceConnectionAdapter;
   system: SystemOverviewState;
   roots: ReturnType<typeof useDeviceFileRoots>;
@@ -82,7 +98,7 @@ interface PrimaryDeviceProps {
 
 function PrimaryActions({
   device,
-  header,
+  facts,
   connection,
   system,
   roots,
@@ -107,7 +123,7 @@ function PrimaryActions({
           size="icon-xs"
           data-testid={`device-card-new-window-${device.id}`}
           aria-label={t('window.new')}
-          disabled={launch.creating}
+          disabled={facts.offline || launch.creating}
           onClick={launch.createWindow}
         >
           {launch.creating ? (
@@ -119,8 +135,9 @@ function PrimaryActions({
       </IconTooltip>
       <DeviceCardMenu
         device={device}
-        nodeId={header.nodeId}
+        nodeId={facts.nodeId}
         size="icon-xs"
+        offline={facts.offline}
         hasRoots={root !== undefined}
         onEdit={() => dialogs.edit(device)}
         onDelete={() => dialogs.remove(device)}
@@ -132,7 +149,10 @@ function PrimaryActions({
             launch={launch}
             root={root}
             systemLine={systemLine}
-          />
+            offline={facts.offline}
+          >
+            {facts.slots.menuItems}
+          </OverviewMenuLead>
         }
       />
     </div>
@@ -140,10 +160,10 @@ function PrimaryActions({
 }
 
 function PrimaryDeviceCard({ title, children, ...props }: PrimaryDeviceProps) {
-  const { device, header, connection, system } = props;
+  const { device, facts, connection, system } = props;
   const launch = useDeviceLaunch(device.id, connection);
   const status = useDeviceConnectionStatus(connection, device.id);
-  const troubled = status === 'error' || status === 'reconnecting';
+  const troubled = facts.offline || status === 'error' || status === 'reconnecting';
   return (
     <NodeCardFrame
       data-testid="device-card"
@@ -151,7 +171,9 @@ function PrimaryDeviceCard({ title, children, ...props }: PrimaryDeviceProps) {
       data-device-name={device.name}
     >
       <NodeCardHeader
-        {...header}
+        nodeId={facts.nodeId}
+        tag={facts.slots.tag}
+        link={facts.link}
         name={title}
         tone={troubled ? 'warn' : 'ok'}
         nameLink={{ ...launch.deviceLink, testId: `device-card-open-${device.id}` }}
@@ -172,13 +194,20 @@ function PrimaryDeviceCard({ title, children, ...props }: PrimaryDeviceProps) {
 
 function BareCard({
   title,
-  header,
+  facts,
   system,
   children,
-}: Pick<PrimaryDeviceProps, 'title' | 'header' | 'system' | 'children'>) {
+}: Pick<PrimaryDeviceProps, 'title' | 'facts' | 'system' | 'children'>) {
   return (
     <NodeCardFrame>
-      <NodeCardHeader {...header} name={title} tone="ok" />
+      <NodeCardHeader
+        nodeId={facts.nodeId}
+        tag={facts.slots.tag}
+        link={facts.link}
+        name={title}
+        tone={facts.offline ? 'warn' : 'ok'}
+        actions={facts.slots.menu}
+      />
       <NodeMeters overview={system.overview} loading={system.loading} />
       {children}
     </NodeCardFrame>
@@ -222,21 +251,24 @@ function DeviceListNotice({
   );
 }
 
+const NO_SLOTS: NodeCardSlots = {};
+
 export function NodeOverviewCard({
   nodeContext,
   connection,
-  outdated,
+  slots = NO_SLOTS,
   link,
   titleFromDevice = false,
+  offline = false,
   listenOpenAddDeviceEvent = false,
   onDevicesLoaded,
   onDeviceSummary,
   ref,
 }: NodeOverviewCardProps) {
   const nodeId = nodeContext.runtimeNodeId;
-  const list = useDeviceList({ devicesQueryKey, offline: false, onDevicesLoaded });
-  const system = useSystemOverview();
-  const roots = useDeviceFileRoots(nodeId, false);
+  const list = useDeviceList({ devicesQueryKey, offline, onDevicesLoaded });
+  const system = useSystemOverview(offline);
+  const roots = useDeviceFileRoots(nodeId, offline);
   const { primary, others } = useMemo(() => splitPrimaryDevice(list.devices), [list.devices]);
   const add = useAddDeviceDialog({
     ref,
@@ -246,7 +278,7 @@ export function NodeOverviewCard({
   });
   const { dialogs, element } = useDeviceDialogs(nodeContext, devicesQueryKey);
 
-  const header = { nodeId, outdated, link };
+  const facts = { nodeId, slots, link, offline };
   const title = titleFromDevice && primary ? primary.name : nodeContext.name;
   const chips = others.length > 0 && (
     <NodeDeviceChips
@@ -265,7 +297,7 @@ export function NodeOverviewCard({
           key={primary.id}
           device={primary}
           title={title}
-          header={header}
+          facts={facts}
           connection={connection}
           system={system}
           roots={roots}
@@ -274,7 +306,7 @@ export function NodeOverviewCard({
           {chips}
         </PrimaryDeviceCard>
       ) : (
-        <BareCard title={title} header={header} system={system}>
+        <BareCard title={title} facts={facts} system={system}>
           {chips || <DeviceListNotice list={list} onAdd={() => add.openAddDevice()} />}
         </BareCard>
       )}

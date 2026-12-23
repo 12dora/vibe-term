@@ -3,7 +3,12 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { nodeLoginFailureTextKey } from '@/auth/login-failure-text';
 import { clearSessionKey } from '@/auth/session-key-store';
-import { type NodeDeviceGroupEntry, nodeDeviceGroupState, sameNodeEntry } from './node-group-state';
+import {
+  type NodeDeviceGroupEntry,
+  markRestarting,
+  nodeDeviceGroupState,
+  sameNodeEntry,
+} from './node-group-state';
 
 afterEach(() => clearSessionKey());
 
@@ -19,7 +24,6 @@ function entry(over: Partial<NodeDeviceGroupEntry> = {}): NodeDeviceGroupEntry {
     reach: null,
     rttMs: null,
     lastSeenAt: null,
-    outdated: false,
     ...over,
   };
 }
@@ -51,6 +55,16 @@ describe('nodeDeviceGroupState', () => {
 
   test('离线优先于失败码：节点压根不在线时不必谈登录', () => {
     expect(nodeDeviceGroupState(entry({ online: false }), 'NODE_UNREACHABLE')).toBe('offline');
+  });
+});
+
+describe('markRestarting', () => {
+  test('只标正在升级且已离线的节点；没有这样的节点时原样返回', () => {
+    const nodes = [entry(), entry({ id: 'n2', online: false }), entry({ id: 'n3', online: false })];
+    expect(markRestarting(nodes, new Set(['n1']))).toBe(nodes);
+    const marked = markRestarting(nodes, new Set(['n1', 'n2']));
+    expect(marked.map((node) => node.restarting === true)).toEqual([false, true, false]);
+    expect(marked[0]).toBe(nodes[0]);
   });
 });
 

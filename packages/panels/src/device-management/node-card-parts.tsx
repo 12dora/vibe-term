@@ -5,7 +5,6 @@ import { formatBytes } from '@vibeterm/shared';
 import { cn } from '@vibeterm/ui';
 import { Skeleton } from '@vibeterm/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@vibeterm/ui/tooltip';
-import { CircleArrowUp } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -44,8 +43,8 @@ export interface NodeCardHeaderProps {
   nodeId: string;
   name: string;
   tone: NodeCardTone;
-  /** 版本落后于入口节点 */
-  outdated?: boolean;
+  /** 紧跟名称的状态标签；带 `data-wide-tag` 的长标签在窄卡片上占用链路文字的位置 */
+  tag?: ReactNode;
   link?: NodeCardLink | null;
   /** 有它名称就是进入终端的链接 */
   nameLink?: DeviceLinkProps & { testId: string };
@@ -56,12 +55,11 @@ export function NodeCardHeader({
   nodeId,
   name,
   tone,
-  outdated = false,
+  tag,
   link,
   nameLink,
   actions,
 }: NodeCardHeaderProps) {
-  const { t } = useTranslation();
   const nameClass = 'min-w-10 truncate text-[15px] font-semibold leading-6';
   return (
     <div
@@ -91,16 +89,7 @@ export function NodeCardHeader({
           {name}
         </span>
       )}
-      {outdated && (
-        <span
-          data-testid={`devices-node-outdated-${nodeId}`}
-          title={t('devices.overview.outdated')}
-          className="inline-flex h-5 shrink-0 items-center rounded-md bg-warning-soft px-1 text-[11px] text-warning"
-        >
-          <CircleArrowUp aria-hidden="true" className="size-3.5 @2xs:hidden" />
-          <span className="@max-2xs:sr-only">{t('devices.overview.outdated')}</span>
-        </span>
-      )}
+      {tag}
       <LinkText link={link} />
       {actions}
     </div>
@@ -114,11 +103,20 @@ function LinkText({ link }: { link: NodeCardLink | null | undefined }) {
   const textClass = 'whitespace-nowrap text-xs tabular-nums text-muted-foreground';
   return (
     <>
-      <span title={title} className={cn(textClass, 'ml-auto min-w-0 shrink-[100] truncate')}>
+      <span
+        title={title}
+        className={cn(
+          textClass,
+          'ml-auto min-w-0 shrink-[100] truncate @max-2xs:[[data-wide-tag]~&]:max-w-0'
+        )}
+      >
         {link?.label}
       </span>
       {latency && (
-        <span title={title} className={cn(textClass, '-ml-1 shrink-0')}>
+        <span
+          title={title}
+          className={cn(textClass, '-ml-1 shrink-0 @max-2xs:[[data-wide-tag]~&]:hidden')}
+        >
           {latency}
         </span>
       )}

@@ -9,7 +9,6 @@ import { isMeshNodePaused } from '@/node/merge-nodes';
 import { SELF_NODE_ID } from '@vibeterm/api-client';
 import type { MeshNode, MeshNodeReach } from '@vibeterm/api-client/auth/index';
 import type { AddDeviceHandle, AddDevicePreset } from '@vibeterm/panels/device-management';
-import { compareSemver } from '@vibeterm/shared';
 import { type RefObject, useCallback, useEffect, useRef } from 'react';
 import { registerAddDeviceTarget } from './add-device-targets';
 
@@ -27,8 +26,8 @@ export interface NodeDeviceGroupEntry {
   reach: MeshNodeReach;
   rttMs: number | null;
   lastSeenAt: number | null;
-  /** 版本落后于入口节点。 */
-  outdated: boolean;
+  /** 正在升级、因重启而暂时离线：仍按卡片显示。 */
+  restarting?: boolean;
   /** 网关说这台的状态块还没解开：名字与设备都还不作数，先画占位。 */
   pending?: boolean;
 }
@@ -61,9 +60,15 @@ export function nodeDeviceGroupState(
   });
 }
 
-/** 开发版等无法解析的版本号不比较。 */
-function isOutdated(version: string | null, entryVersion: string | null): boolean {
-  return version !== null && entryVersion !== null && compareSemver(version, entryVersion) === -1;
+/** 升级到新版本时节点会离线几秒，这段时间里它不该掉进离线列表。 */
+export function markRestarting(
+  nodes: NodeDeviceGroupEntry[],
+  upgradingIds: ReadonlySet<string>
+): NodeDeviceGroupEntry[] {
+  if (!nodes.some((node) => !node.online && upgradingIds.has(node.id))) return nodes;
+  return nodes.map((node) =>
+    !node.online && upgradingIds.has(node.id) ? { ...node, restarting: true } : node
+  );
 }
 
 /** mesh 节点列表 → 设备页分组：entry 自身排最前，其余按名称排序。 */
@@ -72,7 +77,6 @@ export function toNodeDeviceGroups(
   entryNodeId: string | null,
   pendingIds?: ReadonlySet<string>
 ): NodeDeviceGroupEntry[] {
-  const entryVersion = nodes.find((node) => node.id === entryNodeId)?.version ?? null;
   const entries = nodes
     .filter((node) => !isMeshNodePaused(node))
     .map((node) => {
@@ -89,7 +93,6 @@ export function toNodeDeviceGroups(
         reach: node.reach,
         rttMs: finiteRtt(node.rttMs ?? null),
         lastSeenAt: node.lastSeenAt ?? null,
-        outdated: isOutdated(node.version, entryVersion),
         pending: !isSelf && pendingIds?.has(node.id) === true,
       } satisfies NodeDeviceGroupEntry;
     });

@@ -16,13 +16,11 @@ mock.module('@vibeterm/panels/device-management', () => ({
   NodeOverviewCard: ({
     nodeContext,
     link,
-    outdated,
     titleFromDevice,
     listenOpenAddDeviceEvent,
   }: {
     nodeContext: { name: string };
     link?: { label: string; rttMs: number | null } | null;
-    outdated?: boolean;
     titleFromDevice?: boolean;
     listenOpenAddDeviceEvent?: boolean;
   }) => (
@@ -30,7 +28,6 @@ mock.module('@vibeterm/panels/device-management', () => ({
       data-testid="node-overview-card"
       data-name={nodeContext.name}
       data-link={link ? `${link.label} ${link.rttMs}` : ''}
-      data-outdated={String(outdated)}
       data-title-from-device={String(titleFromDevice)}
       data-listen={String(listenOpenAddDeviceEvent)}
     />
@@ -218,19 +215,6 @@ describe('toNodeDeviceGroups', () => {
     expect(groups.find((group) => group.id === REMOTE_ID)?.pending).toBe(true);
   });
 
-  test('只有版本确实低于入口节点才算落后；无法解析的开发版不比较', () => {
-    const outdatedOf = (version: string | null, entryVersion: string) =>
-      toNodeDeviceGroups(
-        [meshNode({ id: ENTRY_ID, version: entryVersion }), meshNode({ id: REMOTE_ID, version })],
-        ENTRY_ID
-      ).map((group) => group.outdated);
-    expect(outdatedOf('1.9.0', '1.10.0')).toEqual([false, true]);
-    expect(outdatedOf('1.10.0', '1.10.0')).toEqual([false, false]);
-    expect(outdatedOf('1.11.0', '1.10.0')).toEqual([false, false]);
-    expect(outdatedOf('1.9.0_dev', '1.10.0')).toEqual([false, false]);
-    expect(outdatedOf(null, '1.10.0')).toEqual([false, false]);
-  });
-
   test('paused 节点不进设备页分组，含 pending 占位', () => {
     const paused = {
       ...meshNode({ id: REMOTE_ID, name: 'studio' }),
@@ -255,7 +239,6 @@ describe('nodeDeviceGroupState', () => {
     reach: null,
     rttMs: null,
     lastSeenAt: null,
-    outdated: false,
   };
 
   test('离线优先于登录态', () => {
@@ -414,7 +397,7 @@ describe('DevicesPage', () => {
     expect(at(SIGNED_OUT_ID)).toBeLessThan(at(REMOTE_ID));
     expect(at(REMOTE_ID)).toBeLessThan(at(OFFLINE_ID));
 
-    // self：保留全局事件（外壳右上角的 + 作用于 self）；远端关掉，链路与版本标记各归各
+    // self：保留全局事件（外壳右上角的 + 作用于 self）；远端关掉，链路各归各
     const self = html.slice(at('self'), at(SIGNED_OUT_ID));
     expect(self).toContain('data-testid="devices-node-panel-self"');
     expect(self).toContain('data-listen="true"');
@@ -422,7 +405,6 @@ describe('DevicesPage', () => {
     const remote = html.slice(at(REMOTE_ID), at(OFFLINE_ID));
     expect(remote).toContain('data-listen="false"');
     expect(remote).toContain('data-link="nodes.reach.lan 2"');
-    expect(remote).toContain('data-outdated="true"');
 
     // 离线：一行，不建运行时，也不给登录按钮；菜单里是最近一次已知的设备
     const offline = html.slice(at(OFFLINE_ID));

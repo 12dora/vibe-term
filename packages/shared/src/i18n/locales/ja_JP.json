@@ -2290,6 +2290,7 @@
         "signingIn": "サインインしています…",
         "usePasskey": "パスキーを使う",
         "credentialsRequired": "ユーザー名とパスワードを入力してください。",
+        "totpTitle": "2 段階認証",
         "totpRequired": "認証アプリのコードを入力してください。",
         "totpInsteadOfPasskey": "コードを入力すれば二段階の確認は完了します。パスキーは不要です。",
         "nodeListFailed": "ノード一覧を読み込めませんでした。もう一度お試しください。",
@@ -3032,7 +3033,7 @@
           "loginRequired": "先にそのノードにログインしてください。",
           "unreachable": "このノードに接続できません。",
           "notAllowed": "そのノードは VibeTerm インストーラーで導入されていないため、リモートでアンインストールできません。",
-          "openrcNeedsTerminal": "このノードは OpenRC のシステムサービスとして動作しています。ノードのターミナルで vibeterm uninstall を実行してアンインストールしてください。",
+          "openrcNeedsTerminal": "このノードはシステムサービスとして動作しています。ノードのターミナルで vibeterm uninstall を実行してアンインストールしてください。",
           "unsupported": "そのノードのバージョンはリモートアンインストールに対応していません。",
           "selfBlocked": "本機はアンインストールできません。",
           "upgradeInProgress": "そのノードはアップグレード中です。しばらくしてからお試しください。",
@@ -3206,7 +3207,10 @@
         "cancelFailed": "アップグレードを中止できませんでした：{{error}}",
         "restoring": "アップグレード状態を同期中…",
         "allResumed": "前回の一括アップグレードを再開しました。",
-        "allOtherTab": "別のタブで一括アップグレードが実行中です。"
+        "allOtherTab": "別のタブで一括アップグレードが実行中です。",
+        "all": "すべてアップグレード",
+        "failedTag": "アップグレード失敗",
+        "retry": "アップグレードを再試行"
       },
       "badge": {
         "direct": "ダイレクト",

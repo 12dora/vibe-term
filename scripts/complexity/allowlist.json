@@ -35,9 +35,9 @@
     "reason": "节点管理页装配根：状态与子组件接线，无独立业务分支可抽（第二十一轮复核）",
     "lines": 205
   },
-  "apps/fe/src/pages/settings/nodes/management/use-node-upgrade.ts": {
+  "apps/fe/src/node/upgrade/use-node-upgrade.ts": {
     "reason": "升级执行流程内聚体（POST / 轮询 / 回读 / 取消闸门）；round28 T10 把 React 编排层拆到 use-node-upgrade-controller.ts 后剩余部分",
-    "fileLines": 769
+    "fileLines": 742
   },
   "apps/fe/src/pages/settings/nodes/membership/use-leave-mesh.ts:useLeaveMesh": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
@@ -723,7 +723,7 @@
     "reason": "round46 收紧门禁时冻结的存量",
     "params": 6
   },
-  "apps/fe/src/pages/settings/nodes/management/use-upgrade-batch.ts:useUpgradeBatch": {
+  "apps/fe/src/node/upgrade/use-upgrade-batch.ts:useUpgradeBatch": {
     "reason": "round46 收紧门禁时冻结的存量",
     "lines": 102
   },

@@ -31,6 +31,7 @@ import {
   useAddDeviceRegistration,
   useNodeGroupState,
 } from './node-group-state';
+import { NodeUpgradeMenu, NodeUpgradeMenuItem, NodeUpgradeTag } from './node-upgrade-controls';
 
 export const NODE_GRID_CLASS =
   'grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,15.5rem),1fr))] gap-2.5';
@@ -71,10 +72,15 @@ function ReadyNodeCard({
   mesh,
   onReport,
   link,
+  offline,
   cardRef,
-}: Omit<NodeCardProps, 'hidden'> & { link: NodeCardLink | null; cardRef: Ref<AddDeviceHandle> }) {
+}: Omit<NodeCardProps, 'hidden'> & {
+  link: NodeCardLink | null;
+  offline: boolean;
+  cardRef: Ref<AddDeviceHandle>;
+}) {
   const { connection } = useGlobalDevice();
-  const { runtimeNodeId, name, isSelf } = node;
+  const { id, runtimeNodeId, name, isSelf } = node;
   const nodeContext = useMemo(
     () => nodeDeviceContext({ runtimeNodeId, name, isSelf }),
     [runtimeNodeId, name, isSelf]
@@ -92,7 +98,12 @@ function ReadyNodeCard({
       ref={cardRef}
       nodeContext={nodeContext}
       connection={connection}
-      outdated={node.outdated}
+      slots={{
+        tag: <NodeUpgradeTag nodeId={id} />,
+        menuItems: <NodeUpgradeMenuItem nodeId={id} />,
+        menu: <NodeUpgradeMenu nodeId={id} />,
+      }}
+      offline={offline}
       link={mesh ? link : null}
       titleFromDevice={!mesh}
       // entry 自身保留全局事件：外壳右上角的「添加设备」作用于 self。
@@ -108,6 +119,7 @@ export const NodeCard = memo(function NodeCard({ node, mesh, hidden, onReport }:
   const cardRef = useAddDeviceRegistration(node, state);
   const link = useNodeLink(node);
   const { runtimeNodeId } = node;
+  const restarting = state === 'offline' && node.restarting === true;
   return (
     <section
       data-testid={`devices-node-group-${runtimeNodeId}`}
@@ -115,17 +127,18 @@ export const NodeCard = memo(function NodeCard({ node, mesh, hidden, onReport }:
       hidden={hidden}
       className="flex min-w-0 flex-col"
     >
-      {state === 'ready' ? (
+      {state === 'ready' || restarting ? (
         <div
           data-testid={`devices-node-panel-${runtimeNodeId}`}
           className="flex min-w-0 flex-1 flex-col"
         >
-          <NodeRuntimeScope nodeId={runtimeNodeId}>
+          <NodeRuntimeScope nodeId={runtimeNodeId} offline={restarting}>
             <ReadyNodeCard
               node={node}
               mesh={mesh}
               onReport={onReport}
               link={link}
+              offline={restarting}
               cardRef={cardRef}
             />
           </NodeRuntimeScope>
@@ -136,8 +149,9 @@ export const NodeCard = memo(function NodeCard({ node, mesh, hidden, onReport }:
             nodeId={runtimeNodeId}
             name={node.name}
             tone={state === 'signedOut' ? 'warn' : 'error'}
-            outdated={node.outdated}
+            tag={<NodeUpgradeTag nodeId={node.id} />}
             link={link}
+            actions={<NodeUpgradeMenu nodeId={node.id} />}
           />
           <NodeAccessNotice node={node} gate={gate} state={state} />
         </NodeCardFrame>

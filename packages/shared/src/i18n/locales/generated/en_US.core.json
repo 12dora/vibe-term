@@ -736,6 +736,7 @@
         "signingIn": "Signing in…",
         "usePasskey": "Use a passkey",
         "credentialsRequired": "Enter your username and password.",
+        "totpTitle": "Two-step verification",
         "totpRequired": "Enter your authenticator code.",
         "totpInsteadOfPasskey": "Entering this code completes the second step; no passkey needed.",
         "nodeListFailed": "Could not load the node list. Try again.",

@@ -18,7 +18,9 @@ import { ChevronRight } from 'lucide-react';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NODE_GRID_CLASS, NodeCard, type NodeCardProps, OfflineNodeRow } from './node-card';
-import type { NodeDeviceGroupEntry } from './node-group-state';
+import { type NodeDeviceGroupEntry, markRestarting } from './node-group-state';
+import { UpgradeAllButton } from './node-upgrade-controls';
+import { useRunningUpgradeIds } from './node-upgrade-store';
 import {
   createOverviewIndex,
   isOfflineNode,
@@ -52,6 +54,7 @@ function OverviewToolbar({
       <p data-testid="devices-summary" className="flex-1 text-sm text-muted-foreground">
         {t('devices.overview.summary', counts)}
       </p>
+      <UpgradeAllButton />
       {value && (
         <div className="flex min-w-0 items-center gap-2 max-sm:w-full">
           <Input
@@ -197,7 +200,7 @@ function nodesByContainer(
 }
 
 export function DevicesOverview({
-  groups,
+  groups: listed,
   mesh,
   layout,
   rootNodeIds,
@@ -205,6 +208,8 @@ export function DevicesOverview({
   onExpandedChange,
 }: DevicesOverviewProps) {
   const { t } = useTranslation();
+  const upgradingIds = useRunningUpgradeIds();
+  const groups = useMemo(() => markRestarting(listed, upgradingIds), [listed, upgradingIds]);
   const [index] = useState(createOverviewIndex);
   const snapshot = useSyncExternalStore(index.subscribe, index.getSnapshot, index.getSnapshot);
   const [filterState, setFilterState] = useState(NO_FILTER);

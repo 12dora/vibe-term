@@ -102,6 +102,11 @@ export function isMeshNodePaused(node: unknown): boolean {
   return (node as { paused?: unknown }).paused === true;
 }
 
+/** 正在远程卸载（失败的记录不算）。 */
+export function isUninstallRunning(row: Pick<NodeRow, 'operation'>): boolean {
+  return row.operation?.kind === 'uninstall' && row.operation.phase !== 'failed';
+}
+
 function rttOf(rttMs: number | null | undefined): number | null {
   return typeof rttMs === 'number' && Number.isFinite(rttMs) && rttMs >= 0 ? rttMs : null;
 }

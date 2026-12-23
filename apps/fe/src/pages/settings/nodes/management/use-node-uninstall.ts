@@ -10,6 +10,7 @@
 // 整批只让用户确认一次凭据：确认框已经把名字与后果列全，逐台再问一次密码只会让人放弃。
 
 import type { CredentialPromptHandle } from '@/auth/credential-prompt';
+import { isUninstallRunning } from '@/node/merge-nodes';
 import type { NodeRow } from '@/node/mesh-nodes';
 import type { RelayRekeyResult } from '@/node/relay-rekey';
 import { defaultApiClient } from '@vibeterm/api-client';
@@ -34,7 +35,11 @@ type Translate = (key: string, options?: Record<string, unknown>) => string;
 /** 首个带 `POST /api/system/uninstall` 的网关版本；更早的目标只能到机器上手动卸。 */
 export const MIN_REMOTE_UNINSTALL_VERSION = '1.1.13';
 
-const OPENRC_NEEDS_TERMINAL_REASON = 'openrc_needs_terminal';
+/** 系统级服务只能在节点终端卸载；`openrc_needs_terminal` 是旧版网关的写法。 */
+const NEEDS_TERMINAL_REASONS: ReadonlySet<string> = new Set([
+  'system_service_needs_terminal',
+  'openrc_needs_terminal',
+]);
 
 const ERROR_KEYS: Record<MeshUninstallErrorCode, string> = {
   NODE_LOGIN_REQUIRED: 'nodes.uninstall.errors.loginRequired',
@@ -48,7 +53,7 @@ const ERROR_KEYS: Record<MeshUninstallErrorCode, string> = {
 
 /** 稳定错误码走文案表，其余原样显示——后端加了新码也不至于弹一句空话。 */
 export function uninstallErrorText(t: Translate, code: string, reason?: string): string {
-  if (code === 'UNINSTALL_NOT_ALLOWED' && reason === OPENRC_NEEDS_TERMINAL_REASON) {
+  if (code === 'UNINSTALL_NOT_ALLOWED' && reason && NEEDS_TERMINAL_REASONS.has(reason)) {
     return t('nodes.uninstall.errors.openrcNeedsTerminal');
   }
   const key = ERROR_KEYS[code as MeshUninstallErrorCode];
@@ -63,14 +68,12 @@ export function isTooOldForRemoteUninstall(version: string | null): boolean {
 
 /** 这台节点是否正在卸载（含刚受理还没等到服务端记录的那一档）。 */
 export function isUninstalling(row: NodeRow, scheduledIds: ReadonlySet<string>): boolean {
-  if (scheduledIds.has(row.id)) return true;
-  return row.operation?.kind === 'uninstall' && row.operation.phase !== 'failed';
+  return scheduledIds.has(row.id) || isUninstallRunning(row);
 }
 
 export function uninstallSkipReason(row: NodeRow): UninstallSkipReason | null {
   if (row.isSelf) return 'self';
-  if (row.operation?.kind === 'uninstall' && row.operation.phase !== 'failed')
-    return 'uninstalling';
+  if (isUninstallRunning(row)) return 'uninstalling';
   if (!row.online) return 'offline';
   if (!row.loggedIn) return 'loginRequired';
   if (isTooOldForRemoteUninstall(row.version)) return 'tooOld';

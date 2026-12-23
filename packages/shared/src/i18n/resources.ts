@@ -2310,6 +2310,7 @@ export const I18N_RESOURCES = {
         "signingIn": "Signing in…",
         "usePasskey": "Use a passkey",
         "credentialsRequired": "Enter your username and password.",
+        "totpTitle": "Two-step verification",
         "totpRequired": "Enter your authenticator code.",
         "totpInsteadOfPasskey": "Entering this code completes the second step; no passkey needed.",
         "nodeListFailed": "Could not load the node list. Try again.",
@@ -3053,7 +3054,7 @@ export const I18N_RESOURCES = {
           "loginRequired": "Sign in to that node first.",
           "unreachable": "Unable to connect to this node.",
           "notAllowed": "That node was not deployed by the VibeTerm installer and cannot be uninstalled remotely.",
-          "openrcNeedsTerminal": "This node runs as an OpenRC system service. Uninstall it from a terminal on the node: vibeterm uninstall",
+          "openrcNeedsTerminal": "This node runs as a system service. Uninstall it from a terminal on the node: vibeterm uninstall",
           "unsupported": "That node runs a version without remote uninstall.",
           "selfBlocked": "This machine cannot be uninstalled.",
           "upgradeInProgress": "That node is upgrading. Try again later.",
@@ -3234,7 +3235,10 @@ export const I18N_RESOURCES = {
         "cancelFailed": "Could not stop the upgrade: {{error}}",
         "restoring": "Syncing upgrade status…",
         "allResumed": "Resumed the previous batch upgrade.",
-        "allOtherTab": "Another tab is running a batch upgrade."
+        "allOtherTab": "Another tab is running a batch upgrade.",
+        "all": "Upgrade all",
+        "failedTag": "Upgrade failed",
+        "retry": "Retry upgrade"
       },
       "badge": {
         "direct": "Direct",
@@ -6552,6 +6556,7 @@ export const I18N_RESOURCES = {
         "signingIn": "正在登录…",
         "usePasskey": "使用通行密钥",
         "credentialsRequired": "请输入用户名和密码。",
+        "totpTitle": "两步验证",
         "totpRequired": "请输入验证码。",
         "totpInsteadOfPasskey": "输入验证码即可完成两步验证，无需通行密钥。",
         "nodeListFailed": "节点列表加载失败，请重试。",
@@ -7294,7 +7299,7 @@ export const I18N_RESOURCES = {
           "loginRequired": "须先登录该节点。",
           "unreachable": "无法连接到该节点。",
           "notAllowed": "该节点不是由 VibeTerm 安装器部署的，无法远程卸载。",
-          "openrcNeedsTerminal": "此节点以 OpenRC 系统服务运行，请在该节点的终端执行 vibeterm uninstall 卸载。",
+          "openrcNeedsTerminal": "此节点以系统服务运行，请在该节点的终端执行 vibeterm uninstall 卸载。",
           "unsupported": "该节点版本过旧，不支持远程卸载。",
           "selfBlocked": "不能卸载本机。",
           "upgradeInProgress": "该节点正在升级，请稍后再试。",
@@ -7468,7 +7473,10 @@ export const I18N_RESOURCES = {
         "cancelFailed": "停止升级失败：{{error}}",
         "restoring": "正在同步升级状态…",
         "allResumed": "已续接上次的批量升级。",
-        "allOtherTab": "另一个标签页正在批量升级。"
+        "allOtherTab": "另一个标签页正在批量升级。",
+        "all": "全部升级",
+        "failedTag": "升级失败",
+        "retry": "重试升级"
       },
       "badge": {
         "direct": "直连",
@@ -10782,6 +10790,7 @@ export const I18N_RESOURCES = {
         "signingIn": "サインインしています…",
         "usePasskey": "パスキーを使う",
         "credentialsRequired": "ユーザー名とパスワードを入力してください。",
+        "totpTitle": "2 段階認証",
         "totpRequired": "認証アプリのコードを入力してください。",
         "totpInsteadOfPasskey": "コードを入力すれば二段階の確認は完了します。パスキーは不要です。",
         "nodeListFailed": "ノード一覧を読み込めませんでした。もう一度お試しください。",
@@ -11524,7 +11533,7 @@ export const I18N_RESOURCES = {
           "loginRequired": "先にそのノードにログインしてください。",
           "unreachable": "このノードに接続できません。",
           "notAllowed": "そのノードは VibeTerm インストーラーで導入されていないため、リモートでアンインストールできません。",
-          "openrcNeedsTerminal": "このノードは OpenRC のシステムサービスとして動作しています。ノードのターミナルで vibeterm uninstall を実行してアンインストールしてください。",
+          "openrcNeedsTerminal": "このノードはシステムサービスとして動作しています。ノードのターミナルで vibeterm uninstall を実行してアンインストールしてください。",
           "unsupported": "そのノードのバージョンはリモートアンインストールに対応していません。",
           "selfBlocked": "本機はアンインストールできません。",
           "upgradeInProgress": "そのノードはアップグレード中です。しばらくしてからお試しください。",
@@ -11698,7 +11707,10 @@ export const I18N_RESOURCES = {
         "cancelFailed": "アップグレードを中止できませんでした：{{error}}",
         "restoring": "アップグレード状態を同期中…",
         "allResumed": "前回の一括アップグレードを再開しました。",
-        "allOtherTab": "別のタブで一括アップグレードが実行中です。"
+        "allOtherTab": "別のタブで一括アップグレードが実行中です。",
+        "all": "すべてアップグレード",
+        "failedTag": "アップグレード失敗",
+        "retry": "アップグレードを再試行"
       },
       "badge": {
         "direct": "ダイレクト",

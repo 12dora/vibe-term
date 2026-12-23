@@ -81,7 +81,6 @@ function group(overrides: Partial<Group> & { runtimeNodeId: string }): Group {
     reach: null,
     rttMs: null,
     lastSeenAt: null,
-    outdated: false,
     ...overrides,
   };
 }

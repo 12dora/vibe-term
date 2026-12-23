@@ -731,6 +731,7 @@
         "signingIn": "正在登录…",
         "usePasskey": "使用通行密钥",
         "credentialsRequired": "请输入用户名和密码。",
+        "totpTitle": "两步验证",
         "totpRequired": "请输入验证码。",
         "totpInsteadOfPasskey": "输入验证码即可完成两步验证，无需通行密钥。",
         "nodeListFailed": "节点列表加载失败，请重试。",

@@ -36,9 +36,13 @@ export function createOverviewIndex(): OverviewIndex {
   };
 }
 
-/** 还没同步到的节点画占位卡片，不算离线。 */
+/** 还没同步到的节点画占位卡片，正在重启的保留原来的卡片，都不算离线。 */
 export function isOfflineNode(node: NodeDeviceGroupEntry): boolean {
-  return !node.online && !node.pending;
+  return !node.online && !node.pending && !node.restarting;
+}
+
+function isOnlineNode(node: NodeDeviceGroupEntry): boolean {
+  return node.online || node.restarting === true;
 }
 
 export function overviewCounts(
@@ -49,7 +53,7 @@ export function overviewCounts(
   for (const devices of snapshot.values()) {
     for (const device of devices.values()) windows += device.windows?.length ?? 0;
   }
-  return { total: nodes.length, online: nodes.filter((node) => node.online).length, windows };
+  return { total: nodes.length, online: nodes.filter(isOnlineNode).length, windows };
 }
 
 export function matchesOverview(
@@ -57,7 +61,7 @@ export function matchesOverview(
   snapshot: OverviewSnapshot,
   { query, filter }: { query: string; filter: OnlineFilter }
 ): boolean {
-  if (filter === 'online' && !node.online) return false;
+  if (filter === 'online' && !isOnlineNode(node)) return false;
   if (filter === 'offline' && !isOfflineNode(node)) return false;
   const needle = query.trim().toLocaleLowerCase();
   if (!needle) return true;

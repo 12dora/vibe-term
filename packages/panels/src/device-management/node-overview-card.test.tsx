@@ -13,7 +13,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router';
 import type { DeviceConnectionAdapter } from '../device-connection';
-import { NodeOverviewCard } from './node-overview-card';
+import { NodeOverviewCard, type NodeOverviewCardProps } from './node-overview-card';
 import { fetchSystemOverview, systemOverviewQueryKey } from './use-system-overview';
 
 installWindowStorage();
@@ -77,7 +77,11 @@ function overviewOf(windows: SystemOverviewWindow[] | null): SystemOverview {
 let seq = 0;
 
 /** `overview` 缺省 = 第一份回答还没到；null = 旧节点（404）。 */
-function render(devices: Device[], overview?: SystemOverview | null): string {
+function render(
+  devices: Device[],
+  overview?: SystemOverview | null,
+  props?: Partial<NodeOverviewCardProps>
+): string {
   const queryClient = new QueryClient();
   queryClient.setQueryData(devicesQueryKey, { devices });
   if (overview !== undefined) queryClient.setQueryData(systemOverviewQueryKey, overview);
@@ -92,6 +96,7 @@ function render(devices: Device[], overview?: SystemOverview | null): string {
               connection={CONNECTION}
               link={{ label: '局域网', rttMs: 2 }}
               onDeviceSummary={() => undefined}
+              {...props}
             />
           </RuntimeProvider>
         </QueryClientProvider>
@@ -153,6 +158,26 @@ describe('NodeOverviewCard', () => {
     expect(html).toContain('data-testid="node-meters"');
     expect(html).toContain('data-slot="skeleton"');
     expect(html).not.toContain('未连接');
+  });
+
+  test('宿主的标签紧跟名称；没有主设备时标题行末尾换成宿主给的菜单', () => {
+    const slots = { tag: <i id="tag" />, menu: <i id="menu" /> };
+    const html = render([LOCAL], overviewOf([]), { slots });
+    expect(html).toMatch(/build-farm<\/a><i id="tag">/);
+    expect(html).not.toContain('id="menu"');
+    const bare = render([SSH], overviewOf([]), { slots });
+    expect(bare).toMatch(/build-farm<\/span><i id="tag">/);
+    expect(bare).toContain('id="menu"');
+  });
+
+  test('暂时连不上：内容保留，新建窗口禁用；没有概览数据时不出占位', () => {
+    const html = render([LOCAL], overviewOf([windowOf(1)]), { offline: true });
+    expect(html).toContain('data-testid="node-meters"');
+    expect(html).toContain('device-window-chip-local-1-@1"');
+    expect(html).toMatch(
+      /<button[^>]*disabled=""[^>]*data-testid="device-card-new-window-local-1"/
+    );
+    expect(render([LOCAL], undefined, { offline: true })).not.toContain('data-slot="skeleton"');
   });
 
   test('没有设备时给添加入口', () => {

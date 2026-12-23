@@ -28,6 +28,7 @@ import {
   loadBatchPlan,
   saveBatchPlan,
 } from './upgrade-batch-storage';
+import { upgradePhaseShortText, upgradePhaseText } from './upgrade-phase';
 import {
   RESTORE_CONCURRENCY,
   SILENT_UPGRADE_TOASTS,
@@ -51,7 +52,6 @@ import {
   runNodeUpgrade,
   transferProgressOf,
   upgradeErrorText,
-  upgradePhaseText,
   watchUpgrade,
 } from './use-node-upgrade';
 
@@ -1052,6 +1052,15 @@ describe('推包进度与预算', () => {
         totalBytes: 0,
       })
     ).toBe('nodes.upgrade.stateDownloadingSize:{"size":"1.0 KB"}');
+  });
+
+  test('短文案：总量已知时写百分比，未知时仍写已下载量', () => {
+    const short = (kind: 'push' | 'download', totalBytes: number) =>
+      upgradePhaseShortText(t, 'downloading', { kind, transferredBytes: 1024, totalBytes });
+    expect(short('push', 2275)).toBe('nodes.upgrade.statePushing:{"progress":"45%"}');
+    expect(short('download', 2048)).toBe('nodes.upgrade.stateDownloadingBytes:{"progress":"50%"}');
+    expect(short('download', 0)).toBe('nodes.upgrade.stateDownloadingSize:{"size":"1.0 KB"}');
+    expect(upgradePhaseShortText(t, 'restarting')).toBe('nodes.upgrade.stateRestarting');
   });
 
   /** 慢但在动的下载：字节一直在涨，看门狗按下载阶段预算重新计时，不能报未确认。 */

@@ -26,7 +26,7 @@
 
 import { classifyNodeLoginFailure } from '@/auth/login-failure-kind';
 import { type NodeRow, markLoggedOut } from '@/node/mesh-nodes';
-import { SELF_NODE_ID, formatBytesFixed, formatBytesPair } from '@vibeterm/api-client';
+import { SELF_NODE_ID } from '@vibeterm/api-client';
 import type { UpgradeStatus } from '@vibeterm/shared';
 import type { NodeUpgradeEntry, NodeUpgradePhase, UpgradeRunOutcome } from './types';
 import {
@@ -738,31 +738,4 @@ export function upgradeErrorText(t: Translate, code: string): string {
   if (key) return t(key);
   const pattern = RAW_ERROR_PATTERNS.find((row) => row.match.test(code));
   return pattern ? t(pattern.key) : code;
-}
-
-/** 阶段 → 按钮上的进度文案；静止阶段没有文案。 */
-export function upgradePhaseText(
-  t: Translate,
-  phase: NodeUpgradePhase,
-  transfer?: NodeUpgradeEntry['transfer']
-): string | null {
-  if (phase === 'downloading') return downloadingText(t, transfer);
-  if (phase === 'executing') return t('nodes.upgrade.stateExecuting');
-  if (phase === 'restarting' || phase === 'pending') return t('nodes.upgrade.stateRestarting');
-  return null;
-}
-
-/** 入口正在搬字节时摆出数量，比一个不动的「下载中」有信息量；总量未知就只摆已传量。 */
-function downloadingText(t: Translate, transfer?: NodeUpgradeEntry['transfer']): string {
-  if (!transfer) return t('nodes.upgrade.stateDownloading');
-  const pair = formatBytesPair(transfer.transferredBytes, transfer.totalBytes);
-  if (transfer.kind === 'push') return t('nodes.upgrade.statePushing', { progress: pair });
-  if (transfer.totalBytes > 0) return t('nodes.upgrade.stateDownloadingBytes', { progress: pair });
-  return t('nodes.upgrade.stateDownloadingSize', {
-    size: formatBytesFixed(transfer.transferredBytes),
-  });
-}
-
-export function isUpgradeBusy(phase: NodeUpgradePhase): boolean {
-  return phase !== 'idle' && phase !== 'done' && phase !== 'failed';
 }
