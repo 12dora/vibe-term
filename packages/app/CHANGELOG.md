@@ -1,4 +1,4 @@
-# 2.27.0
+# 2.28.0
 
 _2026-12-24_
 
@@ -6,15 +6,20 @@ _2026-12-24_
 
 ### New
 
-- The Devices page now shows every machine as a compact card with its CPU, memory and disk use, connection and latency. A dozen machines fit on one screen.
-- Each card lists the windows that are running. Click one to go straight to it, or click +N to see them all.
-- Search by machine or window name, and show only machines that are online or offline.
+- Upgrade a machine straight from its card on the Devices page, follow the progress there, or upgrade all of them with one button.
+- VibeTerm on a Mac can now start when the machine starts, before anyone logs in. Turn it on with `vibeterm autostart boot`.
 
 ### Improvements
 
-- Offline machines move to the bottom of the page and show when they were last online.
-- SSH devices appear on the card of the machine they belong to and can be connected from there.
-- Sorting and grouping are now in Organize mode, so cards no longer move by accident.
+- The two-step verification code is now asked for in a dialog after you click Sign in. A wrong code can be corrected right there.
+- If a machine cannot download an update itself, the update is now sent to it from the machine you are connected to.
+
+### Fixes
+
+- An upgrade now stops safely when the old version is still running, and your running service and data stay as they were.
+- An upgrade that fails half way brings the previous version back up on its own.
+- Changing your password no longer sends you to the sign-in page.
+- A failed sign-in to another machine no longer signs you out of the current one.
 
 ---
 
@@ -22,12 +27,17 @@ _2026-12-24_
 
 ### 新增
 
-- 「设备」页改为紧凑卡片，每台机器直接显示处理器、内存、磁盘占用，以及连接方式和延迟，十几台机器一屏看完。
-- 卡片上列出正在运行的窗口，点击即可进入，点「+N」查看全部。
-- 可按机器名或窗口名搜索，也可只看在线或离线的机器。
+- 可以直接在「设备」页的卡片上升级机器并查看进度，也可以一键升级全部。
+- Mac 上的 VibeTerm 支持开机即启动，无需先登录桌面。执行 `vibeterm autostart boot` 开启。
 
 ### 改进
 
-- 离线机器收到页面底部，并显示上次在线时间。
-- SSH 设备显示在所属机器的卡片上，可直接连接。
-- 排序和分组移到「整理」模式，平时不会误拖卡片。
+- 两步验证码改为点击「登录」后在弹框中输入，输错可当场重输。
+- 机器自己下载不了更新时，改由当前连接的机器把更新发送过去。
+
+### 修复
+
+- 旧版本仍在运行时，升级会安全中止，正在运行的服务和数据保持原样。
+- 升级中途失败时，会自动恢复并启动原来的版本。
+- 修改密码后不再跳到登录页。
+- 登录其他机器失败时，不再退出当前机器的登录。
