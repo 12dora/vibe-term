@@ -382,18 +382,18 @@ describe('finishPasswordChange', () => {
     expect(feedback).toEqual({ tone: 'ok', text: 'auth.security.changePasswordDone' });
   });
 
-  test('重新登录没成功：旧会话已被服务端撤销，清掉本地那份并回登录页', async () => {
+  test('重新登录没成功：清理已在会话替换里做完，这里不再清，只回登录页', async () => {
     resumed.mockImplementation(async () => ({ ok: false, code: 'BAD_SIGNATURE' }));
     const feedback = await finish();
-    expect(cleared).toHaveBeenCalledTimes(1);
+    expect(cleared).not.toHaveBeenCalled();
     expect(toLogin).toHaveBeenCalledTimes(1);
     expect(feedback).toEqual({ tone: 'notice', text: 'auth.security.changePasswordSignIn' });
   });
 
-  test('重新登录过程中抛异常也只当作没接上：同样清会话回登录页，不报成改密失败', async () => {
+  test('重新登录过程中抛异常也只当作没接上：同样回登录页，不报成改密失败', async () => {
     resumed.mockImplementation(() => Promise.reject(new Error('argon2 out of memory')));
     const feedback = await finish();
-    expect(cleared).toHaveBeenCalledTimes(1);
+    expect(cleared).not.toHaveBeenCalled();
     expect(toLogin).toHaveBeenCalledTimes(1);
     expect(feedback).toEqual({ tone: 'notice', text: 'auth.security.changePasswordSignIn' });
   });
@@ -440,10 +440,10 @@ describe('finishPasswordChange', () => {
     expect(resumedArgs().hasTotp).toBe(true);
   });
 
-  test('验证码不对：重新登录被拒，清会话回登录页重新输入', async () => {
+  test('验证码不对：重新登录被拒，回登录页重新输入', async () => {
     resumed.mockImplementation(async () => ({ ok: false, code: 'TOTP_INVALID' }));
     const feedback = await finish({ totpEnabled: true, totpCode: '000000' });
-    expect(cleared).toHaveBeenCalledTimes(1);
+    expect(cleared).not.toHaveBeenCalled();
     expect(toLogin).toHaveBeenCalledTimes(1);
     expect(feedback).toEqual({ tone: 'notice', text: 'auth.security.changePasswordSignIn' });
   });

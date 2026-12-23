@@ -30,22 +30,21 @@ export interface LoginFlowInput {
   clearPassword: () => void;
 }
 
-/** 登录页是否还挂着；返回的函数引用不变，可以交给跑到一半的登录随时查。 */
-function useActive(): () => boolean {
-  const mounted = useRef(false);
+/** 登录页挂着期间有效、离开即中止的 signal。 */
+function usePageSignal(): () => AbortSignal {
+  const controller = useRef<AbortController | null>(null);
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
+    const own = new AbortController();
+    controller.current = own;
+    return () => own.abort();
   }, []);
-  return useCallback(() => mounted.current, []);
+  return useCallback(() => controller.current?.signal ?? AbortSignal.abort(), []);
 }
 
 /** 忙碌态、阶段与页面上那行错误，外加一次登录结果的收尾。 */
 function useLoginStatus(mode: AuthModeResponse, targetNode: string | null) {
   const { t } = useTranslation();
-  const active = useActive();
+  const pageSignal = usePageSignal();
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState<string | null>(null);
@@ -71,13 +70,13 @@ function useLoginStatus(mode: AuthModeResponse, targetNode: string | null) {
       setPhase('done');
       return;
     }
-    await clearRejectedSession(result.code, targetNode, active);
+    await clearRejectedSession(result.code, targetNode, pageSignal());
     setError(messageOf(result, method));
     setPhase('idle');
   };
 
   return {
-    active,
+    pageSignal,
     busy,
     phase,
     error,
@@ -90,7 +89,7 @@ function useLoginStatus(mode: AuthModeResponse, targetNode: string | null) {
 }
 
 /** 等验证码的那次登录：只放 ref（里面握着 seed），离开页面即清零；派生期间离开的也不留。 */
-function usePendingTotpLogin(active: () => boolean) {
+function usePendingTotpLogin(pageSignal: () => AbortSignal) {
   const pending = useRef<TotpLogin | null>(null);
   const discard = useCallback(() => {
     pending.current?.discard();
@@ -98,8 +97,8 @@ function usePendingTotpLogin(active: () => boolean) {
   }, []);
   useEffect(() => discard, [discard]);
   const hold = (login: TotpLogin): boolean => {
-    if (active()) pending.current = login;
-    else login.discard();
+    if (pageSignal().aborted) login.discard();
+    else pending.current = login;
     return pending.current === login;
   };
   return { pending, hold, discard };
@@ -107,7 +106,7 @@ function usePendingTotpLogin(active: () => boolean) {
 
 /** 两步验证这一步：对话框的开合、验证码被拒后的重试，以及 seed 的去留。 */
 function useTotpStep(status: ReturnType<typeof useLoginStatus>, clearPassword: () => void) {
-  const { pending, hold, discard } = usePendingTotpLogin(status.active);
+  const { pending, hold, discard } = usePendingTotpLogin(status.pageSignal);
   const [open, setOpen] = useState(false);
   const [rejection, setRejection] = useState<{ text: string } | null>(null);
 
@@ -163,24 +162,30 @@ function useTotpStep(status: ReturnType<typeof useLoginStatus>, clearPassword: (
  * 没有 `?node=` 时**只登录本机**：成功即跳转，其余节点等用户真的要用它时由
  * `ensureNodeLogin()` 静默登录（`/n/:id` 路由或侧边栏展开）。
  */
-async function loginToTarget(targetNode: string | null, api: AuthApi): Promise<LoginNodeResult> {
-  if (!targetNode) return loginSelf({ api, allowPasskeyPrompt: true });
-  const result = await ensureNodeLogin(targetNode, { api, allowPasskeyPrompt: true });
+async function loginToTarget(
+  targetNode: string | null,
+  api: AuthApi,
+  signal: AbortSignal
+): Promise<LoginNodeResult> {
+  const opts = { api, allowPasskeyPrompt: true, signal };
+  if (!targetNode) return loginSelf(opts);
+  const result = await ensureNodeLogin(targetNode, opts);
   clearTotpCode();
   return result;
 }
 
 /** 单独成函数：等验证码期间它一直被握着，不能连带握住表单作用域里的明文密码。 */
 function targetLogin(
-  active: () => boolean,
+  pageSignal: () => AbortSignal,
   setPhase: (phase: Phase) => void,
   targetNode: string | null,
   api: AuthApi
 ): () => Promise<LoginNodeResult> {
   return async () => {
-    if (!active()) return { ok: false, code: 'NO_SESSION_KEY' };
+    const signal = pageSignal();
+    if (signal.aborted) return { ok: false, code: 'NO_SESSION_KEY' };
     setPhase('signingIn');
-    return loginToTarget(targetNode, api);
+    return loginToTarget(targetNode, api, signal);
   };
 }
 
@@ -189,7 +194,7 @@ export function useLoginFlow(input: LoginFlowInput) {
   const status = useLoginStatus(mode, targetNode);
   const totpStep = useTotpStep(status, clearPassword);
 
-  const loginTarget = targetLogin(status.active, status.setPhase, targetNode, api);
+  const loginTarget = targetLogin(status.pageSignal, status.setPhase, targetNode, api);
 
   const submitPassword = () => {
     if (status.busy) return;
@@ -211,7 +216,7 @@ export function useLoginFlow(input: LoginFlowInput) {
         totpStep.ask(await prepareTotpLogin({ ...credentials, mode, login: loginTarget }));
         return;
       }
-      const result = await attemptLogin(status.active, async () => {
+      const result = await attemptLogin(status.pageSignal(), async () => {
         await establishSessionFromPassword({
           ...credentials,
           entryNodeId: mode.nodeId,
@@ -238,7 +243,7 @@ export function useLoginFlow(input: LoginFlowInput) {
     if (blocked) return;
     void status.run(async () => {
       // 仪式没做成（取消等）时为 null，文案已由 `runPasskeyLogin()` 给出。
-      const result = await attemptLogin(status.active, () =>
+      const result = await attemptLogin(status.pageSignal(), () =>
         runPasskeyLogin({
           mode,
           uid: resolveLoginUid(mode, username),

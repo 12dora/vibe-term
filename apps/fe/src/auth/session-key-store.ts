@@ -274,8 +274,7 @@ function persistSession(secrets: SessionKeySecrets): Promise<boolean> {
 /**
  * 接管一份新会话的所有权：旧会话就地清零，之后由 `clearSessionKey()` 负责清零新的。
  *
- * 两阶段替换（`replaceSessionKey()`）期间**一个字节都不写盘**：那时新会话还没被接受，
- * 盘上必须原样留着旧那条，由 `replaceSessionKey()` 在接受之后统一提交。
+ * 两阶段替换期间**一个字节都不写盘**，由 `replaceSessionKey()` 在接受之后统一提交。
  */
 export function adoptSessionSecrets(secrets: SessionKeySecrets): SessionKeyInfo {
   generation += 1;
@@ -383,6 +382,7 @@ interface EnsureNodeLoginOptions {
   allowPasskeyPrompt?: boolean;
   /** 已在途的 challenge，与钥恢复 / 登录 chunk 并行发起。 */
   challenge?: Promise<AuthChallengeResponse>;
+  signal?: AbortSignal;
 }
 
 /** 每个 node 同时只允许一次登录请求在途，重复调用共享同一个 Promise。 */

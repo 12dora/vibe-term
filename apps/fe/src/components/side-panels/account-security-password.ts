@@ -163,9 +163,12 @@ export async function finishPasswordChange(
       ...(metaKey ? { metaKey } : {}),
     };
   }
-  // 清盘要等删完再跳：否则新 document 会把这份已撤销的会话钥恢复出来，登录页又被弹回。
-  await clearSessionKey();
-  clearLocalDeviceCaches();
+  // 重登失败的清理已在会话替换里做完；这里只管压根没试的那种。清盘要等删完再跳：
+  // 否则新 document 会把这份已撤销的会话钥恢复出来，登录页又被弹回。
+  if (input.follow === 'sign-in') {
+    await clearSessionKey();
+    clearLocalDeviceCaches();
+  }
   (input.toLogin ?? redirectToLogin)();
   return { tone: 'notice', text: input.t('auth.security.changePasswordSignIn') };
 }

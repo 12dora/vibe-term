@@ -7,7 +7,13 @@
 //   * `POP_REQUIRED` / `POP_INVALID`：能签名时不派发事件；无法签名时，ApiClient 已将
 //     转发请求的拒绝归为 NODE_LOGIN_REQUIRED，入口自身仍按全局 401 处理。
 
-import { type ResponseHook, addResponseHook, classifyPopRejection, urlPathname } from '../client';
+import {
+  type ResponseHook,
+  addResponseHook,
+  classifyPopRejection,
+  nextSequence,
+  urlPathname,
+} from '../client';
 import { SELF_NODE_ID, parseNodeIdFromPath } from '../node-url';
 import { NODE_LOGIN_REQUIRED } from './types';
 
@@ -118,18 +124,18 @@ function isLoginCeremonyPath(path: string): boolean {
   return LOGIN_CEREMONY_PATHS.has(urlPathname(path).replace(/^\/n\/[^/]+/, ''));
 }
 
-/** nodeId → 当前会话绑定装上的时刻，与 `ResponseHookContext.startedAt` 同一时钟；只在内存。 */
+/** nodeId → 当前会话绑定装上时的序号，与 `ResponseHookContext.sentSeq` 同一计数；只在内存。 */
 const boundAt = new Map<string, number>();
 
 /** 登录成功、新的会话绑定装上时调用：在此之前发出的请求，迟到的 401 说的是上一份会话。 */
 export function noteSessionBound(nodeId: string): void {
-  boundAt.set(nodeId, performance.now());
+  boundAt.set(nodeId, nextSequence());
 }
 
-/** 没有装上时刻（从盘上恢复的绑定）或没有发起时刻（WS 关闭）时一律按真的失效处理。 */
-function isSuperseded(nodeId: string, startedAt: number | undefined): boolean {
+/** 绑定没有序号（从盘上恢复的）或请求没有序号（WS 关闭）时一律按真的失效处理。 */
+function isSuperseded(nodeId: string, sentSeq: number | undefined): boolean {
   const bound = boundAt.get(nodeId);
-  return bound !== undefined && startedAt !== undefined && startedAt < bound;
+  return bound !== undefined && sentSeq !== undefined && sentSeq < bound;
 }
 
 type ErrorBody = { code?: unknown; nodeId?: unknown };
@@ -168,7 +174,7 @@ function warnForeignNodeId(claimed: string, urlNodeId: string, path: string): vo
 export async function handleUnauthorized(
   res: Response,
   path: string,
-  startedAt?: number
+  sentSeq?: number
 ): Promise<void> {
   // 登录仪式自身的 401：这次尝试的结论归调用方处理，绝不能当成「当前会话失效」。
   if (isLoginCeremonyPath(path)) return;
@@ -181,7 +187,7 @@ export async function handleUnauthorized(
   }
   const loginRequired = body.code === NODE_LOGIN_REQUIRED;
   const nodeId = loginRequired ? resolveNodeLoginTarget(body.nodeId, path) : nodeIdFromPath(path);
-  if (isSuperseded(nodeId, startedAt)) return;
+  if (isSuperseded(nodeId, sentSeq)) return;
   if (loginRequired) {
     emit({ nodeId, scope: 'node', path });
     return;
@@ -213,7 +219,7 @@ export const sessionResponseHook: ResponseHook = (res, ctx) => {
   if (res.status !== 401) return;
   // 必须用 pathname（含 baseUrl）而不是调用方相对 path，否则 node runtime 的 401 会被
   // 当成 entry 自身未登录，把整页踢去登录页。
-  void handleUnauthorized(res, ctx.pathname, ctx.startedAt);
+  void handleUnauthorized(res, ctx.pathname, ctx.sentSeq);
 };
 
 let uninstall: (() => void) | null = null;

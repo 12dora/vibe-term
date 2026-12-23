@@ -537,8 +537,12 @@ async function waitForRemotePasskeyReplication(): Promise<void> {
   try {
     const url = meshUrl(state, `/n/${state.remoteNodeId}/api/auth/mode`);
     const secondFactorOn = async () => {
-      const res = await probe.get(url).catch(() => null);
-      return res?.ok() ? (await res.json()).passkeySecondFactor : undefined;
+      try {
+        const res = await probe.get(url);
+        return res.ok() ? (await res.json()).passkeySecondFactor : undefined;
+      } catch {
+        return undefined;
+      }
     };
     await expect
       .poll(secondFactorOn, {

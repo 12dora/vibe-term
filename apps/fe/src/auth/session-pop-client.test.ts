@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import {
   ApiClient,
   clearResponseHooks,
@@ -460,6 +460,36 @@ describe('401 与绑定的先后', () => {
     await login('self');
     const release = await heldUnauthorized();
     await release();
+    expect(popNodeIds()).toEqual([]);
+    expect(navigated).toHaveLength(1);
+  });
+
+  test('只看先后不看时钟：时钟停在同一刻，迟到的 401 仍然不算数', async () => {
+    const clock = spyOn(performance, 'now').mockReturnValue(1);
+    try {
+      await login('self');
+      const release = await heldUnauthorized();
+      await login('self', (await otherSecrets()).secrets);
+      await release();
+      expect(popNodeIds()).toEqual(['self']);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test('绑定换新后重签重发的那次 401：按最后一次发送算，照常摘掉绑定', async () => {
+    await login('self');
+    const other = await otherSecrets();
+    let sends = 0;
+    const client = new ApiClient('', async () => {
+      sends += 1;
+      if (sends > 1) return new Response('{"code":"UNAUTHORIZED"}', { status: 401 });
+      await login('self', other.secrets);
+      return new Response('{"code":"POP_INVALID"}', { status: 401 });
+    });
+    await client.fetch('/api/devices');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(sends).toBe(2);
     expect(popNodeIds()).toEqual([]);
     expect(navigated).toHaveLength(1);
   });

@@ -9,11 +9,12 @@ import {
 } from '@/auth/session-key-store';
 import type { LoginNodeResult } from '@/auth/session-key-types';
 import { establishSessionFromSeed } from '@/auth/session-login';
+import { popKeys, popNodeIds, popNodes } from '@/auth/session-pop-client';
 import { attemptLogin, clearRejectedSession } from './login-attempt';
 
 const NODE_B = '0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b';
-const mounted = () => true;
-const left = () => false;
+const mounted = new AbortController().signal;
+const left = AbortSignal.abort();
 
 /** 用不同的 `uid` 区分是哪一次建的会话。 */
 function establish(uid: string) {
@@ -25,8 +26,8 @@ function establish(uid: string) {
   });
 }
 
-const attempt = (active: () => boolean, uid: string, result: LoginNodeResult) =>
-  attemptLogin(active, async () => {
+const attempt = (signal: AbortSignal, uid: string, result: LoginNodeResult) =>
+  attemptLogin(signal, async () => {
     await establish(uid);
     return result;
   });
@@ -77,15 +78,12 @@ describe('attemptLogin', () => {
 
   test('跑到一半离开：不接管会话，也不影响后一次登录', async () => {
     await establish('old');
-    let active = true;
-    const first = attemptLogin(
-      () => active,
-      async () => {
-        await establish('abandoned');
-        active = false;
-        return { ok: true };
-      }
-    );
+    const page = new AbortController();
+    const first = attemptLogin(page.signal, async () => {
+      await establish('abandoned');
+      page.abort();
+      return { ok: true };
+    });
     const second = attemptLogin(mounted, async () => {
       // 前一次已经落定：装回来的是原有会话，不是它半路建的那份。
       expect(getSessionKey()?.uid).toBe('old');
@@ -102,6 +100,29 @@ describe('clearRejectedSession', () => {
     await establish('old');
     await clearRejectedSession('INVALID_CREDENTIALS', null, mounted);
     expect(getSessionKey()).toBeNull();
+  });
+
+  /** 会话钥没落盘（TOTP 登录后刷新）、只剩入口的 PoP 绑定。 */
+  function bindEntry(expiresAt: number) {
+    popKeys.set('pk', {
+      key: {} as CryptoKey,
+      sessPk: new Uint8Array(32),
+      leases: 0,
+      persisted: Promise.resolve(true),
+    });
+    popNodes.set('self', { pk: 'pk', expiresAt });
+  }
+
+  test('登录别的节点被拒：只剩入口的 PoP 绑定也算有会话，绑定留着', async () => {
+    bindEntry(Date.now() + 60_000);
+    await clearRejectedSession('PASSKEY_INVALID', NODE_B, mounted);
+    expect(popNodeIds()).toEqual(['self']);
+  });
+
+  test('登录别的节点被拒：会话钥与有效绑定都没有，照旧整个清掉', async () => {
+    bindEntry(Date.now() - 1);
+    await clearRejectedSession('PASSKEY_INVALID', NODE_B, mounted);
+    expect(popNodes.size).toBe(0);
   });
 
   test('不是凭证问题什么都不清', async () => {

@@ -168,26 +168,32 @@ export async function establishSessionFromPassword(
   return establishSessionFromSeed(await derivePasswordSeed(opts.password, opts.kdfParams), opts);
 }
 
-interface ResumeAfterPasswordChangeOptions extends EstablishFromPasswordOptions {
-  api?: AuthApi;
-}
-
 /**
  * 改密（`rotate-root` / `rotate-root-keep`）之后接回会话：用新密码、新 kdf 参数与新 root_epoch
  * 重建 delegation，再登录一次 entry 换新的入口 cookie。
  *
  * 顺序不能反——记录追加成功之前服务端只认旧根钥，新 delegation 一定验不过。整段走
  * `replaceSessionKey()`：替换期间压住 401 触发的登录页跳转，新会话被接受才落盘。改密已让服务端撤销
- * 全部会话，失败时装回的旧会话同样是废的，由调用方清掉并回登录页（见 `finishPasswordChange`）。
+ * 全部会话，所以没接上就在替换**落定之前**全部清掉：等落定再清，会把排在后面的那次登录一起作废。
  */
 export async function resumeSessionAfterPasswordChange(
-  opts: ResumeAfterPasswordChangeOptions
+  opts: EstablishFromPasswordOptions
 ): Promise<LoginNodeResult> {
   return replaceSessionKey(
     async () => {
-      await establishSessionFromPassword(opts);
-      // 改密后重新登录同样要过通行密钥二次验证：`rotate-root-keep` 不会删掉已注册的通行密钥。
-      return await loginSelf({ api: opts.api ?? defaultAuthApi, allowPasskeyPrompt: true });
+      let resumed = false;
+      try {
+        await establishSessionFromPassword(opts);
+        // 改密后重新登录同样要过通行密钥二次验证：`rotate-root-keep` 不会删掉已注册的通行密钥。
+        const result = await loginSelf({ api: opts.api, allowPasskeyPrompt: true });
+        resumed = result.ok;
+        return result;
+      } finally {
+        if (!resumed) {
+          await clearSessionKey();
+          clearLocalDeviceCaches();
+        }
+      }
     },
     (result) => result.ok
   );
@@ -287,6 +293,8 @@ interface LoginToNodeOptions {
   allowPasskeyPrompt?: boolean;
   /** 已在途的 challenge（与钥恢复 / 登录 chunk 并行）。重试必须另取。 */
   challenge?: Promise<AuthChallengeResponse>;
+  /** 这次登录已被放弃（离开登录页）时中止：收掉补做的仪式，也不再重发登录。 */
+  signal?: AbortSignal;
 }
 
 /** self bootstrap 登录时用过的 nodePk，登录后必须与 mesh 列表里的公钥核对。 */
@@ -325,6 +333,7 @@ async function retryLoginWithPasskey(
     session: SessionKeyInfo;
     secrets: SessionKeySecrets;
     allowPasskeyPrompt?: boolean;
+    signal?: AbortSignal;
     attempt: () => Promise<LoginNodeResult>;
   }
 ): Promise<LoginNodeResult> {
@@ -335,7 +344,9 @@ async function retryLoginWithPasskey(
       api: args.api,
       uid: args.session.uid,
       delegationBytes: args.secrets.delegationBytes,
+      signal: args.signal,
     });
+    if (args.signal?.aborted) return first;
     if (!passkey) return { ok: false, code: 'NO_PASSKEY_FOR_ORIGIN' };
     setPasskeyAssertion(passkey.credentialId, passkey.sig);
   } catch (err) {
@@ -357,6 +368,7 @@ export async function loginToNode(
     selfBootstrap,
     allowPasskeyPrompt,
     challenge,
+    signal,
   }: LoginToNodeOptions = {}
 ): Promise<LoginNodeResult> {
   const session = getSessionKey();
@@ -380,6 +392,7 @@ export async function loginToNode(
     session,
     secrets,
     allowPasskeyPrompt,
+    signal,
     attempt,
   });
 }
@@ -444,11 +457,7 @@ async function signAndLogin(args: {
   return result.ok ? { ok: true } : withRetryAfter({ ok: false, code: result.code }, result);
 }
 
-interface LoginSelfOptions {
-  api?: AuthApi;
-  /** 用户主动发起的登录：允许在 `PASSKEY_REQUIRED` 时当场补一次通行密钥仪式。 */
-  allowPasskeyPrompt?: boolean;
-}
+type LoginSelfOptions = Pick<LoginToNodeOptions, 'api' | 'allowPasskeyPrompt' | 'signal'>;
 
 /**
  * 只登录 entry 自身（`self`），登录成功即可进入本机 UI。
@@ -461,11 +470,7 @@ interface LoginSelfOptions {
  */
 export async function loginSelf(opts: LoginSelfOptions = {}): Promise<LoginNodeResult> {
   const api = opts.api ?? defaultAuthApi;
-  const selfResult = await loginToNode(SELF_NODE_ID, {
-    api,
-    selfBootstrap: true,
-    allowPasskeyPrompt: opts.allowPasskeyPrompt,
-  });
+  const selfResult = await loginToNode(SELF_NODE_ID, { ...opts, api, selfBootstrap: true });
   if (!selfResult.ok) {
     clearTotpCode();
     return selfResult;

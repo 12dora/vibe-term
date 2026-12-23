@@ -59,8 +59,16 @@ export interface ResponseHookContext {
   path: string;
   url: string;
   pathname: string;
-  /** 请求发起时刻（`performance.now()`），据此认出会话换新之前发出的请求。 */
-  startedAt: number;
+  /** 最后一次实际发送（含重签重发）的序号，据此认出会话换新之前发出的请求。 */
+  sentSeq: number;
+}
+
+let sequence = 0;
+
+/** 请求发送与会话绑定共用的单调序号：只比先后，不看时钟。 */
+export function nextSequence(): number {
+  sequence += 1;
+  return sequence;
 }
 
 /**
@@ -246,8 +254,9 @@ export class ApiClient {
     // 每次调用时读取 globalThis.fetch，禁止在模块加载或构造时捕获。
     const method = request.method ?? 'GET';
     const replayable = isReplayableBody(request.body);
-    return this.dispatch(path, { method, purpose }, () =>
+    return this.dispatch(path, { method, purpose }, (markSent) =>
       sendSigned(method, url, replayable, (pop) => {
+        markSent();
         const signed =
           pop === null ? nextInit : { ...nextInit, headers: withPopHeader(nextInit.headers, pop) };
         return this.transport ? this.transport(url, signed) : globalThis.fetch(url, signed);
@@ -268,14 +277,15 @@ export class ApiClient {
     if (!Xhr) return this.uploadViaFetch(path, init);
     const url = this.url(path);
     const meta: RequestMeta = { method: init.method ?? 'POST', purpose: init.purpose };
-    return this.dispatch(path, meta, () =>
-      sendSigned(meta.method, url, true, (pop) =>
-        xhrUpload(
+    return this.dispatch(path, meta, (markSent) =>
+      sendSigned(meta.method, url, true, (pop) => {
+        markSent();
+        return xhrUpload(
           Xhr,
           url,
           pop === null ? init : { ...init, headers: { ...init.headers, [POP_HEADER]: pop } }
-        )
-      )
+        );
+      })
     );
   }
 
@@ -290,7 +300,7 @@ export class ApiClient {
   private dispatch(
     path: string,
     meta: RequestMeta,
-    send: () => Promise<Response>
+    send: (markSent: () => void) => Promise<Response>
   ): Promise<Response> {
     try {
       this.gate?.admit?.(meta);
@@ -299,12 +309,16 @@ export class ApiClient {
     }
     const url = this.url(path);
     const started = performance.now();
-    return send().then(
+    let sentSeq = 0;
+    const markSent = () => {
+      sentSeq = nextSequence();
+    };
+    return send(markSent).then(
       (res) => {
         this.gate?.onResponse?.(res, meta);
         this.noteLatency(performance.now() - started);
         if (responseHooks.size > 0) {
-          runResponseHooks(res, { path, url, pathname: urlPathname(url), startedAt: started });
+          runResponseHooks(res, { path, url, pathname: urlPathname(url), sentSeq });
         }
         return res;
       },

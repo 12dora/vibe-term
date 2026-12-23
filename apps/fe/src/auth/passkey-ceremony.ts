@@ -5,7 +5,6 @@ import type {
   AuthApi,
   AuthenticationResponseJSON,
   PasskeySummary,
-  PublicKeyCredentialRequestOptionsJSON,
 } from '@vibeterm/api-client/auth/index';
 import { startAuthentication } from '@vibeterm/api-client/auth/index';
 import type { Delegation } from '@vibeterm/shared/auth';
@@ -22,14 +21,10 @@ import { selectPasskeyCredential } from './passkey-credential-select';
  * WebAuthn 断言仪式。真实实现来自 `@vibeterm/api-client`，测试用 `setPasskeyCeremonyForTest()`
  * 换掉——bun 里没有认证器，没有这个接缝就只能测失败路径。
  */
-let passkeyCeremony: (
-  options: PublicKeyCredentialRequestOptionsJSON
-) => Promise<AuthenticationResponseJSON> = startAuthentication;
+let passkeyCeremony: typeof startAuthentication = startAuthentication;
 
 /** 仅测试使用：替换 WebAuthn 断言仪式，不传则还原成真实实现。 */
-export function setPasskeyCeremonyForTest(
-  fn?: (options: PublicKeyCredentialRequestOptionsJSON) => Promise<AuthenticationResponseJSON>
-): void {
+export function setPasskeyCeremonyForTest(fn?: typeof startAuthentication): void {
   passkeyCeremony = fn ?? startAuthentication;
 }
 
@@ -165,6 +160,7 @@ export async function runPasskeySecondFactor(args: {
   delegationBytes: Uint8Array;
   origin?: string;
   onPrompt?: () => void;
+  signal?: AbortSignal;
 }): Promise<PasskeySecondFactor | null> {
   const options = await args.api
     .passkeyLoginOptions(args.uid, encodeBase64url(args.delegationBytes))
@@ -183,6 +179,6 @@ export async function runPasskeySecondFactor(args: {
     selection.kind === 'bind' ? [{ id: selection.credentialId }] : selection.allowCredentials;
 
   args.onPrompt?.();
-  const assertion = await passkeyCeremony({ ...options, allowCredentials });
+  const assertion = await passkeyCeremony({ ...options, allowCredentials }, args.signal);
   return { credentialId: assertion.id, sig: assertionBytes(assertion) };
 }

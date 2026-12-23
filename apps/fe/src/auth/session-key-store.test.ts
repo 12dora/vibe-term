@@ -549,9 +549,8 @@ describe('resumeSessionAfterPasswordChange', () => {
     expect(getSessionKey()?.hasTotp).toBe(true);
   }, 20000);
 
-  test('验证码不对：node 拒绝这次登录，手上那份旧会话原样留着', async () => {
+  test('验证码不对：node 拒绝这次登录，已被撤销的旧会话一起清掉', async () => {
     await establishRoot({ hasTotp: true, totpCode: '111111' });
-    const oldIssuedAt = getSessionKey()?.issuedAt as number;
     const { api } = mockApi({ loginStatus: () => 401, loginErrorCode: 'TOTP_INVALID' });
 
     const result = await resumeSessionAfterPasswordChange({
@@ -566,13 +565,11 @@ describe('resumeSessionAfterPasswordChange', () => {
     });
 
     expect(result).toEqual({ ok: false, code: 'TOTP_INVALID' });
-    expect(getSessionKey()?.issuedAt).toBe(oldIssuedAt);
-    expect(getSessionKey()?.hasTotp).toBe(true);
+    expect(getSessionKey()).toBeNull();
   }, 20000);
 
-  test('开了 TOTP 却没给码：TOTP_REQUIRED，一个请求都不发，旧会话不动', async () => {
+  test('开了 TOTP 却没给码：TOTP_REQUIRED，一个请求都不发，旧会话清掉', async () => {
     await establishRoot({ hasTotp: true, totpCode: '111111' });
-    const oldIssuedAt = getSessionKey()?.issuedAt as number;
     const { api, captured } = mockApi({});
 
     const result = await resumeSessionAfterPasswordChange({
@@ -588,7 +585,7 @@ describe('resumeSessionAfterPasswordChange', () => {
     expect(result).toEqual({ ok: false, code: 'TOTP_REQUIRED' });
     expect(captured.challengeCalls).toHaveLength(0);
     expect(captured.loginCalls).toHaveLength(0);
-    expect(getSessionKey()?.issuedAt).toBe(oldIssuedAt);
+    expect(getSessionKey()).toBeNull();
   }, 20000);
 
   test('entry 公钥被掉包：整次替换作废，旧会话也不留下', async () => {
@@ -610,12 +607,11 @@ describe('resumeSessionAfterPasswordChange', () => {
     expect(getSessionKey()).toBeNull();
   }, 20000);
 
-  test('重新登录失败时旧会话仍在，用户不被踢回登录页', async () => {
+  test('重新登录失败：清理在落定之前做完，等在后面的那次登录不受影响', async () => {
     await establishRoot();
-    const oldIssuedAt = getSessionKey()?.issuedAt as number;
     const { api } = mockApi({ loginStatus: () => 401 });
 
-    const result = await resumeSessionAfterPasswordChange({
+    const resuming = resumeSessionAfterPasswordChange({
       api,
       uid: UID,
       password: 'new-secret',
@@ -630,8 +626,15 @@ describe('resumeSessionAfterPasswordChange', () => {
       hasTotp: false,
     });
 
-    expect(result).toEqual({ ok: false, code: 'BAD_SIGNATURE' });
-    expect(getSessionKey()?.issuedAt).toBe(oldIssuedAt);
+    const later = replaceSessionKey(async () => {
+      expect(getSessionKey()).toBeNull();
+      await establishRoot();
+      return true;
+    }, Boolean);
+
+    expect(await resuming).toEqual({ ok: false, code: 'BAD_SIGNATURE' });
+    await later;
+    expect(hasSessionKey()).toBe(true);
   }, 20000);
 });
 
@@ -1664,6 +1667,32 @@ describe('密码登录的通行密钥二次验证', () => {
     expect(ceremonies).toBe(0);
     expect(backend.loginBodies).toHaveLength(1);
     expect(hasSessionKey()).toBe(true);
+  });
+
+  test('补做仪式期间登录已被放弃：signal 交给仪式，做完也不再重发登录', async () => {
+    await establishRoot();
+    const backend = secondFactorApi({
+      loginCode: (call) => (call === 1 ? 'PASSKEY_REQUIRED' : undefined),
+    });
+    const page = new AbortController();
+    let received: AbortSignal | undefined;
+    setPasskeyCeremonyForTest(async (_options, signal) => {
+      received = signal;
+      page.abort();
+      return fakeAssertion(CRED_A);
+    });
+
+    const result = await loginToNode(SELF_NODE_ID, {
+      api: backend.api,
+      selfBootstrap: true,
+      allowPasskeyPrompt: true,
+      signal: page.signal,
+    });
+
+    expect(result.ok).toBe(false);
+    expect(received).toBe(page.signal);
+    expect(backend.loginBodies).toHaveLength(1);
+    expect(readSessionSecrets()?.passkeySig).toBeNull();
   });
 
   test('用户取消补做的仪式：交回 PASSKEY_ABORTED，不是一句「登录失败」', async () => {
