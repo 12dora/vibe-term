@@ -163,7 +163,7 @@ function PrimaryActions({
 
 function PrimaryDeviceCard({ title, children, ...props }: PrimaryDeviceProps) {
   const { device, facts, connection, system } = props;
-  const launch = useDeviceLaunch(device.id, connection);
+  const launch = useDeviceLaunch(device.id, connection, facts.offline);
   const status = useDeviceConnectionStatus(connection, device.id);
   const troubled = facts.offline || status === 'error' || status === 'reconnecting';
   return (

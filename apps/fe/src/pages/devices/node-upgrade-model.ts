@@ -7,6 +7,7 @@ import { type Translate, isAtLatest, isBatchEligible } from '@/node/upgrade/upgr
 import {
   canCancelUpgrade,
   isUpgradeBusy,
+  upgradePhaseLabel,
   upgradePhaseShortText,
   upgradePhaseText,
 } from '@/node/upgrade/upgrade-phase';
@@ -72,10 +73,10 @@ export function upgradeAnnouncements(
   t: Translate
 ): { id: string; text: string }[] {
   return rows.flatMap(({ id, name, version }) => {
-    const { phase } = upgrade.entryOf(id);
+    const { phase, transfer } = upgrade.entryOf(id);
     const failed =
       phase === 'failed' && !isAtLatest(version, upgrade.latest?.latestVersion ?? null);
-    const text = failed ? t('nodes.upgrade.failedTag') : upgradePhaseText(t, phase);
+    const text = failed ? t('nodes.upgrade.failedTag') : upgradePhaseLabel(t, phase, transfer);
     return text ? [{ id, text: `${name} ${text}` }] : [];
   });
 }

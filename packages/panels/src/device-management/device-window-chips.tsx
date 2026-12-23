@@ -8,11 +8,11 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@vibeterm
 import { Skeleton } from '@vibeterm/ui/skeleton';
 import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
 import { type DeviceConnectionAdapter, useDeviceConnectionStatus } from '../device-connection';
 import { DeviceStatusBadge } from '../device-status-badge';
 import { useDeviceWindows } from '../device-tree/device-tree-selectors';
 import { DeviceCardConnectToggle } from './device-card-connect-toggle';
+import { DeviceLink } from './device-link';
 import { type DeviceWindowRow, chipWindows, resolveWindowRows } from './device-overview-model';
 import type { DeviceLaunch } from './use-device-launch';
 
@@ -82,7 +82,7 @@ export function WindowList({
   return (
     <div className="flex min-w-0 flex-col">
       {rows.map((row) => (
-        <Link
+        <DeviceLink
           key={row.id}
           {...launch.windowLink(row)}
           data-testid={`device-window-${deviceId}-${row.id}`}
@@ -93,7 +93,7 @@ export function WindowList({
           <span className="ml-auto min-w-0 truncate font-mono text-xs text-muted-foreground">
             {row.detail}
           </span>
-        </Link>
+        </DeviceLink>
       ))}
     </div>
   );
@@ -165,7 +165,7 @@ export function DeviceWindowChips({
   return (
     <div className={CHIP_ROW_CLASS} data-testid={`device-windows-${device.id}`}>
       {chips.map((row) => (
-        <Link
+        <DeviceLink
           key={row.id}
           {...launch.windowLink(row)}
           data-testid={`device-window-chip-${device.id}-${row.id}`}
@@ -173,7 +173,7 @@ export function DeviceWindowChips({
           className={CHIP_CLASS}
         >
           <span className="truncate">{row.label}</span>
-        </Link>
+        </DeviceLink>
       ))}
       {rest > 0 && (
         <Popover>

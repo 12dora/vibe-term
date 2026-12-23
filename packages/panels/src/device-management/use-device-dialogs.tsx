@@ -27,6 +27,13 @@ export function useDeviceDialogs(
   const [filesDevice, setFilesDevice] = useState<Device | null>(null);
   const [filesOpen, setFilesOpen] = useState(false);
 
+  // 节点一离线就全部收起，与「添加设备」对话框一致：里面的操作都要连着节点
+  if (offline && (editing || removing || filesOpen)) {
+    setEditing(null);
+    setRemoving(null);
+    setFilesOpen(false);
+  }
+
   const dialogs = useMemo<DeviceDialogs>(
     () => ({
       edit: setEditing,
@@ -49,7 +56,6 @@ export function useDeviceDialogs(
           device={editing}
           nodeContext={nodeContext}
           queryKey={queryKey}
-          offline={offline}
           onClose={() => setEditing(null)}
         />
       )}

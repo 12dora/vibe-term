@@ -10,10 +10,10 @@ import {
 import { ArrowUpRight, FolderOpen, Link2, Link2Off, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
 import { type DeviceConnectionAdapter, useDeviceConnectionStatus } from '../device-connection';
 import { openExplorerAt } from '../files/open-explorer';
 import { deviceConnectAction } from './device-card-connect-toggle';
+import { DeviceLink } from './device-link';
 import type { DeviceLaunch } from './use-device-launch';
 
 export interface OverviewMenuLeadProps {
@@ -77,7 +77,7 @@ export function OverviewMenuLead({
           ))}
         </DropdownMenuLabel>
       )}
-      <DropdownMenuItem render={<Link {...launch.deviceLink} />}>
+      <DropdownMenuItem disabled={offline} render={<DeviceLink {...launch.deviceLink} />}>
         <ArrowUpRight className="h-4 w-4" />
         {t('device.open')}
       </DropdownMenuItem>

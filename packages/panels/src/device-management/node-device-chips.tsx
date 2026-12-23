@@ -7,13 +7,13 @@ import { Button, buttonVariants } from '@vibeterm/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@vibeterm/ui/popover';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
 import { type DeviceConnectionAdapter, useDeviceConnectionStatus } from '../device-connection';
 import { DeviceStatusBadge } from '../device-status-badge';
 import { deviceStatusDotClass } from '../device-tree/device-connection-control';
 import { sshTarget } from './device-card';
 import { DeviceCardConnectToggle, displayedConnectionStatus } from './device-card-connect-toggle';
 import { DeviceCardMenu } from './device-card-menu';
+import { DeviceLink } from './device-link';
 import { chipCount } from './device-overview-model';
 import {
   CHIP_CLASS,
@@ -52,7 +52,7 @@ export function DevicePopoverRow({
   onLeave: () => void;
 }) {
   const { t } = useTranslation();
-  const launch = useDeviceLaunch(device.id, connection);
+  const launch = useDeviceLaunch(device.id, connection, offline);
   const rows = useWindowRows(device.id, connection, null);
   const target = sshTarget(device);
   const root = roots.get(device.id);
@@ -104,13 +104,13 @@ export function DevicePopoverRow({
           offline={offline}
           disabled={offline}
         />
-        <Link
+        <DeviceLink
           {...launch.deviceLink}
           data-testid={`device-card-open-${device.id}`}
           className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
         >
           {t('device.open')}
-        </Link>
+        </DeviceLink>
         <DeviceStatusBadge deviceId={device.id} className="min-w-0 shrink" />
       </div>
       {rows && rows.length > 0 && <WindowList deviceId={device.id} rows={rows} launch={launch} />}

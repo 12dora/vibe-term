@@ -240,6 +240,13 @@ describe('无障碍', () => {
     const downloading = say({ phase: 'downloading', transfer: transfer(1) });
     expect(downloading).toEqual([{ id: 'a', text: 'build-farm nodes.upgrade.stateDownloading' }]);
     expect(say({ phase: 'downloading', transfer: transfer(80) })).toEqual(downloading);
+    const push = (transferredBytes: number) =>
+      say({
+        phase: 'downloading',
+        transfer: { kind: 'push', transferredBytes, totalBytes: 100 },
+      });
+    expect(push(1)[0].text).toContain('build-farm nodes.upgrade.statePushing');
+    expect(push(80)).toEqual(push(1));
     expect(say({ phase: 'restarting' })[0].text).toBe('build-farm nodes.upgrade.stateRestarting');
     expect(say({ phase: 'failed', error: 'x' })[0].text).toBe('build-farm nodes.upgrade.failedTag');
     expect(say({ phase: 'idle' })).toEqual([]);

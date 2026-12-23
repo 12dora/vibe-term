@@ -7,7 +7,7 @@ import { Skeleton } from '@vibeterm/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@vibeterm/ui/tooltip';
 import type { ComponentProps, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
+import { DeviceLink } from './device-link';
 import { METER_WARN_PERCENT, clampPercent, usagePercent } from './device-overview-model';
 import { ChipRowSkeleton } from './device-window-chips';
 import type { DeviceLinkProps } from './use-device-launch';
@@ -72,9 +72,10 @@ export function NodeCardHeader({
         className={cn('size-2 shrink-0 rounded-full', TONE_DOT[tone])}
       />
       {nameLink ? (
-        <Link
+        <DeviceLink
           to={nameLink.to}
           onClick={nameLink.onClick}
+          disabled={nameLink.disabled}
           data-testid={nameLink.testId}
           title={name}
           className={cn(
@@ -83,7 +84,7 @@ export function NodeCardHeader({
           )}
         >
           {name}
-        </Link>
+        </DeviceLink>
       ) : (
         <span title={name} className={nameClass}>
           {name}

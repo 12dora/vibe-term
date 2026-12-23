@@ -217,6 +217,36 @@ describe('NodeOverviewCard', () => {
     }
   });
 
+  test('暂时连不上：标题、窗口与「打开」都没有可去的地址', () => {
+    const html = (offline: boolean) =>
+      render([LOCAL], overviewOf([windowOf(1)]), { offline }) +
+      renderNode(
+        [SSH],
+        null,
+        <DevicePopoverRow
+          device={SSH}
+          onLeave={() => undefined}
+          nodeId="n1"
+          connection={CONNECTION}
+          roots={new Map()}
+          dialogs={{ edit: () => undefined, remove: () => undefined }}
+          offline={offline}
+        />
+      );
+    const links = [
+      'device-card-open-local-1',
+      'device-window-chip-local-1-@1',
+      'device-card-open-ssh-1',
+    ];
+    const tag = (markup: string, testId: string) =>
+      markup.match(new RegExp(`<a [^>]*data-testid="${testId}"[^>]*>`))?.[0] ?? '';
+    for (const testId of links) {
+      expect(tag(html(true), testId)).toContain('aria-disabled="true"');
+      expect(tag(html(true), testId)).not.toContain('href=');
+      expect(tag(html(false), testId)).toContain('href=');
+    }
+  });
+
   test('「更多」按钮的名称写明是哪一台机器', () => {
     expect(render([LOCAL], overviewOf([]))).toContain('aria-label="build-farm 更多"');
   });

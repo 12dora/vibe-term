@@ -16,6 +16,7 @@ import { openNewWindow } from './open-new-window';
 export interface DeviceLinkProps {
   to: string;
   onClick: (event: MouseEvent) => void;
+  disabled: boolean;
 }
 
 export interface DeviceLaunch {
@@ -33,7 +34,9 @@ function opensElsewhere(event: MouseEvent): boolean {
 
 export function useDeviceLaunch(
   deviceId: string,
-  connection: DeviceConnectionAdapter
+  connection: DeviceConnectionAdapter,
+  /** 节点正在重启：进入终端会发起连接，所有链接一并禁用 */
+  offline: boolean
 ): DeviceLaunch {
   const { t } = useTranslation();
   const runtime = useRuntime();
@@ -82,15 +85,16 @@ export function useDeviceLaunch(
       ensureConnected();
     };
     return {
-      deviceLink: { to: devicePath, onClick: (event) => enter(event) },
+      deviceLink: { to: devicePath, onClick: (event) => enter(event), disabled: offline },
       windowLink: (row) => ({
         to: row.paneId
           ? buildPaneRoutePath(runtime.host, deviceId, row.id, row.paneId)
           : devicePath,
         onClick: (event) => enter(event, row.id),
+        disabled: offline,
       }),
       createWindow: () => void createWindow(),
       creating,
     };
-  }, [runtime, deviceId, connection, ensureConnected, createWindow, creating]);
+  }, [runtime, deviceId, connection, ensureConnected, createWindow, creating, offline]);
 }

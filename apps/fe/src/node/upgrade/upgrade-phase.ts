@@ -44,11 +44,20 @@ export function upgradePhaseShortText(
   );
 }
 
+/** 只有阶段、不带进度数字的写法，供读屏播报。 */
+export function upgradePhaseLabel(
+  t: Translate,
+  phase: NodeUpgradePhase,
+  transfer?: NodeUpgradeEntry['transfer']
+): string | null {
+  return phaseText(t, phase, transfer, null);
+}
+
 function phaseText(
   t: Translate,
   phase: NodeUpgradePhase,
   transfer: NodeUpgradeEntry['transfer'],
-  describe: DescribeTransfer
+  describe: DescribeTransfer | null
 ): string | null {
   if (phase === 'downloading') return downloadingText(t, transfer, describe);
   if (phase === 'executing') return t('nodes.upgrade.stateExecuting');
@@ -60,12 +69,12 @@ function phaseText(
 function downloadingText(
   t: Translate,
   transfer: NodeUpgradeEntry['transfer'],
-  describe: DescribeTransfer
+  describe: DescribeTransfer | null
 ): string {
-  if (!transfer) return t('nodes.upgrade.stateDownloading');
-  if (transfer.kind === 'push') {
-    return t('nodes.upgrade.statePushing', { progress: describe(transfer) });
+  if (transfer?.kind === 'push') {
+    return t('nodes.upgrade.statePushing', { progress: describe?.(transfer) ?? '' }).trim();
   }
+  if (!transfer || !describe) return t('nodes.upgrade.stateDownloading');
   if (transfer.totalBytes > 0) {
     return t('nodes.upgrade.stateDownloadingBytes', { progress: describe(transfer) });
   }
