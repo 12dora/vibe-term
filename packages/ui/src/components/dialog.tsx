@@ -43,6 +43,7 @@ function DialogClose({ disabled, ...props }: DialogPrimitive.Close.Props) {
 function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) {
   return (
     <DialogPrimitive.Backdrop
+      forceRender
       data-slot="dialog-overlay"
       className={cn(SCRIM_CLASS, 'isolate duration-(--vibeterm-motion-standard)', className)}
       {...props}

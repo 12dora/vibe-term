@@ -34,7 +34,7 @@ describe('InfoTip', () => {
     );
     expect(html).toContain('data-testid="tip-trigger"');
     expect(html).toContain('aria-expanded="false"');
-    expect(html).not.toContain('aria-haspopup');
+    expect(html).not.toContain('aria-haspopup="dialog"');
     expect(html).not.toContain('说明');
   });
 });

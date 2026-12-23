@@ -14,13 +14,13 @@ export function useDialogBusy(): boolean {
   return useContext(DialogBusyContext);
 }
 
-/** 忙碌时取消关闭请求（Escape / 点外面 / 关闭按钮），调用方的 `onOpenChange` 收不到它。 */
+/** 忙碌时取消用户的关闭请求（Escape / 点外面 / 关闭按钮），调用方的 `onOpenChange` 收不到它。 */
 export function guardBusyClose(
   busy: boolean,
   onOpenChange: OpenChangeHandler | undefined
 ): OpenChangeHandler {
   return (open, details) => {
-    if (busy && !open) {
+    if (busy && !open && details.reason !== 'imperative-action') {
       details.cancel();
       return;
     }
@@ -28,5 +28,6 @@ export function guardBusyClose(
   };
 }
 
+/** 配合 Backdrop 的 `forceRender`：Base UI 默认不画嵌套弹窗的遮罩，底层弹窗就仍能点到。 */
 export const SCRIM_CLASS =
   'data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 bg-scrim ease-out motion-reduce:animate-none supports-backdrop-filter:backdrop-blur-sm fixed inset-0 z-overlay';
