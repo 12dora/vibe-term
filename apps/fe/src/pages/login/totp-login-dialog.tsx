@@ -28,6 +28,8 @@ export interface TotpLoginDialogProps {
   hintKey: string | null;
   onSubmit: (code: string) => void;
   onCancel: () => void;
+  /** 关闭后焦点回到这里（「登录」按钮）：派生期间它被禁用，默认归位会落空。 */
+  returnFocus: RefObject<HTMLButtonElement | null>;
 }
 
 export function TotpLoginDialog(props: TotpLoginDialogProps) {
@@ -46,6 +48,7 @@ export function TotpLoginDialog(props: TotpLoginDialogProps) {
         showCloseButton={false}
         // 触屏上 Base UI 默认聚焦弹层本身，这里要直接落到第一格。
         initialFocus={() => firstDigit(otpRef) ?? true}
+        finalFocus={props.returnFocus}
         data-testid="login-totp-dialog"
       >
         <TotpLoginFields {...props} otpRef={otpRef} />
@@ -67,7 +70,7 @@ export function TotpLoginFields({
   onSubmit,
   onCancel,
   otpRef,
-}: TotpLoginDialogProps & { otpRef: RefObject<HTMLFieldSetElement | null> }) {
+}: Omit<TotpLoginDialogProps, 'returnFocus'> & { otpRef: RefObject<HTMLFieldSetElement | null> }) {
   const { t } = useTranslation();
   const [code, setCode] = useState('');
   const [incomplete, setIncomplete] = useState(false);

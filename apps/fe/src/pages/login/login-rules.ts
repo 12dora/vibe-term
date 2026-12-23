@@ -1,6 +1,7 @@
 // 登录页的纯逻辑：提交前的本地校验、uid 解析、通行密钥登录的编排。
 
 import { loginErrorKeyFromException } from '@/auth/login-errors';
+import type { LoginNodeResult } from '@/auth/session-key-types';
 import { establishSessionFromPasskey } from '@/auth/session-login';
 import type { AuthApi, AuthKdfParamsJson, AuthModeResponse } from '@vibeterm/api-client/auth/index';
 
@@ -39,7 +40,7 @@ export interface PasskeyLoginDeps {
   uid: string;
   api: AuthApi;
   /** 会话钥建好之后的最后一步：登录本机或 `?node=` 指定的那台。 */
-  finishLogin: (method: 'passkey') => Promise<void>;
+  finishLogin: () => Promise<LoginNodeResult>;
   setPhase: (phase: Phase) => void;
   /** 只回文案 key，`t()` 留给组件。 */
   onErrorKey: (key: string) => void;
@@ -50,19 +51,20 @@ export interface PasskeyLoginDeps {
  * 一起裹在同一个 try 里：漏在外面就是一个 unhandled rejection，页面停在「登录中」
  * 且一行错误都没有。
  */
-export async function runPasskeyLogin(deps: PasskeyLoginDeps): Promise<void> {
+export async function runPasskeyLogin(deps: PasskeyLoginDeps): Promise<LoginNodeResult | null> {
   deps.setPhase('deriving');
   try {
     const errorKey = await attemptPasskeyLogin({ mode: deps.mode, uid: deps.uid, api: deps.api });
     if (errorKey) {
       deps.onErrorKey(errorKey);
       deps.setPhase('idle');
-      return;
+      return null;
     }
-    await deps.finishLogin('passkey');
+    return await deps.finishLogin();
   } catch (err) {
     deps.onErrorKey(loginErrorKeyFromException(err, 'passkey'));
     deps.setPhase('idle');
+    return null;
   }
 }
 

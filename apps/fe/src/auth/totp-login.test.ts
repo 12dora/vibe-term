@@ -1,6 +1,6 @@
 // 两步验证登录：seed 的去留、本地核对根公钥，以及验证码被拒后不重新派生就能再试。
 
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import type { AuthApi, AuthModeResponse } from '@vibeterm/api-client/auth/index';
 import { encodeBase64url, rootKeyFromSeed } from '@vibeterm/shared/auth';
 import {
@@ -99,51 +99,87 @@ describe('prepareTotpLogin', () => {
     expect(seen[1]?.kTotp).toBe(seen[0]?.kTotp as string);
   });
 
-  test('放弃 / 登录成功 / 凭证被拒 / 抛异常之后 seed 都已清零', async () => {
-    const zeroed = async (
-      run: (pending: TotpLogin) => Promise<unknown>,
-      first: LoginNodeResult
-    ) => {
-      const { login, seen } = scripted([first, { ok: false, code: 'TOTP_INVALID' }]);
-      const pending = await prepare(login);
-      await run(pending);
-      await pending.submit('111111', noPrompt);
-      return seen.at(-1)?.kTotp;
-    };
-    // 用全零 seed 派生出来的 k_totp 作参照：清零之后再试，用的就是它。
-    const reference = scripted([{ ok: true }]);
-    await establishSessionFromSeed(new Uint8Array(32), {
+  /** 先被拒一次验证码，借此拿到握着的那份 seed（提交时从它复制）；此时它必须还在。 */
+  async function rejectedOnce(second: () => Promise<LoginNodeResult>) {
+    let calls = 0;
+    const pending = await prepare(async () => {
+      calls += 1;
+      return calls === 1 ? { ok: false, code: 'TOTP_INVALID' } : second();
+    });
+    const seed = encodeBase64url(await derivePasswordSeed('secret', KDF));
+    const { slice } = Uint8Array.prototype;
+    let held: Uint8Array | null = null;
+    const spy = spyOn(Uint8Array.prototype, 'slice').mockImplementation(function (
+      this: Uint8Array<ArrayBuffer>,
+      ...args: Parameters<typeof slice>
+    ) {
+      if (!held && this.length === 32 && encodeBase64url(this) === seed) held = this;
+      return slice.apply(this, args);
+    });
+    try {
+      await pending.submit('000000', noPrompt);
+    } finally {
+      spy.mockRestore();
+    }
+    const kept = held as Uint8Array | null;
+    if (!kept) throw new Error('held seed not found');
+    expect(encodeBase64url(kept)).toBe(seed);
+    return { pending, wiped: () => kept.every((byte) => byte === 0), calls: () => calls };
+  }
+
+  test('放弃 / 登录成功 / 凭证被拒 / 网络失败 / 抛异常之后 seed 已清零，不能再试', async () => {
+    const outcomes: (() => Promise<LoginNodeResult>)[] = [
+      async () => ({ ok: true }),
+      async () => ({ ok: false, code: 'INVALID_CREDENTIALS' }),
+      async () => ({ ok: false, code: 'NETWORK_ERROR' }),
+      () => Promise.reject(new Error('boom')),
+    ];
+    for (const outcome of outcomes) {
+      const { pending, wiped, calls } = await rejectedOnce(outcome);
+      await pending.submit('123456', noPrompt).catch(() => null);
+      expect(wiped()).toBe(true);
+      expect(await pending.submit('123456', noPrompt)).toEqual({
+        ok: false,
+        code: 'NO_SESSION_KEY',
+      });
+      expect(calls()).toBe(2);
+    }
+    const { pending, wiped } = await rejectedOnce(async () => ({ ok: true }));
+    pending.discard();
+    expect(wiped()).toBe(true);
+  });
+
+  test('派生完就不再碰入参：里面的明文密码不会被一直握着', async () => {
+    const { proxy, revoke } = Proxy.revocable(
+      {
+        mode: MODE,
+        uid: 'user-1',
+        password: 'secret',
+        kdfParams: KDF,
+        api: {} as AuthApi,
+        login: async (): Promise<LoginNodeResult> => ({ ok: true }),
+      },
+      {}
+    );
+    const pending = await prepareTotpLogin(proxy);
+    revoke();
+    expect(await pending.submit('123456', noPrompt)).toEqual({ ok: true });
+  });
+
+  test('提交途中放弃：登录成功也不接管会话，原有会话装回', async () => {
+    await establishSessionFromSeed(new Uint8Array(32).fill(0x11), {
       uid: 'user-1',
       entryNodeId: MODE.nodeId,
       rootEpoch: 0,
-      hasTotp: true,
+      hasTotp: false,
     });
-    await reference.login();
-    const zeroKey = reference.seen[0]?.kTotp as string;
-
-    const submit = (pending: TotpLogin) => pending.submit('123456', noPrompt);
-    expect(await zeroed(submit, { ok: true })).toBe(zeroKey);
-    expect(await zeroed(submit, { ok: false, code: 'INVALID_CREDENTIALS' })).toBe(zeroKey);
-    expect(await zeroed(submit, { ok: false, code: 'NETWORK_ERROR' })).toBe(zeroKey);
-    // 验证码被拒是唯一保留 seed 的情形。
-    expect(await zeroed(submit, { ok: false, code: 'TOTP_INVALID' })).not.toBe(zeroKey);
-
-    const discarded = scripted([{ ok: false, code: 'TOTP_INVALID' }]);
-    const pending = await prepare(discarded.login);
-    pending.discard();
-    await pending.submit('111111', noPrompt);
-    expect(discarded.seen[0]?.kTotp).toBe(zeroKey);
-
-    let calls = 0;
-    const thrown = scripted([{ ok: false, code: 'TOTP_INVALID' }]);
-    const failing = await prepare(async () => {
-      calls += 1;
-      if (calls === 1) throw new Error('boom');
-      return thrown.login();
+    const before = getSessionKey();
+    const pending: TotpLogin = await prepare(async () => {
+      pending.discard();
+      return { ok: true };
     });
-    await expect(failing.submit('123456', noPrompt)).rejects.toThrow('boom');
-    await failing.submit('111111', noPrompt);
-    expect(thrown.seen[0]?.kTotp).toBe(zeroKey);
+    await pending.submit('123456', noPrompt);
+    expect(getSessionKey()).toBe(before);
   });
 
   test('登录失败时原有会话原样装回', async () => {

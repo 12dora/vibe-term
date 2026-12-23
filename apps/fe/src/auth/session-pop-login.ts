@@ -3,7 +3,12 @@
 // 先把这把钥落盘并占住（`lease`），登录成功才把 node 绑到它上面；失败只放掉占用，
 // 其它 node 的钥与绑定一动不动，这把没人引用的新钥随之回收。
 
-import type { AuthApi, AuthLoginRequest, LoginResult } from '@vibeterm/api-client/auth/index';
+import {
+  type AuthApi,
+  type AuthLoginRequest,
+  type LoginResult,
+  noteSessionBound,
+} from '@vibeterm/api-client/auth/index';
 import type { SessionKeySecrets } from './session-key-types';
 import {
   POP_SESSION_HARD_TTL_MS,
@@ -59,6 +64,7 @@ async function bindNode(nodeId: string, lease: PopLease): Promise<void> {
   const entry = popKeys.get(lease.id);
   if (lease.epoch !== popEpoch() || !entry) return;
   popNodes.set(nodeId, { pk: lease.id, expiresAt: Date.now() + POP_SESSION_HARD_TTL_MS });
+  noteSessionBound(nodeId);
   entry.leases -= 1;
   dropUnusedKeys();
   await persistPopState();

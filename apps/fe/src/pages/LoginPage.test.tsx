@@ -7,6 +7,7 @@ import {
   loginErrorKey,
   loginErrorKeyFromException,
 } from '@/auth/login-errors';
+import type { LoginNodeResult } from '@/auth/session-key-types';
 import type { AuthApi, AuthModeResponse } from '@vibeterm/api-client/auth/index';
 import { WebAuthnError } from '@vibeterm/api-client/auth/index';
 import { installWindowStorage } from '@vibeterm/stores/test-utils';
@@ -366,7 +367,7 @@ describe('passkey 入口判定', () => {
 describe('runPasskeyLogin 编排', () => {
   const mode: AuthModeResponse = { ...BASE, passkeyAvailable: true, passkeysForThisOrigin: true };
 
-  function collect(finishLogin: (method: 'passkey') => Promise<void>) {
+  function collect(finishLogin: () => Promise<LoginNodeResult>) {
     const phases: Phase[] = [];
     const errors: string[] = [];
     return {
@@ -385,7 +386,7 @@ describe('runPasskeyLogin 编排', () => {
 
   test('一路顺利：只推进到 deriving，收尾交给 finishLogin，不报错', async () => {
     passkeyCeremony.mockClear();
-    const finishLogin = mock(async () => {});
+    const finishLogin = mock(async () => ({ ok: true }) as LoginNodeResult);
     const run = collect(finishLogin);
     await runPasskeyLogin(run.deps);
     expect(passkeyCeremony).toHaveBeenCalledTimes(1);
@@ -419,7 +420,7 @@ describe('runPasskeyLogin 编排', () => {
     passkeyCeremony.mockImplementationOnce(() => {
       throw new WebAuthnError('aborted', 'x');
     });
-    const finishLogin = mock(async () => {});
+    const finishLogin = mock(async () => ({ ok: true }) as LoginNodeResult);
     const run = collect(finishLogin);
     await runPasskeyLogin(run.deps);
     expect(finishLogin).not.toHaveBeenCalled();

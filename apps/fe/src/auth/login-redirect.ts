@@ -73,13 +73,18 @@ export function createLoginRedirect(deps: LoginRedirectDeps): (to: string) => vo
     deps.navigate(to);
   };
 
+  let parked = false;
   return (to) => {
     if (deps.authTransitionActive()) return;
     if (!pending()) {
       deps.navigate(to);
       return;
     }
+    // 同一段窗口里的多次跳转合成一次判定：每判定一次都会重连，后一次会断开前一次刚建的连接。
+    if (parked) return;
+    parked = true;
     void whenIdle().then(() => {
+      parked = false;
       // 落定后手上还有会话（新的被接受，或旧的原样装回）就不必跳；
       // 真的什么都不剩了（用户登出 / 会话被判失效）才补这一跳。
       if (present()) {

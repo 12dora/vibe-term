@@ -60,6 +60,21 @@ function armOf(stamp: string): string {
   return ids.length > 0 ? `${stamp}|${ids.join(',')}` : '';
 }
 
+/** 按需持有中继链路轮询：需要时取用一次，不需要时归还。 */
+function createPollingHold(acquire: () => () => void): (wants: boolean) => void {
+  let release: (() => void) | null = null;
+  return (wants) => {
+    if (wants && !release) {
+      // 取用轮询会当场刷新一次并通知 store，又回到这里：先占位，否则无限递归。
+      release = () => undefined;
+      release = acquire();
+    } else if (!wants && release) {
+      release();
+      release = null;
+    }
+  };
+}
+
 /**
  * 重发回路。挂上中继且**手上有已签字节**时才算「可自动重发」；武装键不变就不重开退避，
  * 避免每次 store 通知都把计时器往前拽。
@@ -68,9 +83,10 @@ export function startRelayMetaKeyRetry(options: RelayMetaKeyRetryOptions): () =>
   const backoff = options.backoffMs ?? RELAY_META_KEY_RETRY_BACKOFF_MS;
   const delay = options.delay ?? timeoutDelay;
   const retry = options.retry ?? ((deps: RelayFlowDeps) => retryPendingMetaKeys(deps));
-  const acquire = options.acquirePolling ?? (() => acquireMeshRelayPolling());
+  const holdPolling = createPollingHold(
+    options.acquirePolling ?? (() => acquireMeshRelayPolling())
+  );
 
-  let releasePolling: (() => void) | null = null;
   let cancelTimer: (() => void) | null = null;
   let armKey = '';
   let linkStamp = '';
@@ -119,21 +135,9 @@ export function startRelayMetaKeyRetry(options: RelayMetaKeyRetryOptions): () =>
     schedule();
   };
 
-  const syncPolling = () => {
-    const wants = listPendingMetaKeys().length > 0;
-    if (wants && !releasePolling) {
-      // 取用轮询会当场刷新一次并通知 store，又回到这里：先占位，否则无限递归。
-      releasePolling = () => undefined;
-      releasePolling = acquire();
-    } else if (!wants && releasePolling) {
-      releasePolling();
-      releasePolling = null;
-    }
-  };
-
   const sync = () => {
     if (stopped) return;
-    syncPolling();
+    holdPolling(listPendingMetaKeys().length > 0);
     if (running) return;
     const stamp = stampOf();
     // 链路换了（offline→online、或无缝切到另一台中继）：退避从头来，并且立刻试一次，
@@ -165,8 +169,7 @@ export function startRelayMetaKeyRetry(options: RelayMetaKeyRetryOptions): () =>
     stopRelay();
     stopPending();
     clearTimer();
-    releasePolling?.();
-    releasePolling = null;
+    holdPolling(false);
   };
 }
 

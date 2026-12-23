@@ -24,7 +24,7 @@ import { Button } from '@vibeterm/ui/button';
 import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { AlertTriangle, Fingerprint, Loader2 } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
 import type { Phase } from './login/login-rules';
@@ -169,6 +169,7 @@ function LoginForm({ mode, api, notice }: LoginFormProps) {
     clearPassword: () => setPassword(''),
   });
 
+  const submitRef = useRef<HTMLButtonElement>(null);
   const affordance = passkeyAffordance(mode);
   const otherOriginHint = passkeyOtherOriginHint(mode);
   const submitLabel = t(SUBMIT_LABEL_KEYS[phase] ?? 'auth.login.submit');
@@ -231,7 +232,7 @@ function LoginForm({ mode, api, notice }: LoginFormProps) {
           </p>
         ) : null}
 
-        <Button type="submit" disabled={busy} data-testid="login-submit">
+        <Button ref={submitRef} type="submit" disabled={busy} data-testid="login-submit">
           {busy ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : null}
           {submitLabel}
         </Button>
@@ -242,6 +243,7 @@ function LoginForm({ mode, api, notice }: LoginFormProps) {
         {...totp}
         busy={busy}
         submitLabel={submitLabel}
+        returnFocus={submitRef}
         hintKey={totpSecondFactorHintKey(mode)}
       />
     </div>

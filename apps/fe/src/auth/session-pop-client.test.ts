@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import {
   ApiClient,
+  clearResponseHooks,
   getRequestPopProvider,
   setRequestPopProvider,
   withPopParam,
@@ -8,7 +9,10 @@ import {
 import {
   type AuthApi,
   type AuthLoginRequest,
+  configureSessionInterceptor,
   handleNodeLoginRequired,
+  installSessionInterceptor,
+  uninstallSessionInterceptor,
 } from '@vibeterm/api-client/auth/index';
 import {
   generateWebCryptoEd25519KeyPair,
@@ -404,5 +408,82 @@ describe('钥的寿命', () => {
     order.push('login-returned');
     off();
     expect(order).toEqual(['refreshed:self', 'login-returned']);
+  });
+});
+
+describe('401 与绑定的先后', () => {
+  let navigated: string[];
+
+  beforeEach(() => {
+    navigated = [];
+    configureSessionInterceptor({ navigate: (to) => navigated.push(to) });
+    installSessionInterceptor();
+  });
+
+  afterEach(() => {
+    uninstallSessionInterceptor();
+    clearResponseHooks();
+    configureSessionInterceptor({ navigate: undefined });
+  });
+
+  /** 发出一个请求并扣住它的 401，调用返回值才放行。 */
+  async function heldUnauthorized(): Promise<() => Promise<void>> {
+    let reply: () => void = () => undefined;
+    const sent = new Promise<void>((markSent) => {
+      const client = new ApiClient('', () => {
+        markSent();
+        return new Promise((resolve) => {
+          reply = () => resolve(new Response('{}', { status: 401 }));
+        });
+      });
+      void client.fetch('/api/devices');
+    });
+    await sent;
+    return async () => {
+      reply();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    };
+  }
+
+  test('绑定换新之前发出的请求迟到的 401：新绑定留着，也不跳登录页', async () => {
+    await login('self');
+    const release = await heldUnauthorized();
+    const other = await otherSecrets();
+    await login('self', other.secrets);
+    await release();
+    expect(popNodeIds()).toEqual(['self']);
+    expect(disk.record?.nodes.self?.pk).toBe(popKeyId(other.pair.publicKey));
+    expect(navigated).toEqual([]);
+  });
+
+  test('绑定装上之后发出的请求 401：照常摘掉绑定并跳登录页', async () => {
+    await login('self');
+    const release = await heldUnauthorized();
+    await release();
+    expect(popNodeIds()).toEqual([]);
+    expect(navigated).toHaveLength(1);
+  });
+
+  test('从盘上恢复的绑定没有装上时刻：任何 401 都算数', async () => {
+    // 独立的 node，保证本进程里没有给它记过装上时刻。
+    const restored = 'd'.repeat(32);
+    disk.record = {
+      version: 2,
+      keys: {
+        [popKeyId(keyPair.publicKey)]: {
+          privateKey: keyPair.privateKey,
+          sessPk: keyPair.publicKey,
+        },
+      },
+      nodes: { [restored]: { pk: popKeyId(keyPair.publicKey), expiresAt: Date.now() + 60_000 } },
+    };
+    await loadPopState();
+    expect(popNodeIds()).toEqual([restored]);
+    const client = new ApiClient(`/n/${restored}`, () =>
+      Promise.resolve(new Response('{}', { status: 401 }))
+    );
+    await client.fetch('/api/devices');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(popNodeIds()).toEqual([]);
   });
 });

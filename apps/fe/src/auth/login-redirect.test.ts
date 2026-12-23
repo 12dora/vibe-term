@@ -75,6 +75,29 @@ describe('createLoginRedirect', () => {
     expect(h.kept).toEqual([1]);
   });
 
+  test('同一段窗口里的多次跳转只判定一次；下一段窗口照常判定', async () => {
+    const h = harness();
+    for (let round = 1; round <= 2; round += 1) {
+      const release = holdLoginRedirect();
+      h.redirect('/login?next=%2Fa');
+      h.redirect('/login?next=%2Fb');
+      await flush();
+      h.redirect('/login?next=%2Fc');
+      release();
+      await flush();
+      expect(h.kept).toHaveLength(round);
+    }
+    expect(h.navigated).toEqual([]);
+
+    const release = holdLoginRedirect();
+    h.redirect('/login?next=%2Fa');
+    h.redirect('/login?next=%2Fb');
+    h.setSession(false);
+    release();
+    await flush();
+    expect(h.navigated).toEqual(['/login?next=%2Fa']);
+  });
+
   test('替换落定后手上真没会话了，才补这一跳', async () => {
     const h = harness({ pending: true });
     h.redirect('/login?next=%2Fsettings');

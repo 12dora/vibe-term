@@ -1,4 +1,11 @@
-import { type Browser, type BrowserContext, type Page, expect, test } from '@playwright/test';
+import {
+  type Browser,
+  type BrowserContext,
+  type Page,
+  expect,
+  request,
+  test,
+} from '@playwright/test';
 import { decodeBase32, totpCode, verifyTotpCode } from '../../../packages/shared/src/auth/index.ts';
 import {
   type MeshState,
@@ -163,7 +170,7 @@ test('mesh: a loopback source waives the passkey on the entry only, not on a rem
 
     // 远端 node 的二次验证只有在通行密钥复制过去之后才会真的生效，否则下面的断言是空转的
     // （目标名下没有凭证，`checkPasskeySecondFactor` 直接放行）。
-    await waitForRemotePasskeyReplication(browser);
+    await waitForRemotePasskeyReplication();
 
     // 同一个 loopback 来源看远端：二次验证生效且没有被豁免。
     expect(await remoteAuthModeFlag(localPage, state.remoteNodeId, 'passkeySecondFactor')).toBe(
@@ -374,9 +381,22 @@ test('mesh: the authenticator code is asked in a dialog after the password', asy
     // 取消：回到登录页，用户名与密码都还在。
     await localPage.getByTestId('login-totp-cancel').click();
     await expect(dialog).toHaveCount(0);
+    await expect(localPage.getByTestId('login-submit')).toBeFocused();
     await expect(localPage.getByTestId('login-username')).toHaveValue(state.username);
     await expect(localPage.getByTestId('login-password')).toHaveValue(state.password);
     expect(await meshNodesStatus(localPage)).not.toBe(200);
+
+    // 密码不对：交了验证码才知道，对话框关掉，错误显示在页面上，焦点回到「登录」按钮。
+    await fillCredentials(localPage, `${state.password}-wrong`);
+    await localPage.getByTestId('login-submit').click();
+    await expect(localPage.getByTestId('login-totp-0')).toBeFocused({ timeout: 30_000 });
+    await localPage.keyboard.type(currentCode(secret));
+    await expect(localPage.getByTestId('login-error')).toHaveText(INVALID_CREDENTIALS_COPY, {
+      timeout: 30_000,
+    });
+    await expect(dialog).toHaveCount(0);
+    await expect(localPage.getByTestId('login-submit')).toBeFocused();
+    await fillCredentials(localPage, state.password);
 
     // 没输满就回车：留在框内提示，不发请求。
     await localPage.getByTestId('login-submit').click();
@@ -503,26 +523,31 @@ async function authModeFlag(target: Page, field: string): Promise<boolean | unde
 /**
  * 等通行密钥复制到远端 node（key log 复制有延迟，超时 20s）。
  *
- * 探测另起一个**公网来源**的 context：远端 `/api/auth/mode` 的 `passkeySecondFactor` 是
+ * 探测是一条带**公网来源**头的独立请求：远端 `/api/auth/mode` 的 `passkeySecondFactor` 是
  * `hasPasskeys && !waived`，公网来源恒不豁免，字段为 true 就只意味着「复制完成」。
  * 调用方随后再从 loopback 来源读同一个字段，证明那边同样没有被豁免。
  *
  * `/n/<id>/api/auth/mode` 属于登录前公开面（`AUTH_LOGIN_PUBLIC_PATHS`），转发也不要求
- * 入口会话，所以这个 context 不用登录任何节点。
+ * 入口会话，所以不用登录任何节点，也不必为它另开一个浏览器 context。
  */
-async function waitForRemotePasskeyReplication(browser: Browser): Promise<void> {
-  const probe = await newForwardedContext(browser);
+async function waitForRemotePasskeyReplication(): Promise<void> {
+  const probe = await request.newContext({
+    extraHTTPHeaders: { 'x-forwarded-for': FORWARDED_PUBLIC_IP },
+  });
   try {
-    const probePage = await probe.newPage();
-    await probePage.goto(meshUrl(state, '/login'), { waitUntil: 'domcontentloaded' });
+    const url = meshUrl(state, `/n/${state.remoteNodeId}/api/auth/mode`);
+    const secondFactorOn = async () => {
+      const res = await probe.get(url).catch(() => null);
+      return res?.ok() ? (await res.json()).passkeySecondFactor : undefined;
+    };
     await expect
-      .poll(() => remoteAuthModeFlag(probePage, state.remoteNodeId, 'passkeySecondFactor'), {
+      .poll(secondFactorOn, {
         timeout: 20_000,
         message: `通行密钥未复制到 ${state.remoteNodeName}，远端的二次验证还没生效`,
       })
       .toBe(true);
   } finally {
-    await probe.close();
+    await probe.dispose();
   }
 }
 

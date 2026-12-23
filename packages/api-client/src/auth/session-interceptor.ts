@@ -3,6 +3,7 @@
 //   * `/n/:id/*` 转发回来的 401 `{code:'NODE_LOGIN_REQUIRED', nodeId}` → 只派发事件，
 //     由该 node 所在的行/侧边栏显示「登录此节点」，绝不把整页踢去登录页。
 //   * 登录仪式自身的 401 → 什么都不做，见 `isLoginCeremonyPath`。
+//   * 重新登录之前发出的请求迟到的 401 → 什么都不做，见 `noteSessionBound`。
 //   * `POP_REQUIRED` / `POP_INVALID`：能签名时不派发事件；无法签名时，ApiClient 已将
 //     转发请求的拒绝归为 NODE_LOGIN_REQUIRED，入口自身仍按全局 401 处理。
 
@@ -94,7 +95,7 @@ export function nodeIdFromPath(path: string): string {
 }
 
 /**
- * 登录仪式自身的端点。
+ * 登录仪式自身的端点（登录别的 node 时带 `/n/:id` 前缀，同样算）。
  *
  * 它们的 401 是**这一次登录尝试**的结论（密码不对、缺通行密钥二次验证……），而不是
  * 「手上这份会话失效了」。当成后者会把整页踢去登录页：常规改密后的重新登录必然先撞一次
@@ -114,7 +115,21 @@ function isRelayRejection(code: unknown): boolean {
 }
 
 function isLoginCeremonyPath(path: string): boolean {
-  return LOGIN_CEREMONY_PATHS.has(urlPathname(path));
+  return LOGIN_CEREMONY_PATHS.has(urlPathname(path).replace(/^\/n\/[^/]+/, ''));
+}
+
+/** nodeId → 当前会话绑定装上的时刻，与 `ResponseHookContext.startedAt` 同一时钟；只在内存。 */
+const boundAt = new Map<string, number>();
+
+/** 登录成功、新的会话绑定装上时调用：在此之前发出的请求，迟到的 401 说的是上一份会话。 */
+export function noteSessionBound(nodeId: string): void {
+  boundAt.set(nodeId, performance.now());
+}
+
+/** 没有装上时刻（从盘上恢复的绑定）或没有发起时刻（WS 关闭）时一律按真的失效处理。 */
+function isSuperseded(nodeId: string, startedAt: number | undefined): boolean {
+  const bound = boundAt.get(nodeId);
+  return bound !== undefined && startedAt !== undefined && startedAt < bound;
 }
 
 type ErrorBody = { code?: unknown; nodeId?: unknown };
@@ -150,7 +165,13 @@ function warnForeignNodeId(claimed: string, urlNodeId: string, path: string): vo
  * 处理一次 401 响应。导出以便测试与 WS 4401 关闭码复用（WS 侧没有 Response，
  * 直接调 `handleNodeLoginRequired` / `handleGlobalUnauthorized`）。
  */
-export async function handleUnauthorized(res: Response, path: string): Promise<void> {
+export async function handleUnauthorized(
+  res: Response,
+  path: string,
+  startedAt?: number
+): Promise<void> {
+  // 登录仪式自身的 401：这次尝试的结论归调用方处理，绝不能当成「当前会话失效」。
+  if (isLoginCeremonyPath(path)) return;
   let body: ErrorBody = {};
   try {
     // 只读一份克隆，绝不消费调用方要用的 body。
@@ -158,19 +179,19 @@ export async function handleUnauthorized(res: Response, path: string): Promise<v
   } catch {
     body = {};
   }
-  if (body.code === NODE_LOGIN_REQUIRED) {
-    emit({ nodeId: resolveNodeLoginTarget(body.nodeId, path), scope: 'node', path });
+  const loginRequired = body.code === NODE_LOGIN_REQUIRED;
+  const nodeId = loginRequired ? resolveNodeLoginTarget(body.nodeId, path) : nodeIdFromPath(path);
+  if (isSuperseded(nodeId, startedAt)) return;
+  if (loginRequired) {
+    emit({ nodeId, scope: 'node', path });
     return;
   }
   if (classifyPopRejection(body.code, path) === 'answerable') return;
-  const nodeId = nodeIdFromPath(path);
   if (nodeId !== SELF_NODE_ID) {
     // 没有 code 的转发 401 同样只影响该 node。
     emit({ nodeId, scope: 'node', path });
     return;
   }
-  // 登录仪式自身的 401：这次尝试的结论归调用方处理，绝不能当成「当前会话失效」。
-  if (isLoginCeremonyPath(path)) return;
   // 本机代为访问上级中继时把中继的拒绝原样透传（`RELAY_BAD_PROOF` 等）：那是中继不认凭据，
   // 本机会话仍然有效，不能把整页踢去登录页。
   if (isRelayRejection(body.code)) return;
@@ -192,7 +213,7 @@ export const sessionResponseHook: ResponseHook = (res, ctx) => {
   if (res.status !== 401) return;
   // 必须用 pathname（含 baseUrl）而不是调用方相对 path，否则 node runtime 的 401 会被
   // 当成 entry 自身未登录，把整页踢去登录页。
-  void handleUnauthorized(res, ctx.pathname);
+  void handleUnauthorized(res, ctx.pathname, ctx.startedAt);
 };
 
 let uninstall: (() => void) | null = null;

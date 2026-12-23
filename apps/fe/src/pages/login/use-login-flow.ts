@@ -2,9 +2,8 @@
 
 import { isCredentialFailure } from '@/auth/login-errors';
 import { loginFailureMessage } from '@/auth/login-throttle';
-import { clearLocalDeviceCaches } from '@/auth/logout-local-caches';
 import { shouldRunPasskeySecondFactor } from '@/auth/second-factor';
-import { clearSessionKey, clearTotpCode, ensureNodeLogin } from '@/auth/session-key-store';
+import { clearTotpCode, ensureNodeLogin } from '@/auth/session-key-store';
 import type { LoginNodeResult } from '@/auth/session-key-types';
 import { establishSessionFromPassword, loginSelf } from '@/auth/session-login';
 import { type TotpLogin, isTotpRejection, prepareTotpLogin } from '@/auth/totp-login';
@@ -12,6 +11,7 @@ import type { AuthApi, AuthModeResponse } from '@vibeterm/api-client/auth/index'
 import { requireRootEpoch } from '@vibeterm/api-client/auth/index';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { attemptLogin, clearRejectedSession } from './login-attempt';
 import {
   type Phase,
   loginPreflight,
@@ -30,9 +30,22 @@ export interface LoginFlowInput {
   clearPassword: () => void;
 }
 
+/** 登录页是否还挂着；返回的函数引用不变，可以交给跑到一半的登录随时查。 */
+function useActive(): () => boolean {
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return useCallback(() => mounted.current, []);
+}
+
 /** 忙碌态、阶段与页面上那行错误，外加一次登录结果的收尾。 */
-function useLoginStatus(mode: AuthModeResponse) {
+function useLoginStatus(mode: AuthModeResponse, targetNode: string | null) {
   const { t } = useTranslation();
+  const active = useActive();
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState<string | null>(null);
@@ -58,18 +71,13 @@ function useLoginStatus(mode: AuthModeResponse) {
       setPhase('done');
       return;
     }
-    // 凭证本身不可用才丢钥；网络错误留着钥，用户重试即可。
-    // 等盘上那份删干净再放用户重试：中途刷新不该把作废的会话钥恢复回来。
-    // 顺带清掉按 node 落盘的拓扑与设备快照：换账号后不该还画着上一个账号的设备名。
-    if (isCredentialFailure(result.code)) {
-      await clearSessionKey();
-      clearLocalDeviceCaches();
-    }
+    await clearRejectedSession(result.code, targetNode, active);
     setError(messageOf(result, method));
     setPhase('idle');
   };
 
   return {
+    active,
     busy,
     phase,
     error,
@@ -82,31 +90,24 @@ function useLoginStatus(mode: AuthModeResponse) {
 }
 
 /** 等验证码的那次登录：只放 ref（里面握着 seed），离开页面即清零；派生期间离开的也不留。 */
-function usePendingTotpLogin() {
+function usePendingTotpLogin(active: () => boolean) {
   const pending = useRef<TotpLogin | null>(null);
-  const mounted = useRef(false);
   const discard = useCallback(() => {
     pending.current?.discard();
     pending.current = null;
   }, []);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      discard();
-    };
-  }, [discard]);
+  useEffect(() => discard, [discard]);
   const hold = (login: TotpLogin): boolean => {
-    if (mounted.current) pending.current = login;
+    if (active()) pending.current = login;
     else login.discard();
-    return mounted.current;
+    return pending.current === login;
   };
   return { pending, hold, discard };
 }
 
 /** 两步验证这一步：对话框的开合、验证码被拒后的重试，以及 seed 的去留。 */
 function useTotpStep(status: ReturnType<typeof useLoginStatus>, clearPassword: () => void) {
-  const { pending, hold, discard } = usePendingTotpLogin();
+  const { pending, hold, discard } = usePendingTotpLogin(status.active);
   const [open, setOpen] = useState(false);
   const [rejection, setRejection] = useState<{ text: string } | null>(null);
 
@@ -117,7 +118,7 @@ function useTotpStep(status: ReturnType<typeof useLoginStatus>, clearPassword: (
       status.setPhase('idle');
       return;
     }
-    setOpen(false);
+    discard();
     if (result.ok || isCredentialFailure(result.code)) clearPassword();
     await status.settle(result, 'password');
   };
@@ -136,12 +137,17 @@ function useTotpStep(status: ReturnType<typeof useLoginStatus>, clearPassword: (
         const login = pending.current;
         if (status.busy || !login) return;
         status.setPhase('signingIn');
-        void status.run(() =>
-          finish(login, code).catch((err) => {
-            setOpen(false);
-            throw err;
-          })
-        );
+        // 等忙碌态结束再关：关闭时焦点要回到「登录」按钮，禁用着的按钮接不住。
+        void status
+          .run(() =>
+            finish(login, code).catch((err) => {
+              discard();
+              throw err;
+            })
+          )
+          .then(() => {
+            if (!pending.current) setOpen(false);
+          });
       },
       onCancel: () => {
         discard();
@@ -164,15 +170,26 @@ async function loginToTarget(targetNode: string | null, api: AuthApi): Promise<L
   return result;
 }
 
-export function useLoginFlow(input: LoginFlowInput) {
-  const { mode, api, targetNode, username, password, clearPassword } = input;
-  const status = useLoginStatus(mode);
-  const totpStep = useTotpStep(status, clearPassword);
-
-  const loginTarget = () => {
-    status.setPhase('signingIn');
+/** 单独成函数：等验证码期间它一直被握着，不能连带握住表单作用域里的明文密码。 */
+function targetLogin(
+  active: () => boolean,
+  setPhase: (phase: Phase) => void,
+  targetNode: string | null,
+  api: AuthApi
+): () => Promise<LoginNodeResult> {
+  return async () => {
+    if (!active()) return { ok: false, code: 'NO_SESSION_KEY' };
+    setPhase('signingIn');
     return loginToTarget(targetNode, api);
   };
+}
+
+export function useLoginFlow(input: LoginFlowInput) {
+  const { mode, api, targetNode, username, password, clearPassword } = input;
+  const status = useLoginStatus(mode, targetNode);
+  const totpStep = useTotpStep(status, clearPassword);
+
+  const loginTarget = targetLogin(status.active, status.setPhase, targetNode, api);
 
   const submitPassword = () => {
     if (status.busy) return;
@@ -194,19 +211,22 @@ export function useLoginFlow(input: LoginFlowInput) {
         totpStep.ask(await prepareTotpLogin({ ...credentials, mode, login: loginTarget }));
         return;
       }
-      await establishSessionFromPassword({
-        ...credentials,
-        entryNodeId: mode.nodeId,
-        // rootEpoch 缺失即协议不兼容，不能按 0 往下走。
-        rootEpoch: requireRootEpoch(mode),
-        hasTotp: false,
-        // 本 origin 有通行密钥就要再过一次断言。
-        passkeySecondFactor: shouldRunPasskeySecondFactor(mode, false),
-        onPasskeyPrompt: () => status.setPhase('passkeyCheck'),
+      const result = await attemptLogin(status.active, async () => {
+        await establishSessionFromPassword({
+          ...credentials,
+          entryNodeId: mode.nodeId,
+          // rootEpoch 缺失即协议不兼容，不能按 0 往下走。
+          rootEpoch: requireRootEpoch(mode),
+          hasTotp: false,
+          // 本 origin 有通行密钥就要再过一次断言。
+          passkeySecondFactor: shouldRunPasskeySecondFactor(mode, false),
+          onPasskeyPrompt: () => status.setPhase('passkeyCheck'),
+        });
+        // 密码用完即清，不留在 React state 里。
+        clearPassword();
+        return loginTarget();
       });
-      // 密码用完即清，不留在 React state 里。
-      clearPassword();
-      await status.settle(await loginTarget(), 'password');
+      if (result) await status.settle(result, 'password');
     });
   };
 
@@ -216,16 +236,20 @@ export function useLoginFlow(input: LoginFlowInput) {
     const blocked = passkeyBlockReason(mode);
     status.setErrorKey(blocked);
     if (blocked) return;
-    void status.run(() =>
-      runPasskeyLogin({
-        mode,
-        uid: resolveLoginUid(mode, username),
-        api,
-        finishLogin: async (method) => status.settle(await loginTarget(), method),
-        setPhase: status.setPhase,
-        onErrorKey: status.setErrorKey,
-      })
-    );
+    void status.run(async () => {
+      // 仪式没做成（取消等）时为 null，文案已由 `runPasskeyLogin()` 给出。
+      const result = await attemptLogin(status.active, () =>
+        runPasskeyLogin({
+          mode,
+          uid: resolveLoginUid(mode, username),
+          api,
+          finishLogin: loginTarget,
+          setPhase: status.setPhase,
+          onErrorKey: status.setErrorKey,
+        })
+      );
+      if (result) await status.settle(result, 'passkey');
+    });
   };
 
   return {

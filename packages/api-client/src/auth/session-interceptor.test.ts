@@ -5,6 +5,7 @@ import {
   configureSessionInterceptor,
   installSessionInterceptor,
   nodeIdFromPath,
+  noteSessionBound,
   onAuthRequired,
   uninstallSessionInterceptor,
 } from './session-interceptor';
@@ -86,6 +87,63 @@ describe('session interceptor', () => {
 
     expect(events).toEqual([]);
     expect(navigated).toEqual([]);
+  });
+
+  test('经入口转发的登录仪式 401 同样不派发：那台 node 原有的会话不受影响', async () => {
+    const { events, navigated } = setup();
+    for (const [path, code] of [
+      ['/api/auth/login', 'TOTP_INVALID'],
+      ['/api/auth/login', 'NODE_LOGIN_REQUIRED'],
+      ['/api/auth/challenge', 'UNKNOWN_USER'],
+      ['/api/auth/passkey/login/options', 'NO_PASSKEY_FOR_ORIGIN'],
+    ]) {
+      const client = clientReturning(
+        () => new Response(JSON.stringify({ code }), { status: 401 }),
+        `/n/${NODE_B}`
+      );
+      await client.fetch(path);
+    }
+    await flush();
+
+    expect(events).toEqual([]);
+    expect(navigated).toEqual([]);
+  });
+
+  test('重新登录之前发出、之后才回来的 401 不算数；别的 node 不受影响', async () => {
+    const { events, navigated } = setup();
+    const replies: (() => void)[] = [];
+    const client = new ApiClient(
+      '',
+      () =>
+        new Promise((resolve) => {
+          replies.push(() => resolve(new Response('{}', { status: 401 })));
+        })
+    );
+    const late = ['/api/devices', `/n/${NODE_B}/api/devices`, `/n/${NODE_C}/api/devices`].map(
+      (path) => client.fetch(path)
+    );
+    await flush();
+    noteSessionBound('self');
+    noteSessionBound(NODE_B);
+    for (const reply of replies) reply();
+    await Promise.all(late);
+    await flush();
+
+    expect(events).toEqual([{ nodeId: NODE_C, scope: 'node', path: `/n/${NODE_C}/api/devices` }]);
+    expect(navigated).toEqual([]);
+  });
+
+  test('重新登录之后才发出的 401 照常处理', async () => {
+    const { events, navigated } = setup();
+    noteSessionBound('self');
+    noteSessionBound(NODE_B);
+    const client = clientReturning(() => new Response('{}', { status: 401 }));
+    await client.fetch('/api/devices');
+    await client.fetch(`/n/${NODE_B}/api/devices`);
+    await flush();
+
+    expect(events.map((event) => event.nodeId)).toEqual(['self', NODE_B]);
+    expect(navigated).toHaveLength(1);
   });
 
   test('本机代访上级中继被拒（RELAY_* 码）的 401 既不派发也不跳转', async () => {

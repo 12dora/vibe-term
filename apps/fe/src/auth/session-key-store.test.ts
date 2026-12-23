@@ -422,6 +422,78 @@ describe('replaceSessionKey（两阶段会话替换）', () => {
   });
 });
 
+describe('重叠的 replaceSessionKey', () => {
+  const adoptNew = (now: number) =>
+    establishSessionFromSeed(new Uint8Array(ROOT_SEED), {
+      uid: UID,
+      entryNodeId: ENTRY,
+      rootEpoch: 1,
+      hasTotp: false,
+      now,
+    });
+
+  function gate() {
+    let open: () => void = () => undefined;
+    const opened = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    return { open, opened };
+  }
+
+  for (const firstOutcome of ['失败', '抛异常', '登出'] as const) {
+    test(`前一次${firstOutcome}：后一次等它落定才开始，新会话完好`, async () => {
+      await establishRoot();
+      const base = getSessionKey()?.issuedAt as number;
+      const { open, opened } = gate();
+      const order: string[] = [];
+      const first = replaceSessionKey(
+        async () => {
+          await opened;
+          await adoptNew(base + 1000);
+          order.push('first-done');
+          if (firstOutcome === '抛异常') throw new Error('boom');
+          if (firstOutcome === '登出') await clearSessionKey();
+          return { ok: false };
+        },
+        (value) => value.ok
+      ).catch(() => undefined);
+      const second = replaceSessionKey(
+        async () => {
+          order.push('second-start');
+          await adoptNew(base + 2000);
+          return { ok: true };
+        },
+        (value) => value.ok
+      );
+      await Promise.resolve();
+      open();
+      await Promise.all([first, second]);
+
+      expect(order).toEqual(['first-done', 'second-start']);
+      expect(getSessionKey()?.issuedAt).toBe(base + 2000);
+      const sig = readSessionSecrets()?.delegationSig as Uint8Array;
+      expect(sig.every((byte) => byte === 0)).toBe(false);
+      expect(isSessionReplacementPending()).toBe(false);
+    });
+  }
+
+  test('三次同时发起也逐个进行，都能落定', async () => {
+    let running = 0;
+    let peak = 0;
+    const once = () =>
+      replaceSessionKey(async () => {
+        running += 1;
+        peak = Math.max(peak, running);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        running -= 1;
+        return false;
+      }, Boolean);
+    await Promise.all([once(), once(), once()]);
+    expect(peak).toBe(1);
+    expect(isSessionReplacementPending()).toBe(false);
+  });
+});
+
 describe('resumeSessionAfterPasswordChange', () => {
   const NEW_KDF = {
     salt: encodeBase64url(fill(16, 0x05)),

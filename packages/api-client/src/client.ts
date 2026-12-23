@@ -59,6 +59,8 @@ export interface ResponseHookContext {
   path: string;
   url: string;
   pathname: string;
+  /** 请求发起时刻（`performance.now()`），据此认出会话换新之前发出的请求。 */
+  startedAt: number;
 }
 
 /**
@@ -302,7 +304,7 @@ export class ApiClient {
         this.gate?.onResponse?.(res, meta);
         this.noteLatency(performance.now() - started);
         if (responseHooks.size > 0) {
-          runResponseHooks(res, { path, url, pathname: urlPathname(url) });
+          runResponseHooks(res, { path, url, pathname: urlPathname(url), startedAt: started });
         }
         return res;
       },

@@ -297,23 +297,23 @@ function wipeSecrets(secrets: SessionKeySecrets): void {
 }
 
 /**
- * 两阶段会话替换：改密后要用新密码重建 delegation 并重新登录 entry。替换期间 401 不触发跳转，
- * 新会话被接受之前盘上不写任何字节。改密已撤销服务端全部旧会话，所以失败装回的旧会话是废的，
- * 由调用方清掉。
+ * 两阶段会话替换：登录与改密后的重新登录都走这里。替换期间 401 不触发跳转。
  *
- * 因此 `run()` 期间旧会话只是从内存里被摘下，**持久化层完全不动**：盘上那条旧记录一直在，
- * 直到 `accept(value)` 为真才被新会话一次性覆盖。这段窗口里刷新 / 冷启动，恢复出来的仍然是
- * 旧会话（新的那份根本没落过盘）；返回值被拒或 `run()` 抛异常时，旧会话原样装回内存，盘上
- * 那条从头到尾没被碰过。
+ * `run()` 期间旧会话只从内存里摘下，**持久化层完全不动**，`accept(value)` 为真才被新会话一次性
+ * 覆盖；返回值被拒或 `run()` 抛异常时旧会话原样装回。这段窗口里刷新，恢复出来的仍是旧会话。
  *
  * 这段窗口里 `readSessionSecrets()` 读到 null（新会话还没建出来之前），调用方要在进入之前
  * 取好 `entryNodeId` 之类的信息；而 `getSessionKey()` / `hasSessionKey()` 仍然报旧会话——
  * 盘上那条还在，用户并没有登出，路由守卫不该在这段窗口里把人踢去登录页。
+ *
+ * 同一时刻只有一次替换（两次共用 `current` 会互相清掉或提交）：后来的等前一次落定再开始，
+ * 所以 `run()` 里不得再调本函数，也必须自己会结束。
  */
 export async function replaceSessionKey<T>(
   run: () => Promise<T>,
   accept: (value: T) => boolean
 ): Promise<T> {
+  while (pendingReplacement) await pendingReplacement.settled;
   const previous = current;
   let markSettled = (): void => undefined;
   const settled = new Promise<void>((resolve) => {
