@@ -66,6 +66,11 @@ function sources(overrides: Partial<OverviewWindowSources> = {}) {
 const failed = (stderr: string) => async () => ({ exitCode: 1, stdout: '', stderr });
 
 describe('overview windows', () => {
+  test('ignores another session that tmux matched by prefix', async () => {
+    const { value } = sources();
+    expect(await collectDeviceWindows({ ...local, session: 'wor' }, value)).toEqual([]);
+  });
+
   test('uses the registry snapshot and never asks tmux then', async () => {
     const { value, calls } = sources({
       getSnapshot: () => snapshot,

@@ -16,6 +16,7 @@ import {
 } from '../tmux-client/external/snapshot-batch';
 import {
   parseSnapshotPanes,
+  parseSnapshotSession,
   parseSnapshotWindows,
 } from '../tmux-client/external/snapshot-projector';
 import type { CommandResult } from '../tmux-client/external/types';
@@ -61,13 +62,16 @@ async function queryLocalWindows(
   device: OverviewWindowDevice,
   runTmux: OverviewWindowSources['runTmux']
 ): Promise<TmuxWindow[] | null> {
-  const query = buildSnapshotQueryArgv(device.session?.trim() || 'vibeterm');
+  const sessionName = device.session?.trim() || 'vibeterm';
+  const query = buildSnapshotQueryArgv(sessionName);
   const result = await runTmux(query.combined);
   if (!result) return null;
   if (result.exitCode !== 0) return isSessionAbsent(result.stderr) ? [] : null;
   const sections = parseCombinedSnapshotOutput(result.stdout);
   if (!sections) return null;
   const context = { logPrefix: '[overview]', deviceId: device.id };
+  // tmux 按前缀匹配会话名：配置的会话不存在时可能答的是另一个会话。
+  if (parseSnapshotSession(sections.session.split('\n'), context)?.name !== sessionName) return [];
   const { windows } = parseSnapshotWindows(sections.windows.split('\n'), context);
   parseSnapshotPanes(sections.panes.split('\n'), windows, context);
   return [...windows.values()];
