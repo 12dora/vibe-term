@@ -78,7 +78,9 @@ export function SidebarNodeOffline({
             className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground/60"
           >
             <Monitor className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{device.name}</span>
+            <span className="truncate" title={device.name}>
+              {device.name}
+            </span>
           </Link>
         ))
       )}

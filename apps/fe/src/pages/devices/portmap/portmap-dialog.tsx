@@ -60,7 +60,7 @@ export default function PortMapDialog({ open, onOpenChange }: PortMapDialogProps
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="devices-portmap-dialog"
-        className="flex max-h-[calc(100dvh-2rem)] w-full flex-col sm:max-w-4xl"
+        className="flex w-full flex-col sm:max-w-4xl"
       >
         <DialogHeader>
           <DialogTitle>{t('devices.portmap.title')}</DialogTitle>

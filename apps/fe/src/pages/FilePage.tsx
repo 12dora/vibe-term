@@ -18,7 +18,7 @@ import { CodeViewer } from '@vibeterm/panels/code-viewer';
 import { downloadSingleFile } from '@vibeterm/panels/files/transfer-flows';
 import { type FileRef, decodeFileRef } from '@vibeterm/stores';
 import { useRuntime } from '@vibeterm/stores/react';
-import { Button } from '@vibeterm/ui/button';
+import { Button, buttonVariants } from '@vibeterm/ui/button';
 import { IconTooltip } from '@vibeterm/ui/icon-tooltip';
 import { backToFileManager } from './file/back-to-manager';
 import { fileEntryFromStat } from './file/file-entry';
@@ -293,7 +293,9 @@ export function PageTitle({ ref }: { ref?: string }) {
           <ArrowLeft className="h-4 w-4" />
         </Button>
       </IconTooltip>
-      <span className="truncate font-mono">{basename(fileRef.path)}</span>
+      <span className="truncate font-mono" title={fileRef.path}>
+        {basename(fileRef.path)}
+      </span>
     </span>
   );
 }
@@ -336,11 +338,9 @@ export function PageActions({ ref }: { ref?: string }) {
           target="_blank"
           rel="noopener noreferrer"
           aria-label={t('file.openRaw')}
-          className="inline-flex"
+          className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
         >
-          <Button variant="ghost" size="icon-sm" tabIndex={-1}>
-            <ExternalLink className="h-4 w-4" />
-          </Button>
+          <ExternalLink />
         </a>
       </IconTooltip>
       <IconTooltip label={t('file.download')}>

@@ -2,6 +2,7 @@
 // 步骤默认是静态说明；能从本机现状判定「已做完」的那几步传 `state="done"`，圆点换成对勾。
 
 import { NavLink } from '@/components/page-layouts/components/nav-link';
+import { Notice } from '@vibeterm/ui/notice';
 import { Check } from 'lucide-react';
 import type { ReactNode } from 'react';
 
@@ -50,7 +51,7 @@ export function GuideStep({
   );
 }
 
-/** 步骤卡里的一行说明：`warning` 用于需要用户警觉的结论（与设置页同一套琥珀色块）。 */
+/** 步骤卡里的一行说明：`warning` 用于需要用户警觉的结论（渲染成提示条）。 */
 export function GuideNote({
   tone = 'muted',
   testId,
@@ -60,12 +61,15 @@ export function GuideNote({
   testId: string;
   children: ReactNode;
 }) {
-  const className =
-    tone === 'warning'
-      ? 'rounded-lg bg-amber-500/10 p-2 text-xs text-amber-600 dark:text-amber-400'
-      : 'text-xs text-muted-foreground';
+  if (tone === 'warning') {
+    return (
+      <Notice tone="warning" testId={testId}>
+        {children}
+      </Notice>
+    );
+  }
   return (
-    <p className={className} data-testid={testId}>
+    <p className="text-xs text-muted-foreground" data-testid={testId}>
       {children}
     </p>
   );

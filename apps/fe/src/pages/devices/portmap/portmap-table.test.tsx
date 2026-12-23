@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { DialogNodeOption } from '../dialog-nodes';
-import { PortMapTable, targetNodeName } from './portmap-table';
+import { PortMapCardList } from './portmap-card-list';
+import { targetNodeName } from './portmap-row-parts';
+import { PortMapTable } from './portmap-table';
 import type { PortMapRow } from './use-portmap-list';
 
 const REMOTE = '0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f';
@@ -99,5 +101,33 @@ describe('流量列的宽度', () => {
     );
     expect(html).toContain('0.0 KB');
     expect(html).not.toContain('0 B');
+  });
+});
+
+describe('窄屏记录卡', () => {
+  test('与宽表同一套 testid，名称、端点、连接数、流量与行动作齐全', () => {
+    const html = renderToStaticMarkup(
+      <PortMapCardList
+        rows={[row(REMOTE, { listenHost: '0.0.0.0', activeConnections: 2, totalConnections: 9 })]}
+        options={OPTIONS}
+        busyId={null}
+        onToggle={() => undefined}
+        onDelete={() => undefined}
+      />
+    );
+    for (const id of [
+      'portmap-table',
+      'portmap-row-m1',
+      'portmap-toggle-m1',
+      'portmap-delete-m1',
+    ]) {
+      expect(html).toContain(`data-testid="${id}"`);
+    }
+    expect(html).not.toContain('<table');
+    expect(html).toContain('title="db"');
+    expect(html).toContain('0.0.0.0');
+    expect(html).toContain('studio');
+    expect(html).toContain('devices.portmap.columns.connections');
+    expect(html).toContain('data-testid="portmap-bytes-in-m1"');
   });
 });

@@ -10,11 +10,12 @@ import {
 } from '@vibeterm/shared/auth';
 import { cn } from '@vibeterm/ui';
 import { Button } from '@vibeterm/ui/button';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
+import { RadioCard, RadioGroup } from '@vibeterm/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 import { Switch } from '@vibeterm/ui/switch';
 import { Loader2 } from 'lucide-react';
-import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DURATION_UNITS, type DurationDraft, type DurationUnit } from './duration-field';
 import {
@@ -98,18 +99,17 @@ export function LoginLimitForm({
           {t(`${NS}.sourceDefault`)}
         </p>
       ) : null}
-      <fieldset className="grid gap-2 sm:grid-cols-2">
-        <legend className="sr-only">{t(`${NS}.title`)}</legend>
+      <RadioGroup
+        aria-label={t(`${NS}.title`)}
+        className="sm:grid-cols-2"
+        value={draft.preset}
+        disabled={disabled}
+        onValueChange={(preset) => onChange(withPreset(draft, preset))}
+      >
         {LOGIN_POLICY_PRESET_NAMES.map((preset) => (
-          <PresetCard
-            key={preset}
-            preset={preset}
-            selected={draft.preset === preset}
-            disabled={disabled}
-            onSelect={() => onChange(withPreset(draft, preset))}
-          />
+          <PresetCard key={preset} preset={preset} />
         ))}
-      </fieldset>
+      </RadioGroup>
       {draft.preset === 'custom' ? (
         <CustomFields draft={draft} errors={errors} disabled={disabled} onChange={onChange} />
       ) : null}
@@ -131,9 +131,10 @@ export function LoginLimitForm({
         />
       </label>
       {feedback ? <Feedback tone={feedback.tone} text={feedback.text} /> : null}
-      <div>
+      <div className="flex sm:justify-end">
         <Button
           type="button"
+          className="w-full sm:w-auto"
           disabled={disabled || !dirty}
           onClick={onSave}
           data-testid="security-login-limit-save"
@@ -159,6 +160,7 @@ export function LoginLimitBlockers({ status }: { status: LoginPolicyStatus }) {
           <li
             key={node.nodeId}
             className="truncate"
+            title={node.name}
             data-testid={`security-login-limit-blocker-${node.nodeId}`}
           >
             {node.name} · {node.version ? `v${node.version}` : t(`${NS}.versionUnknown`)}
@@ -169,47 +171,23 @@ export function LoginLimitBlockers({ status }: { status: LoginPolicyStatus }) {
   );
 }
 
-function PresetCard({
-  preset,
-  selected,
-  disabled,
-  onSelect,
-}: {
-  preset: LoginPolicyPreset;
-  selected: boolean;
-  disabled: boolean;
-  onSelect: () => void;
-}) {
+function PresetCard({ preset }: { preset: LoginPolicyPreset }) {
   const { t } = useTranslation();
   const summary = preset === 'custom' ? null : presetSummary(t, LOGIN_POLICY_PRESETS[preset]);
   return (
-    <label
-      className={cn(
-        'flex cursor-pointer flex-col items-start gap-0.5 rounded-lg border px-3 py-2 transition-colors duration-(--vibeterm-motion-fast) ease-out has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 motion-reduce:transition-none',
-        selected
-          ? 'border-primary bg-primary/5 ring-1 ring-primary/40'
-          : 'border-border hover:bg-muted/40'
-      )}
+    <RadioCard
+      value={preset}
+      title={t(`${NS}.preset.${preset}`)}
+      description={
+        summary ? (
+          <>
+            <span className="block">{summary.ip}</span>
+            <span className="block">{summary.account}</span>
+          </>
+        ) : undefined
+      }
       data-testid={`security-login-limit-preset-${preset}`}
-      data-selected={selected ? '' : undefined}
-    >
-      <input
-        type="radio"
-        name="security-login-limit-preset"
-        value={preset}
-        className="sr-only"
-        checked={selected}
-        disabled={disabled}
-        onChange={onSelect}
-      />
-      <span className="text-sm font-medium">{t(`${NS}.preset.${preset}`)}</span>
-      {summary ? (
-        <>
-          <span className="text-[11px] text-muted-foreground">{summary.ip}</span>
-          <span className="text-[11px] text-muted-foreground">{summary.account}</span>
-        </>
-      ) : null}
-    </label>
+    />
   );
 }
 
@@ -272,29 +250,13 @@ function CustomFields({
   );
 }
 
-function FieldRow({
-  id,
-  label,
-  error,
-  children,
-}: {
-  id: string;
-  label: string;
-  error?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <label className="text-xs text-muted-foreground" htmlFor={`security-login-limit-${id}`}>
-          {label}
-        </label>
-        <div className="flex items-center gap-1.5">{children}</div>
-      </div>
-      {error ? <Feedback tone="error" text={error} /> : null}
-    </div>
-  );
-}
+/**
+ * 一行一项：标题 | 数字 | 单位，错误另起一行。FormField 只关联数字框，
+ * 单位下拉不能放进去——同一个 Field 里的第二个控件会领到与数字框相同的 id。
+ */
+const FIELD_ROW_CLASS = 'grid grid-cols-[minmax(0,1fr)_5rem_5rem] items-center gap-x-1.5 gap-y-1';
+const FIELD_CELLS_CLASS = 'contents *:data-[slot=field-error]:col-span-3';
+const UNIT_CELL_CLASS = 'col-start-3 row-start-1';
 
 function CountField({
   id,
@@ -312,20 +274,23 @@ function CountField({
   onChange: (value: string) => void;
 }) {
   const { t } = useTranslation();
+  const testId = `security-login-limit-${id}`;
   return (
-    <FieldRow id={id} label={label} error={error}>
-      <Input
-        id={`security-login-limit-${id}`}
-        inputMode="numeric"
-        className="h-8 w-20 text-right"
-        value={value}
-        disabled={disabled}
-        aria-invalid={error ? true : undefined}
-        onChange={(event) => onChange(event.target.value)}
-        data-testid={`security-login-limit-${id}`}
-      />
-      <span className="w-16 text-xs text-muted-foreground">{t(`${NS}.unit.times`)}</span>
-    </FieldRow>
+    <div className={FIELD_ROW_CLASS}>
+      <FormField id={testId} label={label} error={error} className={FIELD_CELLS_CLASS}>
+        <Input
+          inputMode="numeric"
+          className="text-right"
+          value={value}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.value)}
+          data-testid={testId}
+        />
+      </FormField>
+      <span className={cn(UNIT_CELL_CLASS, 'text-xs text-muted-foreground')}>
+        {t(`${NS}.unit.times`)}
+      </span>
+    </div>
   );
 }
 
@@ -345,27 +310,28 @@ function DurationField({
   onChange: (value: DurationDraft) => void;
 }) {
   const { t } = useTranslation();
+  const testId = `security-login-limit-${id}`;
   return (
-    <FieldRow id={id} label={label} error={error}>
-      <Input
-        id={`security-login-limit-${id}`}
-        inputMode="numeric"
-        className="h-8 w-20 text-right"
-        value={value.value}
-        disabled={disabled}
-        aria-invalid={error ? true : undefined}
-        onChange={(event) => onChange({ ...value, value: event.target.value })}
-        data-testid={`security-login-limit-${id}`}
-      />
+    <div className={FIELD_ROW_CLASS}>
+      <FormField id={testId} label={label} error={error} className={FIELD_CELLS_CLASS}>
+        <Input
+          inputMode="numeric"
+          className="text-right"
+          value={value.value}
+          disabled={disabled}
+          onChange={(event) => onChange({ ...value, value: event.target.value })}
+          data-testid={testId}
+        />
+      </FormField>
       <Select
         value={value.unit}
         onValueChange={(next) => next && onChange({ ...value, unit: next as DurationUnit })}
       >
         <SelectTrigger
-          size="sm"
-          className="w-16"
+          className={cn(UNIT_CELL_CLASS, 'w-full')}
           disabled={disabled}
-          data-testid={`security-login-limit-${id}-unit`}
+          aria-label={label}
+          data-testid={`${testId}-unit`}
         >
           <SelectValue>{t(`${NS}.unit.${value.unit}`)}</SelectValue>
         </SelectTrigger>
@@ -377,6 +343,6 @@ function DurationField({
           ))}
         </SelectContent>
       </Select>
-    </FieldRow>
+    </div>
   );
 }

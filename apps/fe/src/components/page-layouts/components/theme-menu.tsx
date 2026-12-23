@@ -9,6 +9,7 @@ import {
   type ThemePreset,
   type ThemePresetMeta,
 } from '@vibeterm/theme';
+import { Button } from '@vibeterm/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,6 +21,9 @@ import {
 import { IconTooltip } from '@vibeterm/ui/icon-tooltip';
 import { Moon, Palette, Sun } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+
+/** 侧栏顶部动作按钮（关闭、主题、设置）的配色，尺寸取 Button 的 icon 档。 */
+export const SIDEBAR_ACTION_CLASS = 'text-muted-foreground hover:bg-sidebar-accent';
 
 const APPEARANCE_VALUE_PREFIX = 'appearance:';
 
@@ -68,7 +72,7 @@ export function ThemeMenuView({ appearance, preset, onSelect }: ThemeMenuViewPro
           data-theme-preset={preset ?? ''}
           data-theme-appearance={appearance}
           aria-label={t('settings.theme')}
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground data-popup-open:bg-sidebar-accent data-popup-open:text-foreground"
+          render={<Button variant="ghost" size="icon" className={SIDEBAR_ACTION_CLASS} />}
         >
           <Palette className="h-4 w-4" />
         </DropdownMenuTrigger>

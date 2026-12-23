@@ -2,9 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import { keepsTabFocus } from './use-keep-tab-focus';
 
 describe('keepsTabFocus', () => {
-  test('arrow keys keep moving between tabs', () => {
-    expect(keepsTabFocus('ArrowLeft')).toBe(true);
-    expect(keepsTabFocus('ArrowRight')).toBe(true);
+  test('arrow keys, Home and End keep moving between tabs', () => {
+    for (const key of ['ArrowLeft', 'ArrowRight', 'Home', 'End']) {
+      expect(keepsTabFocus(key)).toBe(true);
+    }
   });
 
   test('any other key hands focus back to the browser', () => {

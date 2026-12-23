@@ -99,7 +99,7 @@ describe('SidebarTitle', () => {
 describe('图标入口的焦点环', () => {
   // 抽屉打开时 Base UI 会把焦点移到里面第一个可聚焦元素（手机端就是「关闭侧边栏」）。
   // 焦点环只能给键盘操作，否则 PWA 冷启动后左上角一直挂着一圈描边。
-  const focusRing = ['outline-none', 'focus-visible:ring-2', 'focus-visible:ring-ring'];
+  const focusRing = ['outline-none', 'focus-visible:ring-3', 'focus-visible:ring-ring/50'];
 
   test('设置入口只在 focus-visible 时出环', () => {
     const tag = tagOf(render(MESH_MODE), 'sidebar-settings');

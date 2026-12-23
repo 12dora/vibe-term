@@ -52,7 +52,7 @@ export function NodeSelect({
       <SelectTrigger
         data-testid={testId}
         aria-label={ariaLabel}
-        className="h-9 w-full"
+        className="w-full"
         disabled={disabled || loading}
       >
         <SelectValue>

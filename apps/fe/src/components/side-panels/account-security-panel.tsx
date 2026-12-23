@@ -1,7 +1,7 @@
 // 账号安全面板（右侧滑出，`?panel=security`）：改密、TOTP、passkey、登录限制、访问令牌。
 //
 // 原先是 `/account/security` 整页。做成面板后不再打断当前页面，也不必再为它单独留一条
-// 无侧栏路由；`standalone`（`mode==='none'`）下整块返回 null，入口本身也不会出现。
+// 无侧栏路由；`standalone`（`mode==='none'`）下没有账号可管，只说明登录未启用并给出启用入口。
 
 import { decodeRootPublicKey, useCredentialPrompt } from '@/auth/credential-prompt';
 import { useAuthMode } from '@/auth/use-session-key';
@@ -13,9 +13,11 @@ import type {
 } from '@vibeterm/api-client/auth/index';
 import { defaultAuthApi } from '@vibeterm/api-client/auth/index';
 import { errorMessage } from '@vibeterm/shared';
+import { buttonVariants } from '@vibeterm/ui/button';
 import { Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { AccessTokenSection } from './account-security/access-token-section';
 import { LoginLimitSection } from './account-security/login-limit-section';
 import { PasskeySection } from './account-security/passkey-section';
@@ -41,7 +43,7 @@ export interface AccountSecurityPanelProps {
   api?: AuthApi;
 }
 
-export type SecurityPanelView = 'pending' | 'empty' | 'content';
+export type SecurityPanelView = 'pending' | 'empty' | 'disabled' | 'content';
 
 /**
  * 面板该渲染什么。
@@ -54,7 +56,7 @@ export function securityPanelView(input: {
   loading: boolean;
   mode: AuthModeResponse | null | undefined;
 }): SecurityPanelView {
-  if (input.mode) return input.mode.mode === 'none' ? 'empty' : 'content';
+  if (input.mode) return input.mode.mode === 'none' ? 'disabled' : 'content';
   return input.loading ? 'pending' : 'empty';
 }
 
@@ -78,6 +80,7 @@ export default function AccountSecurityPanel({
       </div>
     );
   }
+  if (view === 'disabled') return <LoginDisabled />;
   if (view === 'empty' || !mode) {
     return null;
   }
@@ -89,6 +92,28 @@ export default function AccountSecurityPanel({
       feedback={feedback}
       publishFeedback={setFeedback}
     />
+  );
+}
+
+/** 面板问的是本机，因此链接不跟随路由上的 node 前缀；目标不带 `?panel=`，跳转即关面板。 */
+function LoginDisabled() {
+  const { t } = useTranslation();
+  return (
+    <div
+      className="flex flex-col items-start gap-3 rounded-xl border border-border bg-background p-4"
+      data-testid="security-login-disabled"
+    >
+      <p className="text-sm text-muted-foreground">
+        {t('settings.remoteAccess.errors.auth_required')}
+      </p>
+      <Link
+        to="/settings?tab=nodes"
+        className={buttonVariants()}
+        data-testid="security-enable-login"
+      >
+        {t('settings.remoteAccess.exposure.enableLogin')}
+      </Link>
+    </div>
   );
 }
 

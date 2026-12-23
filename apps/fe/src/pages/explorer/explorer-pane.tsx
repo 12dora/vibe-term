@@ -6,6 +6,7 @@ import { useRef } from 'react';
 import { ExplorerEmpty } from './explorer-empty';
 import { ExplorerTabBody } from './explorer-tab-body';
 import { ExplorerTabStrip } from './explorer-tab-strip';
+import { tabElementId, tabPanelId } from './strip-view';
 import { useKeepTabFocus } from './use-keep-tab-focus';
 import { useWorkspaceActions } from './workspace-actions';
 
@@ -58,7 +59,13 @@ export function ExplorerPaneView({ paneId, mergedStrip = false }: ExplorerPaneVi
         merged={mergedStrip}
         onKeyboardActivate={tabFocus.onKeyboardActivate}
       />
-      <div className="min-h-0 flex-1 overflow-hidden" onFocusCapture={tabFocus.onBodyFocusCapture}>
+      <div
+        id={tabPanelId(pane.id)}
+        role={activeTab ? 'tabpanel' : undefined}
+        aria-labelledby={activeTab ? tabElementId(activeTab.id) : undefined}
+        className="min-h-0 flex-1 overflow-hidden"
+        onFocusCapture={tabFocus.onBodyFocusCapture}
+      >
         {activeTab ? (
           <ExplorerTabBody key={activeTab.id} tab={activeTab} active={isActivePane} />
         ) : (

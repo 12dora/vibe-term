@@ -186,18 +186,22 @@ function choice(list: AccessAddress[], selectedIndex = 0) {
   };
 }
 
+/** 选中的那几张地址卡的 testid。 */
+function checkedAddress(html: string): (string | undefined)[] {
+  return (html.match(/<div[^>]*role="radio"[^>]*>/g) ?? [])
+    .filter((tag) => tag.includes('aria-checked="true"'))
+    .map((tag) => tag.match(/data-testid="([^"]+)"/)?.[1]);
+}
+
 describe('移动设备页的地址选择与二维码', () => {
-  test('多个候选做成一组原生单选：默认选中第一条，标签按种类给出', () => {
+  test('多个候选做成一组单选：默认选中第一条，标签按种类给出', () => {
     const html = render(<AddressChoiceList {...choice(ADDRESSES)} />);
     expect(html).toContain('role="radiogroup"');
-    expect(html.split('type="radio"').length - 1).toBe(2);
+    expect(html.split('role="radio"').length - 1).toBe(2);
     expect(html).toContain('connectDevices.mobile.address.tunnel');
     expect(html).toContain('connectDevices.mobile.address.lan');
     // 第一条选中、第二条未选。
-    expect(html.split('checked=""').length - 1).toBe(1);
-    expect(html.indexOf('checked=""')).toBeLessThan(
-      html.indexOf('data-testid="connect-address-1"')
-    );
+    expect(checkedAddress(html)).toEqual(['connect-address-0']);
   });
 
   test('新链路类型带各自的标签与 data-kind', () => {
@@ -220,15 +224,12 @@ describe('移动设备页的地址选择与二维码', () => {
 
   test('换一条地址：选中态跟着走', () => {
     const html = render(<AddressChoiceList {...choice(ADDRESSES, 1)} />);
-    expect(html.split('checked=""').length - 1).toBe(1);
-    expect(html.indexOf('data-testid="connect-address-1"')).toBeLessThan(
-      html.indexOf('checked=""')
-    );
+    expect(checkedAddress(html)).toEqual(['connect-address-1']);
   });
 
   test('只有一个候选时退化成静态说明，地址仍然摆出来', () => {
     const html = render(<AddressChoiceList {...choice([ADDRESSES[1]])} />);
-    expect(html).not.toContain('type="radio"');
+    expect(html).not.toContain('role="radio"');
     expect(html).toContain('connectDevices.mobile.chooseAddress.single');
     expect(html).toContain('http://192.168.1.20:9883');
   });
@@ -744,7 +745,7 @@ describe('JoinSteps 步骤 6「确认加入」', () => {
       certificateSasById: { 'e-1': '1234-5678' },
       failureById: { 'e-1': 'nodes.enrollment.admitFailed' },
     });
-    expect(html).toMatch(/role="alert"[^>]*data-testid="connect-join-failure"/);
+    expect(html).toMatch(/data-testid="connect-join-failure"[^>]*role="alert"/);
     expect(html).toContain('nodes.enrollment.admitFailed');
     expect(html).toContain('nodes.enrollment.retry');
   });

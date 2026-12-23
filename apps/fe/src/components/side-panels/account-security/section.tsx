@@ -1,4 +1,4 @@
-import { TONE_CLASS } from '@/lib/tone';
+import { Notice, type NoticeTone } from '@vibeterm/ui/notice';
 
 export function Section({
   title,
@@ -21,15 +21,16 @@ export function Section({
 }
 
 const FEEDBACK_TONE = {
-  error: TONE_CLASS.text.blocked,
-  ok: TONE_CLASS.text.ok,
-  notice: TONE_CLASS.text.muted,
-} as const;
+  error: 'error',
+  ok: 'success',
+  notice: 'info',
+} as const satisfies Record<string, NoticeTone>;
 
+/** 动作结果：把 `ok` / `notice` / `error` 对到提示条的调子与统一的 testid。 */
 export function Feedback({ tone, text }: { tone: keyof typeof FEEDBACK_TONE; text: string }) {
   return (
-    <p className={`text-xs ${FEEDBACK_TONE[tone]}`} data-testid={`security-${tone}`}>
+    <Notice tone={FEEDBACK_TONE[tone]} testId={`security-${tone}`}>
       {text}
-    </p>
+    </Notice>
   );
 }

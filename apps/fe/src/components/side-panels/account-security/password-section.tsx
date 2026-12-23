@@ -2,9 +2,11 @@ import type { AuthApi } from '@vibeterm/api-client/auth/index';
 import { errorMessage } from '@vibeterm/shared';
 import { Button } from '@vibeterm/ui/button';
 import { Checkbox } from '@vibeterm/ui/checkbox';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
+import { Notice } from '@vibeterm/ui/notice';
 import { OtpInput } from '@vibeterm/ui/otp-input';
-import { AlertTriangle, KeyRound, Loader2 } from 'lucide-react';
+import { KeyRound, Loader2 } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { passwordInputError, submitPasswordChange } from '../account-security-password';
@@ -29,33 +31,38 @@ function PasswordFields({
   const { t } = useTranslation();
   return (
     <>
-      <Input
-        type="password"
-        autoComplete="current-password"
-        placeholder={t('auth.security.currentPassword')}
-        value={oldPassword}
-        data-testid="security-old-password"
-        onChange={(event) => onOldPassword(event.target.value)}
-      />
-      <Input
-        type="password"
-        autoComplete="new-password"
-        placeholder={t('auth.security.newPassword')}
-        value={newPassword}
-        data-testid="security-new-password"
-        onChange={(event) => onNewPassword(event.target.value)}
-      />
-      <p className="text-xs text-muted-foreground" data-testid="security-new-password-hint">
-        {t('auth.security.newPasswordHint')}
-      </p>
-      <Input
-        type="password"
-        autoComplete="new-password"
-        placeholder={t('auth.security.confirmPassword')}
-        value={confirm}
-        data-testid="security-confirm-password"
-        onChange={(event) => onConfirm(event.target.value)}
-      />
+      <FormField label={t('auth.security.currentPassword')}>
+        <Input
+          type="password"
+          autoComplete="current-password"
+          value={oldPassword}
+          data-testid="security-old-password"
+          onChange={(event) => onOldPassword(event.target.value)}
+        />
+      </FormField>
+      <FormField
+        label={t('auth.security.newPassword')}
+        hint={
+          <span data-testid="security-new-password-hint">{t('auth.security.newPasswordHint')}</span>
+        }
+      >
+        <Input
+          type="password"
+          autoComplete="new-password"
+          value={newPassword}
+          data-testid="security-new-password"
+          onChange={(event) => onNewPassword(event.target.value)}
+        />
+      </FormField>
+      <FormField label={t('auth.security.confirmPassword')}>
+        <Input
+          type="password"
+          autoComplete="new-password"
+          value={confirm}
+          data-testid="security-confirm-password"
+          onChange={(event) => onConfirm(event.target.value)}
+        />
+      </FormField>
     </>
   );
 }
@@ -106,13 +113,9 @@ function FullResetOption({
         </span>
       </label>
       {checked ? (
-        <p
-          className="flex items-start gap-1.5 rounded-lg bg-destructive/10 p-2 text-xs text-destructive"
-          data-testid="password-warning"
-        >
-          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-          <span>{t('auth.security.changePasswordWarning')}</span>
-        </p>
+        <Notice tone="error" testId="password-warning">
+          {t('auth.security.changePasswordWarning')}
+        </Notice>
       ) : null}
     </>
   );
@@ -121,9 +124,10 @@ function FullResetOption({
 function ChangePasswordButton({ busy, onClick }: { busy: boolean; onClick: () => void }) {
   const { t } = useTranslation();
   return (
-    <div>
+    <div className="flex sm:justify-end">
       <Button
         type="button"
+        className="w-full sm:w-auto"
         disabled={busy}
         onClick={onClick}
         data-testid="security-change-password"

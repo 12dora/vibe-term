@@ -133,7 +133,6 @@ export function TransferPane(props: TransferPaneProps) {
 
       <Button
         variant="secondary"
-        size="sm"
         className="w-full"
         data-testid={`${testId}-send`}
         title={props.sendBlockedReason ?? props.sendLabel}

@@ -15,6 +15,7 @@ import {
 import { useUIStore } from '@vibeterm/stores/react';
 import { Button } from '@vibeterm/ui/button';
 import { Reveal } from '@vibeterm/ui/motion';
+import { Notice } from '@vibeterm/ui/notice';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NodeDeviceGroup, type NodeDeviceGroupEntry } from './node-device-group';
@@ -35,15 +36,17 @@ export interface DeviceFoldersViewProps {
 function FoldersLoadError({ onRetry }: { onRetry: () => void }) {
   const { t } = useTranslation();
   return (
-    <div
-      data-testid="devices-folders-error"
-      className="flex flex-wrap items-center gap-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+    <Notice
+      tone="error"
+      testId="devices-folders-error"
+      action={
+        <Button type="button" size="xs" variant="outline" onClick={onRetry}>
+          {t('common.retry')}
+        </Button>
+      }
     >
-      <span>{t('devices.folders.loadFailed')}</span>
-      <Button type="button" size="xs" variant="outline" onClick={onRetry}>
-        {t('common.retry')}
-      </Button>
-    </div>
+      {t('devices.folders.loadFailed')}
+    </Notice>
   );
 }
 

@@ -38,6 +38,7 @@ import {
   requireRootEpoch,
 } from '@vibeterm/api-client/auth/index';
 import { Button } from '@vibeterm/ui/button';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { OtpInput } from '@vibeterm/ui/otp-input';
 import { AlertTriangle, Fingerprint, Loader2 } from 'lucide-react';
@@ -228,9 +229,9 @@ function TotpField({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-col gap-1 text-sm">
+    <div className="flex flex-col gap-2 text-sm">
       {/* 六个单字符格子没有单一的可关联控件，标题走 aria-labelledby 而不是 <label for>。 */}
-      <span className="text-muted-foreground" id="login-totp-label">
+      <span className="font-medium" id="login-totp-label">
         {t('auth.login.totp')}
       </span>
       <OtpInput
@@ -439,10 +440,7 @@ function LoginForm({ mode, api, notice }: LoginFormProps) {
       >
         <Brand className="justify-center" />
 
-        <div className="flex flex-col gap-1 text-sm">
-          <label className="text-muted-foreground" htmlFor="login-username">
-            {t('auth.login.username')}
-          </label>
+        <FormField label={t('auth.login.username')}>
           <Input
             id="login-username"
             value={username}
@@ -450,12 +448,9 @@ function LoginForm({ mode, api, notice }: LoginFormProps) {
             data-testid="login-username"
             onChange={(event) => setUsername(event.target.value)}
           />
-        </div>
+        </FormField>
 
-        <div className="flex flex-col gap-1 text-sm">
-          <label className="text-muted-foreground" htmlFor="login-password">
-            {t('auth.login.password')}
-          </label>
+        <FormField label={t('auth.login.password')}>
           <Input
             id="login-password"
             type="password"
@@ -464,7 +459,7 @@ function LoginForm({ mode, api, notice }: LoginFormProps) {
             data-testid="login-password"
             onChange={(event) => setPassword(event.target.value)}
           />
-        </div>
+        </FormField>
 
         {mode.totpEnabled ? <TotpField value={totp} onChange={setTotp} hintKey={totpHint} /> : null}
 

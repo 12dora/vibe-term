@@ -11,12 +11,12 @@ import { DIRECT_FAILURE_CODES } from '@vibeterm/api-client/auth/index';
 import type { DirectFailureCode, MeshNodeDirectFailure } from '@vibeterm/api-client/auth/index';
 import { isIceCandidateType, isMeshDirectLinkTransport } from '@vibeterm/shared';
 import { cn } from '@vibeterm/ui';
+import { Button } from '@vibeterm/ui/button';
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@vibeterm/ui/popover';
 import type { DirectDiagnostics, DirectIceDiagnostics } from '@vibeterm/ws-client/direct/types';
 import { Activity } from 'lucide-react';
-import { type CSSProperties, type RefObject, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { usePopoverPlacement } from './device-node-badges-placement';
 import {
   type NodeLatency,
   type NodeLink,
@@ -25,7 +25,6 @@ import {
   useNodeLink,
 } from './direct-diagnostics';
 import {
-  type LinkBadgeDescriptor,
   type LinkDetailKind,
   finiteRtt,
   formatLinkBadgeLabel,
@@ -39,7 +38,6 @@ import {
   transportLabel,
 } from './link-badge';
 import { refreshMeshNodes } from './mesh-nodes';
-import type { PopoverBox } from './popover-clamp';
 
 export interface DiagnosticRowSpec {
   labelKey: string;
@@ -322,38 +320,8 @@ export function buildLinkDiagnosticRows(input: {
   return rows;
 }
 
-function Badge({
-  icon: Icon,
-  label,
-  tone,
-  onClick,
-  testId,
-}: {
-  icon: typeof Activity;
-  label: string;
-  tone: LinkBadgeDescriptor['tone'];
-  onClick?: () => void;
-  testId: string;
-}) {
-  const className = cn(
-    'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] leading-none transition-colors duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none',
-    TONE_CLASS.badge[tone]
-  );
-  if (!onClick) {
-    return (
-      <span className={className} data-testid={testId}>
-        <Icon className="h-3 w-3 shrink-0" />
-        <span className="truncate">{label}</span>
-      </span>
-    );
-  }
-  return (
-    <button type="button" className={className} onClick={onClick} data-testid={testId}>
-      <Icon className="h-3 w-3 shrink-0" />
-      <span className="truncate">{label}</span>
-    </button>
-  );
-}
+/** 与同排的窗口内存徽标同一套尺寸，只有档位颜色不同。 */
+const BADGE_CLASS = 'h-auto rounded-md px-1.5 py-0.5 text-[11px] leading-none font-normal';
 
 export interface DeviceNodeBadgesProps {
   nodeId: string;
@@ -399,21 +367,6 @@ export function DeviceNodeBadges({ nodeId, deviceId }: DeviceNodeBadgesProps) {
   const isSelf = nodeId === SELF_NODE_ID;
   const [open, setOpen] = useState(false);
   const now = useLatencyClock(latency.hostHop, open);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const cardRef = useRef<HTMLDivElement | null>(null);
-  const placement = usePopoverPlacement(containerRef, open);
-
-  useEffect(() => {
-    if (!open) return;
-    // 浮层 portal 到 body，不再是徽标的后代：判「点在外面」必须把卡片本身也算进来
-    const onPointerDown = (event: Event) => {
-      const target = event.target as Node;
-      if (containerRef.current?.contains(target) || cardRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [open]);
 
   // 展开时补一次 `/api/mesh/nodes`：链路现场（对端地址、建立时刻、未直连原因）只走 REST，
   // 上一次轮询可能已经是 30 秒前的了。
@@ -424,56 +377,49 @@ export function DeviceNodeBadges({ nodeId, deviceId }: DeviceNodeBadgesProps) {
   const badge = resolveLinkBadge({ path: diagnostics.path, link, latency, isSelf, now });
 
   return (
-    <div
-      ref={containerRef}
-      className="relative flex items-center gap-1"
-      data-testid="device-node-badges"
-    >
-      <Badge
-        icon={Activity}
-        label={formatLinkBadgeLabel(t(badge.labelKey), badge.rttMs)}
-        tone={badge.tone}
-        onClick={() => setOpen((value) => !value)}
-        testId="badge-node-link"
-      />
-      {/* 量完才渲染：placement 决定 fixed 的坐标，先渲染会在 body 左上角闪一帧 */}
-      {open &&
-        placement &&
-        createPortal(
+    <div className="relative flex items-center gap-1" data-testid="device-node-badges">
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="xs"
+              className={cn(BADGE_CLASS, TONE_CLASS.badge[badge.tone])}
+              data-testid="badge-node-link"
+            />
+          }
+        >
+          <Activity className="shrink-0" />
+          <span className="truncate">{formatLinkBadgeLabel(t(badge.labelKey), badge.rttMs)}</span>
+        </PopoverTrigger>
+        <PopoverContent
+          align="end"
+          className="w-72 overscroll-contain p-2 text-xs"
+          data-testid="ice-diagnostics"
+        >
+          <PopoverTitle className="mb-1 text-xs font-semibold">
+            {t('nodes.badge.iceTitle')}
+          </PopoverTitle>
           <NodeLinkDiagnostics
             diagnostics={diagnostics}
             link={link}
             latency={latency}
             isSelf={isSelf}
             now={now}
-            placement={placement}
-            cardRef={cardRef}
-          />,
-          document.body
-        )}
+          />
+        </PopoverContent>
+      </Popover>
     </div>
   );
 }
 
-/** 量过之后的 fixed 定位；`maxHeight` 配合卡片自己的滚动，保证整块留在可见视口里。 */
-function popoverStyle(placement: PopoverBox): CSSProperties {
-  return {
-    left: `${placement.left}px`,
-    ...(placement.top === null ? {} : { top: `${placement.top}px` }),
-    ...(placement.bottom === null ? {} : { bottom: `${placement.bottom}px` }),
-    width: `${placement.width}px`,
-    maxHeight: `${placement.maxHeight}px`,
-  };
-}
-
+/** 诊断浮层的正文：分跳延迟、链路现场与未直连的原因。 */
 export function NodeLinkDiagnostics({
   diagnostics,
   link,
   latency,
   isSelf = false,
   now = Date.now(),
-  placement = null,
-  cardRef,
 }: {
   diagnostics: DirectDiagnostics;
   link: NodeLink;
@@ -481,28 +427,13 @@ export function NodeLinkDiagnostics({
   isSelf?: boolean;
   /** 计算「已连接」时长的基准时刻；浮层每次展开时现算，不自己走定时器。 */
   now?: number;
-  /** 量过视口后的 fixed 定位；缺席时退回「贴徽标右对齐、固定 288px」的 absolute 老样子。 */
-  placement?: PopoverBox | null;
-  /** portal 之后判「点在外面」用得着卡片本身。 */
-  cardRef?: RefObject<HTMLDivElement | null>;
 }) {
   const { t } = useTranslation();
   const rows = buildLinkDiagnosticRows({ diagnostics, link, latency, now, isSelf });
   const kind = isSelf ? 'none' : linkDetailKind(diagnostics.path, link.transport);
   const failures = kind === 'relay' ? directFailureRows(link.directFailure) : [];
   return (
-    <div
-      ref={cardRef}
-      className={cn(
-        'rounded-md border border-border bg-popover p-2 text-xs shadow-md animate-in fade-in-0 zoom-in-95 duration-(--vibeterm-motion-fast) ease-out motion-reduce:animate-none',
-        placement
-          ? 'fixed z-50 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]'
-          : 'absolute right-0 top-full z-20 mt-1 w-72'
-      )}
-      style={placement ? popoverStyle(placement) : undefined}
-      data-testid="ice-diagnostics"
-    >
-      <div className="mb-1 font-semibold">{t('nodes.badge.iceTitle')}</div>
+    <>
       <dl className="space-y-0.5">
         {rows.map((row) => (
           <DiagnosticRow key={row.labelKey} row={row} />
@@ -521,7 +452,7 @@ export function NodeLinkDiagnostics({
       {kind === 'browser-direct' && !diagnostics.ice && (
         <p className="mt-1 text-muted-foreground">{t('nodes.badge.icePlaceholder')}</p>
       )}
-    </div>
+    </>
   );
 }
 

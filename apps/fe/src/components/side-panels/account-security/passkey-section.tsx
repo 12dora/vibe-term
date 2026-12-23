@@ -7,6 +7,7 @@ import type { CredentialPromptHandle } from '@/auth/credential-prompt';
 import type { AuthApi, PasskeySummary } from '@vibeterm/api-client/auth/index';
 import { errorMessage } from '@vibeterm/shared';
 import { Button } from '@vibeterm/ui/button';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { Fingerprint, Loader2, Trash2 } from 'lucide-react';
 import { useCallback, useState } from 'react';
@@ -103,61 +104,31 @@ export function PasskeySection({
 
       {passkeys.length > 0 ? (
         <ul className="flex flex-col gap-1" data-testid="security-passkey-list">
-          {passkeys.map((passkey) => {
-            // 本入口用不了的凭证（`usableHere===false`，B2-8）灰掉：它在这里既签不了记录
-            // 也登不了录，但仍然要能看见、能删。
-            const usable = isPasskeyUsableHere(passkey);
-            return (
-              <li
-                key={passkey.credential_id}
-                className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs ${
-                  usable ? 'bg-muted/50' : 'bg-muted/20 opacity-60'
-                }`}
-                data-usable-here={usable ? 'true' : 'false'}
-                data-testid={`security-passkey-row-${passkey.credential_id}`}
-              >
-                <span className="truncate">
-                  {passkey.name || passkey.credential_id}
-                  <span className="ml-2 text-muted-foreground">{passkey.origin}</span>
-                  {usable ? null : (
-                    <span
-                      className="ml-2 text-muted-foreground"
-                      data-testid={`security-passkey-other-origin-${passkey.credential_id}`}
-                    >
-                      {t('auth.security.passkeyOtherOrigin')}
-                    </span>
-                  )}
-                </span>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="xs"
-                  disabled={busy}
-                  onClick={() => void remove(passkey.credential_id)}
-                  data-testid={`security-passkey-remove-${passkey.credential_id}`}
-                >
-                  <Trash2 />
-                  {t('common.delete')}
-                </Button>
-              </li>
-            );
-          })}
+          {passkeys.map((passkey) => (
+            <PasskeyRow
+              key={passkey.credential_id}
+              passkey={passkey}
+              busy={busy}
+              onRemove={() => void remove(passkey.credential_id)}
+            />
+          ))}
         </ul>
       ) : null}
 
-      <Input
-        placeholder={t('auth.security.passkeyName')}
-        value={name}
-        data-testid="security-passkey-name"
-        onChange={(event) => setName(event.target.value)}
-      />
-
-      <p
-        className="text-xs text-muted-foreground"
-        data-testid="security-passkey-second-factor-hint"
+      <FormField
+        label={t('auth.security.passkeyName')}
+        hint={
+          <span data-testid="security-passkey-second-factor-hint">
+            {t('auth.security.passkeySecondFactorHint')}
+          </span>
+        }
       >
-        {t('auth.security.passkeySecondFactorHint')}
-      </p>
+        <Input
+          value={name}
+          data-testid="security-passkey-name"
+          onChange={(event) => setName(event.target.value)}
+        />
+      </FormField>
 
       {prompt.passkeys.length > 0 ? (
         <p className="text-xs text-muted-foreground" data-testid="security-passkey-signing-note">
@@ -179,5 +150,56 @@ export function PasskeySection({
         </Button>
       </div>
     </Section>
+  );
+}
+
+function PasskeyRow({
+  passkey,
+  busy,
+  onRemove,
+}: {
+  passkey: PasskeySummary;
+  busy: boolean;
+  onRemove: () => void;
+}) {
+  const { t } = useTranslation();
+  // 本入口用不了的凭证（`usableHere===false`，B2-8）灰掉：它在这里既签不了记录
+  // 也登不了录，但仍然要能看见、能删。
+  const usable = isPasskeyUsableHere(passkey);
+  return (
+    <li
+      className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs ${
+        usable ? 'bg-muted/50' : 'bg-muted/20 opacity-60'
+      }`}
+      data-usable-here={usable ? 'true' : 'false'}
+      data-testid={`security-passkey-row-${passkey.credential_id}`}
+    >
+      <span
+        className="truncate"
+        title={`${passkey.name || passkey.credential_id} ${passkey.origin}`}
+      >
+        {passkey.name || passkey.credential_id}
+        <span className="ml-2 text-muted-foreground">{passkey.origin}</span>
+        {usable ? null : (
+          <span
+            className="ml-2 text-muted-foreground"
+            data-testid={`security-passkey-other-origin-${passkey.credential_id}`}
+          >
+            {t('auth.security.passkeyOtherOrigin')}
+          </span>
+        )}
+      </span>
+      <Button
+        type="button"
+        variant="destructive"
+        size="xs"
+        disabled={busy}
+        onClick={onRemove}
+        data-testid={`security-passkey-remove-${passkey.credential_id}`}
+      >
+        <Trash2 />
+        {t('common.delete')}
+      </Button>
+    </li>
   );
 }

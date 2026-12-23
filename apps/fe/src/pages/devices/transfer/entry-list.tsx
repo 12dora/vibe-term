@@ -60,6 +60,7 @@ export function TransferEntryList({
     <div className="space-y-0.5 p-1" data-testid="transfer-entries">
       {entries.map((entry, index) => {
         const dir = isDirectoryEntry(entry);
+        const EntryIcon = dir ? Folder : FileIcon;
         const checked = selection.has(entry.path);
         return (
           <div
@@ -85,7 +86,7 @@ export function TransferEntryList({
                 if (rowRefs) rowRefs.current[index] = node;
               }}
               aria-current={index === highlight ? 'true' : undefined}
-              className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm outline-none"
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left text-sm"
               onFocus={() => onFocusRow?.(index)}
               onClick={(event) => {
                 if (event.shiftKey) onRange(index);
@@ -95,12 +96,10 @@ export function TransferEntryList({
                 if (dir) onEnter(entry.path);
               }}
             >
-              {dir ? (
-                <Folder className="h-4 w-4 shrink-0 text-muted-foreground" />
-              ) : (
-                <FileIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
-              )}
-              <span className="truncate font-mono text-xs">{entry.name}</span>
+              <EntryIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <span className="truncate font-mono text-xs" title={entry.name}>
+                {entry.name}
+              </span>
               {entry.isSymlink && <Link2 className="h-3 w-3 shrink-0 text-muted-foreground" />}
               {entry.size !== null && !dir && (
                 <span className="ml-auto shrink-0 text-[10px] tabular-nums text-muted-foreground">

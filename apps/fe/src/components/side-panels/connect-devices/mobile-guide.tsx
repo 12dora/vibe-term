@@ -2,6 +2,7 @@
 // 手输地址是这一步以前唯一的路径，实际上没人愿意在手机上敲 `http://192.168.x.x:9883`；
 // 二维码才是主路径，命令块留作扫不了码时的兜底。
 
+import { RadioCard, RadioGroup } from '@vibeterm/ui/radio-group';
 import { Tabs, TabsContent } from '@vibeterm/ui/tabs';
 import { QRCodeSVG } from 'qrcode.react';
 import { useState } from 'react';
@@ -71,47 +72,24 @@ export function AddressChoiceList({
     );
   }
 
-  // 原生 radio + 视觉上自绘的圆点：分组语义、方向键切换、读屏播报全部白拿，
-  // 输入框本身 sr-only，焦点环挂在外层 label 上（has-[:focus-visible]）。
   return (
-    <div
-      role="radiogroup"
+    <RadioGroup
       aria-label={t('connectDevices.mobile.chooseAddress.title')}
-      className="space-y-1.5"
+      value={selected?.url ?? null}
+      onValueChange={onSelect}
       data-testid="connect-access-addresses"
     >
-      {list.map((item, index) => {
-        const checked = item.url === selected?.url;
-        return (
-          <label
-            key={item.url}
-            data-testid={`connect-address-${index}`}
-            data-kind={item.kind}
-            className={`flex w-full cursor-pointer items-start gap-2 rounded-lg border p-2 transition-colors duration-(--vibeterm-motion-fast) has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring motion-reduce:transition-none ${
-              checked ? 'border-primary/50 bg-primary/5' : 'border-border/60 hover:bg-muted/50'
-            }`}
-          >
-            <input
-              type="radio"
-              name="connect-access-address"
-              value={item.url}
-              checked={checked}
-              onChange={() => onSelect(item.url)}
-              className="sr-only"
-            />
-            <span
-              aria-hidden="true"
-              className={`mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded-full border ${
-                checked ? 'border-primary' : 'border-muted-foreground/40'
-              }`}
-            >
-              {checked ? <span className="size-1.5 rounded-full bg-primary" /> : null}
-            </span>
-            <AddressLabel address={item} />
-          </label>
-        );
-      })}
-    </div>
+      {list.map((item, index) => (
+        <RadioCard
+          key={item.url}
+          value={item.url}
+          title={t(`connectDevices.mobile.address.${item.kind}`)}
+          description={<span className="break-all font-mono">{item.url}</span>}
+          data-testid={`connect-address-${index}`}
+          data-kind={item.kind}
+        />
+      ))}
+    </RadioGroup>
   );
 }
 
@@ -165,10 +143,7 @@ export function MobilePlatformSteps({
           onSelect={choice.onSelect}
         />
         {choice.loopbackHint ? (
-          <p
-            className="text-[11px] text-amber-600 dark:text-amber-400"
-            data-testid="connect-loopback-hint"
-          >
+          <p className="text-[11px] text-warning" data-testid="connect-loopback-hint">
             {t('connectDevices.mobile.address.loopbackHint')}
           </p>
         ) : null}

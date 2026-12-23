@@ -3,6 +3,7 @@ import type { CredentialPromptHandle } from '@/auth/credential-prompt';
 import type { AuthApi, PasskeySummary } from '@vibeterm/api-client/auth/index';
 import { errorMessage } from '@vibeterm/shared';
 import { Button } from '@vibeterm/ui/button';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { OtpInput } from '@vibeterm/ui/otp-input';
 import { Loader2 } from 'lucide-react';
@@ -164,14 +165,15 @@ export function TotpSection({
           </code>
           <p className="text-xs text-muted-foreground">{t('auth.security.totpConfirmHint')}</p>
           {/* set-totp 要用 seed 派生 k_totp，passkey 断言给不出 seed：这一步只能要密码。 */}
-          <Input
-            type="password"
-            autoComplete="current-password"
-            placeholder={t('auth.security.currentPassword')}
-            value={password}
-            data-testid="security-totp-password"
-            onChange={(event) => setPassword(event.target.value)}
-          />
+          <FormField label={t('auth.security.currentPassword')} className="w-full">
+            <Input
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              data-testid="security-totp-password"
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </FormField>
           <OtpInput
             value={code}
             onChange={setCode}

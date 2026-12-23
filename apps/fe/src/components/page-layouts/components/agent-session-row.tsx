@@ -23,11 +23,11 @@ export function StatusDot({ status }: { status: AgentSessionDto['status'] }) {
       className={cn(
         'size-2 shrink-0 rounded-full',
         status === 'running'
-          ? 'bg-emerald-500 motion-safe:animate-pulse'
+          ? 'bg-success-fill motion-safe:animate-pulse'
           : status === 'error'
             ? 'bg-destructive'
             : status === 'waiting_confirmation'
-              ? 'bg-amber-500'
+              ? 'bg-warning-fill'
               : 'bg-muted-foreground/40'
       )}
     />
@@ -51,12 +51,12 @@ function SessionActionsMenu({
         render={
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon-xs"
             data-testid={`agent-session-menu-${session.id}`}
             aria-label={t('agent.session.menu')}
             onClick={(e) => e.stopPropagation()}
             className={cn(
-              'size-5 shrink-0 text-muted-foreground transition-opacity duration-(--vibeterm-motion-standard) ease-out motion-reduce:transition-none data-popup-open:opacity-100',
+              'text-muted-foreground transition-opacity duration-(--vibeterm-motion-standard) focus-visible:opacity-100 data-popup-open:opacity-100',
               isMobile
                 ? 'opacity-100'
                 : 'opacity-0 group-hover:opacity-100 [@media(any-pointer:coarse)]:opacity-100',
@@ -120,6 +120,7 @@ export const PaneSessionRow = memo(function PaneSessionRow({
         data-testid={`agent-session-item-${session.id}`}
         disabled={paused}
         data-paused={paused ? '' : undefined}
+        aria-current={isActive ? 'true' : undefined}
         onClick={() => onSelect(session)}
         className={cn(
           'w-full flex items-center gap-1.5 px-2 py-1 pr-7 rounded-md text-left transition-colors duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none [@media(any-pointer:coarse)]:min-h-11 [@media(any-pointer:coarse)]:py-2 [@media(any-pointer:coarse)]:pr-12',
@@ -132,7 +133,9 @@ export const PaneSessionRow = memo(function PaneSessionRow({
         )}
       >
         <Bot className="size-3 shrink-0 opacity-70" />
-        <span className="min-w-0 flex-1 truncate text-[11px]">{session.title}</span>
+        <span className="min-w-0 flex-1 truncate text-[11px]" title={session.title}>
+          {session.title}
+        </span>
         <StatusDot status={session.status} />
       </button>
       <div className="absolute right-0.5 top-1/2 -translate-y-1/2">
@@ -168,9 +171,10 @@ export const OrphanSessionRow = memo(function OrphanSessionRow({
         data-testid={`agent-orphan-session-${session.id}`}
         disabled={paused}
         data-paused={paused ? '' : undefined}
+        aria-current={isActive ? 'true' : undefined}
         onClick={() => onSelect(session)}
         className={cn(
-          'w-full flex flex-col gap-0.5 px-2 py-1.5 pr-7 rounded-lg text-left transition-colors duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none',
+          'w-full flex flex-col gap-0.5 px-2 py-1.5 pr-7 rounded-lg text-left transition-colors duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none [@media(any-pointer:coarse)]:min-h-11',
           paused
             ? 'text-muted-foreground/60'
             : isActive
@@ -180,7 +184,9 @@ export const OrphanSessionRow = memo(function OrphanSessionRow({
       >
         <span className="flex items-center gap-1.5">
           <Bot className="size-3 shrink-0 opacity-70" />
-          <span className="min-w-0 flex-1 truncate text-[11px]">{session.title}</span>
+          <span className="min-w-0 flex-1 truncate text-[11px]" title={session.title}>
+            {session.title}
+          </span>
           <StatusDot status={session.status} />
         </span>
         {meta.length > 0 && (

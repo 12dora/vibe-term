@@ -16,10 +16,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@vibeterm/ui/dialog';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 import { Loader2 } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   TOKENS_NS,
@@ -103,10 +104,11 @@ export function AccessTokenCreateDialog({
   return (
     <Dialog
       open={open}
+      busy={busy}
       // 密钥只显示一次：显示期间点外部 / Esc 都不关，只能点「完成」。
       disablePointerDismissal={secret !== null}
       onOpenChange={(next) => {
-        if (!busy && secret === null) onOpenChange(next);
+        if (secret === null) onOpenChange(next);
       }}
       onOpenChangeComplete={(next) => {
         if (!next) reset();
@@ -114,7 +116,7 @@ export function AccessTokenCreateDialog({
     >
       <DialogContent
         showCloseButton={secret === null}
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
+        className="sm:max-w-md"
         data-testid="security-token-dialog"
       >
         {secret ? (
@@ -195,23 +197,17 @@ export function AccessTokenForm({
         onSubmit();
       }}
     >
-      <div className="flex flex-col gap-1.5">
-        <label className="text-sm font-medium" htmlFor="security-token-name">
-          {t(`${TOKENS_NS}.form.name`)}
-        </label>
+      <FormField id="security-token-name" label={t(`${TOKENS_NS}.form.name`)} error={errors.name}>
         <Input
-          id="security-token-name"
           value={draft.name}
           maxLength={TOKEN_NAME_MAX}
           disabled={busy}
           autoComplete="off"
           placeholder={t(`${TOKENS_NS}.form.namePlaceholder`)}
-          aria-invalid={errors.name ? true : undefined}
           onChange={(event) => onChange({ ...draft, name: event.target.value })}
           data-testid="security-token-name"
         />
-        {errors.name ? <Feedback tone="error" text={errors.name} /> : null}
-      </div>
+      </FormField>
 
       <TokenScopeFieldset draft={draft} errors={errors} busy={busy} onChange={onChange} />
       <TokenExpirySelect draft={draft} busy={busy} onChange={onChange} />
@@ -221,8 +217,13 @@ export function AccessTokenForm({
 
 function TokenScopeFieldset({ draft, errors, busy, onChange }: TokenFieldProps) {
   const { t } = useTranslation();
+  const errorId = useId();
   return (
-    <fieldset className="flex flex-col gap-2" data-testid="security-token-scopes">
+    <fieldset
+      className="flex flex-col gap-2"
+      aria-describedby={errors.scopes ? errorId : undefined}
+      data-testid="security-token-scopes"
+    >
       <legend className="mb-1.5 text-sm font-medium">{t(`${TOKENS_NS}.form.scopes`)}</legend>
       {ACCESS_TOKEN_SCOPES.map((scope) => {
         const id = `security-token-scope-${scope}`;
@@ -242,7 +243,15 @@ function TokenScopeFieldset({ draft, errors, busy, onChange }: TokenFieldProps) 
           </label>
         );
       })}
-      {errors.scopes ? <Feedback tone="error" text={errors.scopes} /> : null}
+      {errors.scopes ? (
+        <p
+          id={errorId}
+          className="text-xs text-destructive"
+          data-testid="security-token-scopes-error"
+        >
+          {errors.scopes}
+        </p>
+      ) : null}
     </fieldset>
   );
 }
@@ -250,18 +259,12 @@ function TokenScopeFieldset({ draft, errors, busy, onChange }: TokenFieldProps) 
 function TokenExpirySelect({ draft, busy, onChange }: Omit<TokenFieldProps, 'errors'>) {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-sm font-medium">{t(`${TOKENS_NS}.form.expiry`)}</span>
+    <FormField label={t(`${TOKENS_NS}.form.expiry`)}>
       <Select
         value={draft.expiry}
         onValueChange={(next) => next && onChange({ ...draft, expiry: next as TokenExpiryOption })}
       >
-        <SelectTrigger
-          className="w-40"
-          disabled={busy}
-          aria-label={t(`${TOKENS_NS}.form.expiry`)}
-          data-testid="security-token-expiry"
-        >
+        <SelectTrigger className="w-40" disabled={busy} data-testid="security-token-expiry">
           <SelectValue>{expiryOptionText(t, draft.expiry)}</SelectValue>
         </SelectTrigger>
         <SelectContent>
@@ -272,7 +275,7 @@ function TokenExpirySelect({ draft, busy, onChange }: Omit<TokenFieldProps, 'err
           ))}
         </SelectContent>
       </Select>
-    </div>
+    </FormField>
   );
 }
 

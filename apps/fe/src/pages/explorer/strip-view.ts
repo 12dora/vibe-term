@@ -27,13 +27,23 @@ export function stripTabsView(
   return { tabIds, ownerOf };
 }
 
-/** 方向键的落点：到头不循环 */
-export function neighbourTabId(
-  tabIds: readonly string[],
-  tabId: string,
-  delta: -1 | 1
-): string | null {
+/** 按键的落点：方向键到相邻标签页（到头不循环），Home / End 到首尾；其余按键为 null */
+export function tabIdForKey(tabIds: readonly string[], tabId: string, key: string): string | null {
   const index = tabIds.indexOf(tabId);
   if (index < 0) return null;
-  return tabIds[index + delta] ?? null;
+  if (key === 'ArrowLeft') return tabIds[index - 1] ?? null;
+  if (key === 'ArrowRight') return tabIds[index + 1] ?? null;
+  if (key === 'Home') return tabIds[0] ?? null;
+  if (key === 'End') return tabIds.at(-1) ?? null;
+  return null;
+}
+
+/** 分栏主体（tabpanel）的元素 id，活动标签页的 `aria-controls` 指向它 */
+export function tabPanelId(paneId: string): string {
+  return `explorer-tabpanel-${paneId}`;
+}
+
+/** 标签页元素 id，主体的 `aria-labelledby` 指向它 */
+export function tabElementId(tabId: string): string {
+  return `explorer-tab-${tabId}`;
 }

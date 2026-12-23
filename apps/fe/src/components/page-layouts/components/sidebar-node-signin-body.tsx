@@ -7,6 +7,7 @@ import { offerNodeLogin } from '@/auth/login-failure-kind';
 import { nodeLoginFailureTextKey } from '@/auth/login-failure-text';
 import type { NodeLoginGate } from '@/auth/use-node-login';
 import { cn } from '@vibeterm/ui';
+import { Button } from '@vibeterm/ui/button';
 import { ChevronRight, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { SidebarNodeEntry } from './sidebar-node-model';
@@ -51,15 +52,18 @@ function SignInExpand({
 }) {
   const { t } = useTranslation();
   return (
-    <button
+    <Button
       type="button"
-      className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors duration-(--vibeterm-motion-fast) ease-out hover:bg-sidebar-accent hover:text-foreground motion-reduce:transition-none"
+      variant="ghost"
+      size="xs"
+      className="w-full justify-start gap-2 font-normal text-muted-foreground hover:bg-sidebar-accent"
+      aria-expanded={false}
       data-testid={`sidebar-node-expand-${runtimeNodeId}`}
       onClick={onExpand}
     >
-      <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+      <ChevronRight className="size-3.5" />
       <span className="truncate">{t('auth.node.loginToThisNode')}</span>
-    </button>
+    </Button>
   );
 }
 

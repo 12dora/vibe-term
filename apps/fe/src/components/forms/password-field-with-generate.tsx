@@ -83,14 +83,14 @@ export function PasswordFieldWithGenerate({
         disabled={disabled}
         autoComplete={autoComplete}
         placeholder={placeholder}
-        className="min-h-10 min-w-0 flex-1 font-mono"
+        className="min-w-0 flex-1 font-mono"
         onChange={(event) => onChange(event.target.value)}
         data-testid={id}
       />
       {revealToggle && (
         <Button
           type="button"
-          size="xs"
+          size="icon-xs"
           variant="ghost"
           disabled={disabled}
           aria-label={t(revealed ? 'nodes.setup.password.hide' : 'nodes.setup.password.show')}

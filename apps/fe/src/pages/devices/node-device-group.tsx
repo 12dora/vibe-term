@@ -110,9 +110,9 @@ export function toNodeDeviceGroups(
 }
 
 const STATUS_CLASS: Record<NodeDeviceGroupState, string> = {
-  ready: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+  ready: 'bg-success-soft text-success',
   offline: 'bg-muted text-muted-foreground',
-  signedOut: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+  signedOut: 'bg-warning-soft text-warning',
   unreachable: 'bg-destructive/10 text-destructive',
   pending: 'bg-muted/60 text-muted-foreground',
 };

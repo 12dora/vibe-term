@@ -21,6 +21,7 @@ mock.module('@/auth/session-login', () => ({
 
 const pending = await import('@/node/relay-meta-key-pending');
 const { renderToStaticMarkup } = await import('react-dom/server');
+const { MemoryRouter } = await import('react-router');
 const panelModule = await import('./account-security-panel');
 const AccountSecurityPanel = panelModule.default;
 const {
@@ -50,7 +51,11 @@ const idleApi = {
 } as unknown as AuthApi;
 
 function render(mode: AuthModeResponse): string {
-  return renderToStaticMarkup(<AccountSecurityPanel mode={mode} api={idleApi} />);
+  return renderToStaticMarkup(
+    <MemoryRouter>
+      <AccountSecurityPanel mode={mode} api={idleApi} />
+    </MemoryRouter>
+  );
 }
 
 const RESOLVED_MODE = {
@@ -98,8 +103,12 @@ describe('AccountSecurityPanel', () => {
     expect(html).toContain('data-testid="security-full-reset"');
   });
 
-  test('standalone（mode:none）整块不渲染', () => {
-    expect(render({ ...MESH_MODE, mode: 'none' })).toBe('');
+  test('standalone（mode:none）只说明登录未启用，并给出启用入口', () => {
+    const html = render({ ...MESH_MODE, mode: 'none' });
+    expect(html).toContain('data-testid="security-login-disabled"');
+    expect(html).toContain('settings.remoteAccess.errors.auth_required');
+    expect(html).toContain('href="/settings?tab=nodes"');
+    expect(html).not.toContain('data-testid="account-security-panel"');
   });
 
   test('缺 uid / kdf 参数时只给一行说明，不摆出可操作的表单', () => {
@@ -196,12 +205,12 @@ describe('securityPanelView', () => {
     expect(securityPanelView({ loading: false, mode: MESH_MODE })).toBe('content');
   });
 
-  test('standalone 无论加载与否都不渲染', () => {
+  test('standalone 无论加载与否都说明登录未启用', () => {
     expect(securityPanelView({ loading: false, mode: { ...MESH_MODE, mode: 'none' } })).toBe(
-      'empty'
+      'disabled'
     );
     expect(securityPanelView({ loading: true, mode: { ...MESH_MODE, mode: 'none' } })).toBe(
-      'empty'
+      'disabled'
     );
   });
 });

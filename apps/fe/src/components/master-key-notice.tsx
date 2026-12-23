@@ -8,8 +8,7 @@
 // 提示不可关闭：恢复须改 env 并重启网关，在那之前每一次刷新都应当再看到它。
 
 import { CopyableCode } from '@/pages/settings/nodes/copy-feedback';
-import { cn } from '@vibeterm/ui';
-import { ShieldAlert } from 'lucide-react';
+import { Notice } from '@vibeterm/ui/notice';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -82,23 +81,14 @@ export function useGatewayDegraded(options: UseGatewayDegradedOptions = {}): str
 export function MasterKeyMismatchNotice({ className }: { className?: string }) {
   const { t } = useTranslation();
   return (
-    <div
-      className={cn(
-        'flex flex-col gap-2 rounded-lg bg-destructive/10 p-3 text-xs text-destructive',
-        className
-      )}
-      data-testid="master-key-mismatch"
-    >
-      <span className="flex items-start gap-2">
-        <ShieldAlert className="mt-0.5 size-3.5 shrink-0" />
-        <span className="min-w-0 flex-1 font-medium">{t('app.masterKeyMismatch.title')}</span>
-      </span>
+    <Notice tone="error" testId="master-key-mismatch" className={className}>
+      <p className="font-medium">{t('app.masterKeyMismatch.title')}</p>
       <CopyableCode
         label={t('app.masterKeyMismatch.commandLabel')}
         value={MESH_RESET_IDENTITY_COMMAND}
         testId="master-key-reset-identity"
       />
-    </div>
+    </Notice>
   );
 }
 

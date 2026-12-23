@@ -1,13 +1,13 @@
-// 方向键在标签页之间移动时守住标签页上的焦点。
+// 方向键与 Home / End 在标签页之间移动时守住标签页上的焦点。
 // 新激活的标签页主体挂载后会把焦点拿去给文件列表（鼠标点标签页时这正是想要的），
 // 但键盘用户还要接着按方向键。做法：方向键激活时登记一下，之后焦点一旦落进主体就还给那个标签页；
-// 用户做了别的事（任何指针按下、方向键以外的按键）登记即作废。
+// 用户做了别的事（任何指针按下、这几个键以外的按键）登记即作废。
 
 import { type FocusEvent, type KeyboardEvent, type RefObject, useCallback, useRef } from 'react';
 
 /** 这次按键是不是「继续在标签页之间移动」 */
 export function keepsTabFocus(key: string): boolean {
-  return key === 'ArrowLeft' || key === 'ArrowRight';
+  return key === 'ArrowLeft' || key === 'ArrowRight' || key === 'Home' || key === 'End';
 }
 
 function findTabElement(pane: HTMLElement | null, tabId: string): HTMLElement | null {

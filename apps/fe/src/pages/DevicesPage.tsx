@@ -180,7 +180,7 @@ export function PageActions() {
             data-testid="devices-organize-toggle"
             aria-label={organizeLabel}
             title={organizeLabel}
-            className="max-sm:size-8 max-sm:px-0"
+            className="max-sm:w-7 max-sm:px-0"
             aria-pressed={organizing}
             onClick={toggleDevicesOrganizing}
           >

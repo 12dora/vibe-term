@@ -11,7 +11,7 @@ import { type RefObject, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useExplorerNodes } from './explorer-nodes';
 import { ExplorerTabItem } from './explorer-tab';
-import { neighbourTabId, stripTabsView } from './strip-view';
+import { stripTabsView, tabIdForKey } from './strip-view';
 import { hasMultipleNodes } from './tab-label';
 import { useCanSplit } from './use-can-split';
 import { useTabIndicator } from './use-tab-indicator';
@@ -37,19 +37,19 @@ function useNewTabCheck(tabIds: readonly string[]): (tabId: string) => boolean {
   return (tabId) => !known.has(tabId);
 }
 
-interface ArrowNavigationOptions {
+interface KeyNavigationOptions {
   tabIds: readonly string[];
   rowRef: RefObject<HTMLElement | null>;
   onKeyboardActivate?: (tabId: string) => void;
 }
 
-/** 方向键：切到相邻标签页并把焦点带过去（到头不循环） */
-function useArrowNavigation({ tabIds, rowRef, onKeyboardActivate }: ArrowNavigationOptions) {
+/** 方向键 / Home / End：切到目标标签页并把焦点带过去 */
+function useKeyNavigation({ tabIds, rowRef, onKeyboardActivate }: KeyNavigationOptions) {
   const { activateTab } = useWorkspaceActions();
   return useCallback(
-    (tabId: string, delta: -1 | 1) => {
-      const nextId = neighbourTabId(tabIds, tabId, delta);
-      if (nextId === null) return;
+    (tabId: string, key: string) => {
+      const nextId = tabIdForKey(tabIds, tabId, key);
+      if (nextId === null || nextId === tabId) return;
       // 先登记「这次激活来自键盘」：新主体挂载后会抢焦点，分栏据此把焦点还给标签页
       onKeyboardActivate?.(nextId);
       activateTab(nextId);
@@ -87,7 +87,7 @@ export interface ExplorerTabStripProps {
   pane: ExplorerPane;
   /** 窄屏：把所有分栏的标签页并进这一条（此时不支持拖动重排） */
   merged?: boolean;
-  /** 方向键切换标签页时通知分栏，好让它守住标签页上的焦点 */
+  /** 键盘切换标签页时通知分栏，好让它守住标签页上的焦点 */
   onKeyboardActivate?: (tabId: string) => void;
 }
 
@@ -110,7 +110,7 @@ export function ExplorerTabStrip(props: ExplorerTabStripProps) {
   const scroll = useTabStripScroll(scrollRef, pane.activeTabId, layoutKey);
   const indicator = useTabIndicator(rowRef, pane.activeTabId, layoutKey);
   const drop = useTabStripDrop(pane.id, rowRef, !merged);
-  const onArrow = useArrowNavigation({ tabIds: view.tabIds, rowRef, onKeyboardActivate });
+  const onMoveKey = useKeyNavigation({ tabIds: view.tabIds, rowRef, onKeyboardActivate });
 
   return (
     <div
@@ -133,6 +133,7 @@ export function ExplorerTabStrip(props: ExplorerTabStripProps) {
               key={tab.id}
               tab={tab}
               active={tab.id === pane.activeTabId}
+              paneId={pane.id}
               node={nodes.find(tab.nodeId)}
               showNode={showNode}
               isNew={isNew(tab.id)}
@@ -140,7 +141,7 @@ export function ExplorerTabStrip(props: ExplorerTabStripProps) {
               onlyTab={(view.ownerOf.get(tab.id)?.tabIds.length ?? 1) === 1}
               closablePaneId={multiPane ? (view.ownerOf.get(tab.id)?.id ?? null) : null}
               draggable={!merged}
-              onArrow={onArrow}
+              onMoveKey={onMoveKey}
             />
           ))}
           {indicator.style && (

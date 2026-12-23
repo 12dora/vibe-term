@@ -13,7 +13,9 @@ import {
   admitStepLabel,
 } from '@/pages/settings/nodes/management/admit-rows';
 import { Button } from '@vibeterm/ui/button';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
+import { Notice } from '@vibeterm/ui/notice';
 import { Check, Loader2, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { CommandBlock } from './command-block';
@@ -55,9 +57,9 @@ export function JoinTokenFields({ enrollment }: { enrollment: JoinEnrollment }) 
   if (!create.publicUrl) {
     return (
       <>
-        <p className="text-xs text-destructive" data-testid="connect-join-no-url">
+        <Notice tone="error" testId="connect-join-no-url">
           {t('nodes.enrollment.missingRelayUrl')}
-        </p>
+        </Notice>
         {settingsLink}
       </>
     );
@@ -65,16 +67,17 @@ export function JoinTokenFields({ enrollment }: { enrollment: JoinEnrollment }) 
 
   return (
     <>
-      <Input
-        placeholder={t('nodes.setup.fields.name')}
-        value={create.name}
-        data-testid="connect-join-name"
-        onChange={(event) => create.setName(event.target.value)}
-      />
+      <FormField label={t('nodes.setup.fields.name')}>
+        <Input
+          value={create.name}
+          data-testid="connect-join-name"
+          onChange={(event) => create.setName(event.target.value)}
+        />
+      </FormField>
       {create.error && (
-        <p className="text-xs text-destructive" data-testid="connect-join-error">
+        <Notice tone="error" testId="connect-join-error">
           {create.error}
-        </p>
+        </Notice>
       )}
       <div>
         <Button
@@ -143,9 +146,9 @@ export function JoinConfirmStatus({ enrollment }: { enrollment: JoinEnrollment }
   const invalidKey = engine.invalidById[id];
   if (invalidKey) {
     return (
-      <p className="text-xs text-destructive" data-testid="connect-join-invalid">
+      <Notice tone="error" testId="connect-join-invalid">
         {t(invalidKey)}
-      </p>
+      </Notice>
     );
   }
   return <JoinPendingStatus enrollment={enrollment} id={id} />;
@@ -162,9 +165,9 @@ function JoinPendingStatus({ enrollment, id }: { enrollment: JoinEnrollment; id:
   return (
     <>
       {failureKey ? (
-        <p className="text-xs text-destructive" role="alert" data-testid="connect-join-failure">
+        <Notice tone="error" testId="connect-join-failure">
           {admitFailureText(t, failureKey)}
-        </p>
+        </Notice>
       ) : (
         <p className="text-xs text-muted-foreground" data-testid="connect-join-pending">
           {unconfirmed ? t('nodes.enrollment.relayNotConfirmed') : t('nodes.enrollment.pending')}

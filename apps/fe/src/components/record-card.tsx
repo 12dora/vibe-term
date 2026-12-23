@@ -4,13 +4,14 @@
 // 卡片与表格共用同一批 testid，调用方按 `useNarrowLayout()` 二选一渲染。
 
 import { cn } from '@vibeterm/ui';
-import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
+import { Button } from '@vibeterm/ui/button';
+import type { MouseEvent, ReactNode } from 'react';
 
 /** 整张卡可点选（点行筛选那一类）。卡内的按钮 / 输入框自成一体，点它们不切换选中。 */
 export interface RecordCardSelection {
   selected: boolean;
-  /** 悬浮提示，说明点一下会发生什么。 */
-  hint?: string;
+  /** 点一下会发生什么：整张卡的悬浮提示，也是键盘与读屏所用开关按钮的名称。 */
+  hint: string;
   onSelect: () => void;
 }
 
@@ -43,30 +44,35 @@ export function RecordCard({
     if ((event.target as HTMLElement).closest('button, input, a')) return;
     selection?.onSelect();
   };
-  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.target !== event.currentTarget) return;
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    selection?.onSelect();
-  };
 
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: 键盘操作由卡内的开关按钮承担
     <article
       className={cn(
         'flex flex-col gap-1.5 rounded-lg border border-border/60 px-2.5 py-2 text-xs',
-        selection && 'cursor-pointer hover:bg-muted/40',
+        selection &&
+          'relative cursor-pointer hover:bg-muted/40 has-[[data-card-toggle]:focus-visible]:outline-2 has-[[data-card-toggle]:focus-visible]:outline-ring',
         selection?.selected && 'bg-primary/5 ring-1 ring-primary/40 ring-inset hover:bg-primary/5',
         className
       )}
-      aria-selected={selection ? selection.selected : undefined}
-      tabIndex={selection ? 0 : undefined}
       title={selection?.hint}
       onClick={selection ? onClick : undefined}
-      onKeyDown={selection ? onKeyDown : undefined}
       data-selected={selection?.selected ? '' : undefined}
       data-online={dataOnline ? '' : undefined}
       data-testid={testId}
     >
+      {selection && (
+        <span className="sr-only">
+          <Button
+            type="button"
+            variant="ghost"
+            data-card-toggle=""
+            aria-label={selection.hint}
+            aria-pressed={selection.selected}
+            onClick={selection.onSelect}
+          />
+        </span>
+      )}
       {children}
     </article>
   );

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ExplorerPane } from '@vibeterm/stores';
-import { neighbourTabId, stripTabsView } from './strip-view';
+import { stripTabsView, tabIdForKey } from './strip-view';
 
 const left: ExplorerPane = { id: 'p1', tabIds: ['a', 'b'], activeTabId: 'a' };
 const right: ExplorerPane = { id: 'p2', tabIds: ['c'], activeTabId: 'c' };
@@ -27,20 +27,26 @@ describe('stripTabsView', () => {
   });
 });
 
-describe('neighbourTabId', () => {
+describe('tabIdForKey', () => {
   const ids = ['a', 'b', 'c'];
 
-  test('moves to the adjacent tab', () => {
-    expect(neighbourTabId(ids, 'b', 1)).toBe('c');
-    expect(neighbourTabId(ids, 'b', -1)).toBe('a');
+  test('arrow keys move to the adjacent tab', () => {
+    expect(tabIdForKey(ids, 'b', 'ArrowRight')).toBe('c');
+    expect(tabIdForKey(ids, 'b', 'ArrowLeft')).toBe('a');
   });
 
   test('does not wrap at the ends', () => {
-    expect(neighbourTabId(ids, 'a', -1)).toBeNull();
-    expect(neighbourTabId(ids, 'c', 1)).toBeNull();
+    expect(tabIdForKey(ids, 'a', 'ArrowLeft')).toBeNull();
+    expect(tabIdForKey(ids, 'c', 'ArrowRight')).toBeNull();
   });
 
-  test('unknown tab has no neighbour', () => {
-    expect(neighbourTabId(ids, 'x', 1)).toBeNull();
+  test('Home and End jump to the first and last tab', () => {
+    expect(tabIdForKey(ids, 'b', 'Home')).toBe('a');
+    expect(tabIdForKey(ids, 'b', 'End')).toBe('c');
+  });
+
+  test('unknown tab or key has no target', () => {
+    expect(tabIdForKey(ids, 'x', 'Home')).toBeNull();
+    expect(tabIdForKey(ids, 'b', 'ArrowDown')).toBeNull();
   });
 });

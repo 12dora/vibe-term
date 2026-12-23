@@ -39,7 +39,11 @@ describe('LoginLimitForm', () => {
     for (const preset of ['relaxed', 'standard', 'strict', 'custom']) {
       expect(html).toContain(`data-testid="security-login-limit-preset-${preset}"`);
     }
-    expect(html).toMatch(/checked="" value="standard"/);
+    expect(html).toContain('role="radiogroup"');
+    expect(html).toMatch(
+      /aria-checked="true"[^>]*data-testid="security-login-limit-preset-standard"/
+    );
+    expect(html.split(/role="radio"[^>]*aria-checked="true"/).length - 1).toBe(1);
     expect(html).toContain('auth.security.loginLimit.presetIp');
     expect(html).not.toContain('security-login-limit-custom');
     expect(html).toMatch(/disabled=""[^>]*data-testid="security-login-limit-save"/);
@@ -63,6 +67,7 @@ describe('LoginLimitForm', () => {
     expect(html).toContain('data-testid="security-login-limit-custom"');
     expect(html).toContain('data-testid="security-login-limit-ipFailThreshold"');
     expect(html).toContain('data-testid="security-login-limit-ipLockMax-unit"');
+    expect(html).toContain('data-testid="security-login-limit-ipLockMax-error"');
     expect(html).toContain('too short');
     expect(html).not.toMatch(/disabled=""[^>]*data-testid="security-login-limit-save"/);
   });

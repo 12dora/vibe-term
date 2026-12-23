@@ -49,7 +49,7 @@ function ConflictNames({ names }: { names: readonly string[] }) {
       data-testid="explorer-conflict-names"
     >
       {shown.map((name) => (
-        <li key={name} className="truncate">
+        <li key={name} className="truncate" title={name}>
           {name}
         </li>
       ))}
@@ -85,7 +85,7 @@ export function ExplorerConflictDialog({
         <ConflictNames names={names} />
         <DialogFooter>
           <Button
-            variant="ghost"
+            variant="outline"
             data-testid="explorer-conflict-cancel"
             onClick={() => onAnswer('cancel')}
           >

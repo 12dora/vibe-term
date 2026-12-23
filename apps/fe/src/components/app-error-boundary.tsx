@@ -112,7 +112,7 @@ export function AppErrorFallback({
       <Card size={panel ? 'sm' : 'default'} className="w-full max-w-md">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <AlertTriangle className="size-4 shrink-0 text-amber-500" />
+            <AlertTriangle className="size-4 shrink-0 text-warning" />
             {t('appError.title')}
           </CardTitle>
           <CardDescription>

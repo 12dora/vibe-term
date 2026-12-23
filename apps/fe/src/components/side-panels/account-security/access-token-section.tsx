@@ -6,6 +6,7 @@ import type { AccessTokenDto } from '@vibeterm/shared';
 import { Badge } from '@vibeterm/ui/badge';
 import { Button } from '@vibeterm/ui/button';
 import { ConfirmDialog } from '@vibeterm/ui/confirm-dialog';
+import { Notice } from '@vibeterm/ui/notice';
 import { Loader2, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -44,21 +45,23 @@ export function AccessTokenSectionView({
     <Section title={t(`${TOKENS_NS}.title`)} description={t(`${TOKENS_NS}.description`)}>
       <div className="flex flex-col gap-3" data-testid="security-tokens">
         {loadError ? (
-          <div
-            className="flex flex-wrap items-center gap-2"
-            data-testid="security-tokens-load-failed"
+          <Notice
+            tone="error"
+            testId="security-tokens-load-failed"
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={state.reload}
+                data-testid="security-tokens-retry"
+              >
+                {t('common.retry')}
+              </Button>
+            }
           >
-            <Feedback tone="error" text={t(`${TOKENS_NS}.loadFailed`)} />
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              onClick={state.reload}
-              data-testid="security-tokens-retry"
-            >
-              {t('common.retry')}
-            </Button>
-          </div>
+            {t(`${TOKENS_NS}.loadFailed`)}
+          </Notice>
         ) : null}
 
         <AccessTokenListBody

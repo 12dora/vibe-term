@@ -23,13 +23,15 @@ export function PaneBreadcrumbs({
       {crumbs.map((crumb, index) => (
         <span key={crumb.path} className="flex items-center gap-0.5">
           {index > 0 && <ChevronRight className="h-3 w-3 shrink-0" />}
-          <button
-            type="button"
-            className="max-w-32 truncate rounded px-1 py-0.5 font-mono hover:bg-muted hover:text-foreground"
+          <Button
+            variant="ghost"
+            size="xs"
+            className="max-w-32 px-1 font-mono font-normal"
+            title={crumb.path}
             onClick={() => onNavigate(crumb.path)}
           >
-            {crumb.label}
-          </button>
+            <span className="truncate">{crumb.label}</span>
+          </Button>
         </span>
       ))}
     </div>
@@ -59,7 +61,7 @@ export function PaneRootSelect({
       <SelectTrigger
         data-testid={testId}
         aria-label={t('devices.transfer.root')}
-        className="h-9 w-full"
+        className="w-full"
         disabled={roots.length === 0}
       >
         <SelectValue>
@@ -105,7 +107,7 @@ export function PanePathBar({ draft, parent, onDraft, onSubmit, onUp, testId }: 
     <div className="flex items-center gap-2">
       <Button
         variant="outline"
-        size="icon-sm"
+        size="icon"
         title={t('devices.transfer.up')}
         aria-label={t('devices.transfer.up')}
         data-testid={`${testId}-up`}
@@ -117,7 +119,7 @@ export function PanePathBar({ draft, parent, onDraft, onSubmit, onUp, testId }: 
       <Input
         data-testid={`${testId}-path`}
         aria-label={t('devices.transfer.pathLabel')}
-        className="h-8 font-mono text-xs"
+        className="font-mono"
         value={draft}
         onChange={(event) => onDraft(event.target.value)}
         onKeyDown={(event) => {

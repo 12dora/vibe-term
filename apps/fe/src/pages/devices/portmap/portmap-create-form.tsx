@@ -1,10 +1,10 @@
-// 新建映射表单的外壳：跑两侧探测，算出提交条件，其余交给字段与提示两个展示组件。
+// 新建映射表单的外壳：跑两侧探测，算出提交条件，其余交给字段与提示条两个展示组件。
 // 创建顺序（见 `portmap-actions.ts`）：先在目标节点 B 建放行记录拿 mapId，再拿它去监听节点 A 建映射。
 
 import type { Dispatch, SetStateAction } from 'react';
 
 import type { DialogNodeOption } from '../dialog-nodes';
-import { PortMapFormFields, PortMapFormHints } from './portmap-form-fields';
+import { PortMapFormFields, PortMapFormNotices } from './portmap-form-fields';
 import {
   type PortMapFormState,
   listenProbeBlock,
@@ -43,15 +43,12 @@ export function PortMapCreateForm({
         options={options}
         submitting={submitting}
         block={portMapSubmitBlock(state, listenProbe.value)}
+        probeBlock={listenProbeBlock(listenProbe.value)}
+        targetIdle={targetProbeHint(targetProbe.value) === 'idle'}
         patch={(next) => setState((prev) => ({ ...prev, ...next }))}
         onSubmit={onSubmit}
       />
-      <PortMapFormHints
-        state={state}
-        probeBlock={listenProbeBlock(listenProbe.value)}
-        targetIdle={targetProbeHint(targetProbe.value) === 'idle'}
-        errorKey={errorKey}
-      />
+      <PortMapFormNotices state={state} errorKey={errorKey} />
     </section>
   );
 }

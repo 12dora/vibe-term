@@ -6,22 +6,22 @@ import { fetchFileRoots } from '@vibeterm/api-client';
 import type { FileRootDto } from '@vibeterm/shared';
 import { useRuntime } from '@vibeterm/stores/react';
 import { cn } from '@vibeterm/ui';
+import { Button } from '@vibeterm/ui/button';
 import { staggerItemStyle } from '@vibeterm/ui/motion';
 import { Folder, FolderOpen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useWorkspaceActions } from './workspace-actions';
 
-const ROOT_BUTTON_CLASS =
-  'flex w-full min-w-0 items-center gap-2.5 rounded-lg border border-border/60 bg-background px-3 py-2 text-left text-sm outline-none transition-[color,background-color,border-color,box-shadow] duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none hover:border-border hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
-
 function RootButton({ root, index }: { root: FileRootDto; index: number }) {
   const runtime = useRuntime();
   const { openLocation } = useWorkspaceActions();
   return (
-    <button
-      type="button"
+    <Button
+      variant="outline"
+      size="lg"
       style={staggerItemStyle(index)}
-      className={ROOT_BUTTON_CLASS}
+      className="w-full min-w-0 justify-start gap-2.5 px-3 text-left font-normal"
+      title={root.path}
       onClick={() => openLocation({ nodeId: runtime.nodeId, rootId: root.id, path: root.path })}
     >
       <Folder aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
@@ -31,7 +31,7 @@ function RootButton({ root, index }: { root: FileRootDto; index: number }) {
           {root.deviceName}
         </span>
       )}
-    </button>
+    </Button>
   );
 }
 

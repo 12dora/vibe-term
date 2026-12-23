@@ -52,7 +52,10 @@ export function PendingCleanupList({ records, options, busyId, onRetry }: Pendin
             className="flex items-center gap-2 text-xs"
             data-testid={`portmap-cleanup-${record.mapId}`}
           >
-            <span className="min-w-0 flex-1 truncate font-mono">
+            <span
+              className="min-w-0 flex-1 truncate font-mono"
+              title={`${cleanupNodeName(record, options)} · ${record.label}`}
+            >
               {cleanupNodeName(record, options)} · {record.label}
             </span>
             <Button

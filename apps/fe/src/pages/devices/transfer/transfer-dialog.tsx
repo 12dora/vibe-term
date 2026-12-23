@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@vibeterm/ui/dialog';
+import { Notice } from '@vibeterm/ui/notice';
 import { useEffect, useMemo, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -86,7 +87,7 @@ export default function TransferDialog({ open, onOpenChange }: TransferDialogPro
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="devices-transfer-dialog"
-        className="flex max-h-[calc(100dvh-2rem)] w-full flex-col sm:max-w-5xl"
+        className="flex w-full flex-col sm:max-w-5xl"
       >
         <DialogHeader>
           <DialogTitle>{t('devices.transfer.title')}</DialogTitle>
@@ -129,9 +130,9 @@ export default function TransferDialog({ open, onOpenChange }: TransferDialogPro
           </div>
 
           {sender.errorKey && (
-            <p className="text-xs text-destructive" data-testid="devices-transfer-error">
+            <Notice tone="error" testId="devices-transfer-error">
               {t('devices.transfer.sendFailed')}：{t(sender.errorKey)}
-            </p>
+            </Notice>
           )}
 
           <TransferJobsList options={options} />

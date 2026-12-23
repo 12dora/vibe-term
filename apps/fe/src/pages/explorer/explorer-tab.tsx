@@ -4,6 +4,7 @@ import type { DialogNodeOption } from '@/pages/devices/dialog-nodes';
 import type { ExplorerTab } from '@vibeterm/stores';
 import { explorerTabPath } from '@vibeterm/stores/explorer';
 import { cn, isActivationKey } from '@vibeterm/ui';
+import { Button } from '@vibeterm/ui/button';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -14,6 +15,7 @@ import {
 import { X } from 'lucide-react';
 import { type DragEvent, type KeyboardEvent, type MouseEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { tabElementId, tabPanelId } from './strip-view';
 import { EXPLORER_TAB_MIME, setDraggedTabId } from './tab-dnd';
 import { tabLabel, tabTitle } from './tab-label';
 import { keepsTabFocus } from './use-keep-tab-focus';
@@ -24,6 +26,8 @@ import { useWorkspaceActions } from './workspace-actions';
 export interface ExplorerTabItemProps {
   tab: ExplorerTab;
   active: boolean;
+  /** 画这条标签栏的分栏：活动标签页的主体就在它里面 */
+  paneId: string;
   /** 节点列表里查不到（已移除或还没加载完）时为 undefined */
   node: DialogNodeOption | undefined;
   /** 工作区里有多个节点的标签页时才显示节点名前缀 */
@@ -38,15 +42,15 @@ export interface ExplorerTabItemProps {
   closablePaneId: string | null;
   /** 能否拖动重排（窄屏合并栏里不行） */
   draggable: boolean;
-  /** 方向键在标签页之间移动 */
-  onArrow(tabId: string, delta: -1 | 1): void;
+  /** 方向键 / Home / End 在标签页之间移动 */
+  onMoveKey(tabId: string, key: string): void;
 }
 
 const TAB_CLASS =
   'group/tab relative flex h-full max-w-56 cursor-default select-none items-center gap-1.5 border-r border-border/50 pr-1 pl-2.5 text-xs outline-none transition-colors duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset';
 
 const CLOSE_CLASS =
-  'inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 outline-none transition-[opacity,color,background-color] duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 group-focus-within/tab:opacity-100 group-hover/tab:opacity-100';
+  'text-muted-foreground opacity-0 transition-[opacity,color,background-color] focus-visible:opacity-100 group-focus-within/tab:opacity-100 group-hover/tab:opacity-100 pointer-coarse:opacity-100';
 
 function TabMenuItems({ tab, canSplit, onlyTab, closablePaneId }: ExplorerTabItemProps) {
   const { t } = useTranslation();
@@ -93,7 +97,7 @@ function TabContent({ tab, active, node, showNode }: ExplorerTabItemProps) {
         data-online={node?.online ?? false}
         className={cn(
           'size-1.5 shrink-0 rounded-full transition-colors duration-(--vibeterm-motion-standard) motion-reduce:transition-none',
-          node?.online ? 'bg-emerald-500' : 'bg-gray-400'
+          node?.online ? 'bg-success-fill' : 'bg-muted-foreground/40'
         )}
       />
       {showNode && node && (
@@ -102,8 +106,9 @@ function TabContent({ tab, active, node, showNode }: ExplorerTabItemProps) {
         </span>
       )}
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="icon-xs"
         draggable={false}
         aria-label={t('explorer.tab.close')}
         data-testid={`explorer-tab-close-${tab.id}`}
@@ -111,19 +116,19 @@ function TabContent({ tab, active, node, showNode }: ExplorerTabItemProps) {
         onClick={close}
         onKeyDown={(event) => event.stopPropagation()}
       >
-        <X className="size-3" />
-      </button>
+        <X />
+      </Button>
     </>
   );
 }
 
-function useTabHandlers({ tab, onArrow }: ExplorerTabItemProps) {
+function useTabHandlers({ tab, onMoveKey }: ExplorerTabItemProps) {
   const { activateTab, closeTab } = useWorkspaceActions();
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (keepsTabFocus(event.key)) {
       event.preventDefault();
-      onArrow(tab.id, event.key === 'ArrowLeft' ? -1 : 1);
+      onMoveKey(tab.id, event.key);
     } else if (isActivationKey(event.key)) {
       event.preventDefault();
       activateTab(tab.id);
@@ -160,7 +165,7 @@ function useTabHandlers({ tab, onArrow }: ExplorerTabItemProps) {
 }
 
 export function ExplorerTabItem(props: ExplorerTabItemProps) {
-  const { tab, active, node, isNew, draggable } = props;
+  const { tab, active, paneId, node, isNew, draggable } = props;
   // 入场动画靠 max-width 展开，期间不能带最小宽度；播完再换回常规尺寸约束
   const [entering, setEntering] = useState(isNew);
   const handlers = useTabHandlers(props);
@@ -171,8 +176,11 @@ export function ExplorerTabItem(props: ExplorerTabItemProps) {
       <ContextMenuTrigger
         render={
           <div
+            id={tabElementId(tab.id)}
             role="tab"
             aria-selected={active}
+            // 只有活动标签页的主体挂在页面上
+            aria-controls={active ? tabPanelId(paneId) : undefined}
             tabIndex={active ? 0 : -1}
             draggable={draggable}
             title={tabTitle(node?.name, explorerTabPath(tab))}

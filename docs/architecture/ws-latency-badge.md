@@ -27,11 +27,7 @@
 现场：到达路径、承载、entry ↔ node 的 peer ping（不再是头条，但排查「慢在哪一跳」要看）、已连接
 时长、对端 / 中转地址、ICE 明细与未直连原因。
 
-浮层用 `createPortal` 挂到 `document.body` 并按 `position: fixed` 定位（`device-node-badges-placement.tsx`）：
-手机上量的必须是**视觉**视口（`window.visualViewport`）——地址栏收起、键盘弹出、双指缩放之后
-布局视口和看得见的那块不是一回事。测量完才渲染（先渲染会在 body 左上角闪一帧），双向夹回视口，
-内容过高时卡片自己滚动（`maxHeight` + `overscroll-contain`），下方放不下就翻到徽标上方。
-拿不到测量结果时退回「贴徽标右对齐、固定 288px」的 absolute 老样子。
+浮层用 `@vibeterm/ui/popover`：定位、翻转、视口夹取、Esc 与焦点返回由 Base UI 负责，内容过高时在浮层内滚动。
 
 ## 宿主一跳：`DEVICE_LATENCY`
 
