@@ -32,7 +32,10 @@ export function useMeshSinkToggle(options: MeshSinkToggleOptions): MeshSinkToggl
     () => (rawMode?.uid && rawMode.kdfParams ? { ...rawMode, uid: rawMode.uid } : null),
     [rawMode]
   );
-  const { passkeys } = usePasskeys(authApi, { enabled: Boolean(rawMode?.passkeyAvailable) });
+  // 没有账户时该接口必然 401，而业务 401 会把整页带去登录页。
+  const { passkeys } = usePasskeys(authApi, {
+    enabled: signMode !== null && Boolean(rawMode?.passkeyAvailable),
+  });
   const prompt = useCredentialPrompt({
     kdfParams: (signMode?.kdfParams as AuthKdfParamsJson | undefined) ?? PLACEHOLDER_KDF,
     rootPublicKey: decodeRootPublicKey(rawMode?.rootPublicKey),
