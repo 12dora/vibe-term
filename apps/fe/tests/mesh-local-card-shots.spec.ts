@@ -7,6 +7,7 @@ import {
   meshUrl,
   readMeshState,
 } from './helpers/mesh-e2e';
+import { signedRequest } from './helpers/signed-request';
 
 test.use({ locale: 'zh-CN' });
 
@@ -31,16 +32,8 @@ async function pinCachedZhCN(page: Page): Promise<void> {
 
 /** 登录后 PATCH `/api/settings/site` 的 `language` 字段，避免 store 用服务端 en_US 盖掉。 */
 async function persistSiteLanguageZhCN(page: Page): Promise<void> {
-  const status = await page.evaluate(async () => {
-    const res = await fetch('/api/settings/site', {
-      method: 'PATCH',
-      credentials: 'include',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ language: 'zh_CN' }),
-    });
-    return res.status;
-  });
-  expect(status).toBeLessThan(300);
+  const res = await signedRequest(page, 'PATCH', '/api/settings/site', { language: 'zh_CN' });
+  expect(res.ok(), `PATCH site language: ${res.status()} ${res.text()}`).toBeTruthy();
 }
 
 function captureErrors(page: Page): string[] {

@@ -13,6 +13,7 @@ import {
   readMeshState,
   signInToNodeFromDevicesPage,
 } from './helpers/mesh-e2e';
+import { signedRequest } from './helpers/signed-request';
 
 interface WindowMemorySettings {
   enabled: boolean;
@@ -64,18 +65,18 @@ test.beforeAll(() => {
   state = readMeshState();
 });
 
-function settingsUrl(nodeId: string | null): string {
-  return meshUrl(state, nodeId ? `/n/${nodeId}/${SETTINGS_PATH}` : `/${SETTINGS_PATH}`);
+function settingsPath(nodeId: string | null): string {
+  return nodeId ? `/n/${nodeId}/${SETTINGS_PATH}` : `/${SETTINGS_PATH}`;
 }
 
 /** `nodeId = null` 读入口自身（无 `/n/` 前缀）。 */
 async function readSettings(page: Page, nodeId: string | null): Promise<WindowMemorySettings> {
-  const res = await page.request.get(settingsUrl(nodeId));
+  const res = await signedRequest(page, 'GET', settingsPath(nodeId));
   expect(
     res.ok(),
-    `GET window-memory on ${nodeId ?? 'self'}: ${res.status()} ${await res.text()}`
+    `GET window-memory on ${nodeId ?? 'self'}: ${res.status()} ${res.text()}`
   ).toBeTruthy();
-  return (await res.json()) as WindowMemorySettings;
+  return res.json() as WindowMemorySettings;
 }
 
 async function writeSettings(
@@ -83,12 +84,12 @@ async function writeSettings(
   nodeId: string | null,
   settings: WindowMemorySettings
 ): Promise<void> {
-  const res = await page.request.put(settingsUrl(nodeId), { data: settings });
+  const res = await signedRequest(page, 'PUT', settingsPath(nodeId), settings);
   expect(
     res.ok(),
-    `PUT window-memory on ${nodeId ?? 'self'}: ${res.status()} ${await res.text()}`
+    `PUT window-memory on ${nodeId ?? 'self'}: ${res.status()} ${res.text()}`
   ).toBeTruthy();
-  expect(await res.json()).toEqual(settings);
+  expect(res.json()).toEqual(settings);
 }
 
 async function openNodesTab(page: Page, nodeId: string): Promise<void> {
@@ -149,16 +150,16 @@ interface MeshNodeRow {
 
 /** 入口眼里的那一行；`loggedIn` 按**本请求**带的 cookie 判定，与页面共用同一个 cookie jar。 */
 async function meshNodeRow(page: Page, nodeId: string): Promise<MeshNodeRow | undefined> {
-  const res = await page.request.get(meshUrl(state, '/api/mesh/nodes'));
-  expect(res.ok(), `GET mesh nodes: ${res.status()} ${await res.text()}`).toBeTruthy();
-  const listed = (await res.json()) as { nodes: MeshNodeRow[] };
+  const res = await signedRequest(page, 'GET', '/api/mesh/nodes');
+  expect(res.ok(), `GET mesh nodes: ${res.status()} ${res.text()}`).toBeTruthy();
+  const listed = res.json() as { nodes: MeshNodeRow[] };
   return listed.nodes.find((node) => node.id === nodeId);
 }
 
 async function setPaused(page: Page, nodeId: string, paused: boolean): Promise<void> {
   const action = paused ? 'pause' : 'resume';
-  const res = await page.request.post(meshUrl(state, `/api/mesh/nodes/${nodeId}/${action}`));
-  expect(res.ok(), `${action} ${nodeId}: ${res.status()} ${await res.text()}`).toBeTruthy();
+  const res = await signedRequest(page, 'POST', `/api/mesh/nodes/${nodeId}/${action}`);
+  expect(res.ok(), `${action} ${nodeId}: ${res.status()} ${res.text()}`).toBeTruthy();
 }
 
 function toast(page: Page, copy: RegExp) {

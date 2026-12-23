@@ -21,6 +21,7 @@ import {
   readMeshState,
   readTerminalBuffer,
 } from './helpers/mesh-e2e';
+import { signedRequest } from './helpers/signed-request';
 
 const SCREENSHOT_DIR =
   process.env.VIBETERM_E2E_REPLAY_SHOTS ??
@@ -174,15 +175,15 @@ async function assertRecordsTmuxResize(
 }
 
 async function listShares(page: Page): Promise<ShareListBody> {
-  const res = await page.request.get(meshUrl(state, '/api/share'));
-  expect(res.ok(), `list shares: ${res.status()} ${await res.text()}`).toBeTruthy();
-  return (await res.json()) as ShareListBody;
+  const res = await signedRequest(page, 'GET', '/api/share');
+  expect(res.ok(), `list shares: ${res.status()} ${res.text()}`).toBeTruthy();
+  return res.json() as ShareListBody;
 }
 
 async function readShareLog(page: Page, shareId: string): Promise<ShareLogBody['entries']> {
-  const res = await page.request.get(meshUrl(state, `/api/share/${shareId}/log?limit=500`));
-  expect(res.ok(), `read share log: ${res.status()} ${await res.text()}`).toBeTruthy();
-  return ((await res.json()) as ShareLogBody).entries;
+  const res = await signedRequest(page, 'GET', `/api/share/${shareId}/log?limit=500`);
+  expect(res.ok(), `read share log: ${res.status()} ${res.text()}`).toBeTruthy();
+  return (res.json() as ShareLogBody).entries;
 }
 
 function decodeLogData(data: string): string {
@@ -513,16 +514,19 @@ test('mesh: share replay renders from column 0, copies selection, and shows wall
       origin: state.baseUrl,
     });
 
-    const created = await page.request.post(meshUrl(state, '/api/devices'), {
-      data: { name: sessionName, type: 'local', session: sessionName, authMode: 'auto' },
+    const created = await signedRequest(page, 'POST', '/api/devices', {
+      name: sessionName,
+      type: 'local',
+      session: sessionName,
+      authMode: 'auto',
     });
-    expect(created.ok(), await created.text()).toBeTruthy();
-    deviceId = ((await created.json()) as { device: { id: string } }).device.id;
+    expect(created.ok(), created.text()).toBeTruthy();
+    deviceId = (created.json() as { device: { id: string } }).device.id;
 
-    const settings = await page.request.put(meshUrl(state, '/api/share/settings'), {
-      data: { defaultOrigin: state.baseUrl },
+    const settings = await signedRequest(page, 'PUT', '/api/share/settings', {
+      defaultOrigin: state.baseUrl,
     });
-    expect(settings.ok(), await settings.text()).toBeTruthy();
+    expect(settings.ok(), settings.text()).toBeTruthy();
 
     await page.goto(meshUrl(state, `/devices/${deviceId}`), { waitUntil: 'domcontentloaded' });
     await expect(page.locator('.xterm').first()).toBeVisible({ timeout: 30_000 });
@@ -571,8 +575,8 @@ test('mesh: share replay renders from column 0, copies selection, and shows wall
     // 录制中途由 tmux 侧改窗口尺寸（不经任何浏览器客户端）：日志必须出现与真实 pane 尺寸一致的 resize。
     await assertRecordsTmuxResize(page, share.id, sessionName);
 
-    const revoke = await page.request.post(meshUrl(state, `/api/share/${share.id}/revoke`));
-    expect(revoke.ok(), await revoke.text()).toBeTruthy();
+    const revoke = await signedRequest(page, 'POST', `/api/share/${share.id}/revoke`);
+    expect(revoke.ok(), revoke.text()).toBeTruthy();
     await expect(recipient.getByTestId('share-ended')).toBeVisible({ timeout: 10_000 });
 
     await page.goto(meshUrl(state, '/settings?tab=share'), { waitUntil: 'domcontentloaded' });
@@ -711,7 +715,7 @@ test('mesh: share replay renders from column 0, copies selection, and shows wall
   } finally {
     await recipient?.context().close();
     if (deviceId)
-      await page.request.delete(meshUrl(state, `/api/devices/${deviceId}`)).catch(() => undefined);
+      await signedRequest(page, 'DELETE', `/api/devices/${deviceId}`).catch(() => undefined);
     stopOwnSession(sessionName);
   }
 });

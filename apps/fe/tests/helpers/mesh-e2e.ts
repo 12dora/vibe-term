@@ -2,6 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { type Page, expect } from '@playwright/test';
+import { signedRequest } from './signed-request';
 
 /** mesh Playwright 项目读到的拓扑：入口是 relay-boot 的 node A，远端是 node B。 */
 export interface MeshState {
@@ -207,11 +208,7 @@ export async function loginWithPassword(page: Page, state: MeshState): Promise<v
 }
 
 export async function logout(page: Page): Promise<void> {
-  await page
-    .evaluate(() =>
-      fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).then(() => undefined)
-    )
-    .catch(() => undefined);
+  await signedRequest(page, 'POST', '/api/auth/logout').catch(() => undefined);
   await page.context().clearCookies();
   await page.evaluate(() => {
     localStorage.clear();

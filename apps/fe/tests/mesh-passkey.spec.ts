@@ -55,8 +55,9 @@ test.beforeAll(async ({ browser }) => {
   authenticator = await addVirtualAuthenticator(page);
 });
 
-test.afterAll(async () => {
+test.afterAll(async ({ browser }) => {
   await context?.close();
+  await removeRegisteredPasskeys(browser);
 });
 
 // WebAuthn 只接受域名或 localhost origin，mesh e2e 的 entry（node A）因此固定为
@@ -341,6 +342,34 @@ test('mesh: a routine password change keeps the passkey and silently re-signs in
     if (rotated) await restorePassword(nextPassword, state.password);
   }
 });
+
+/**
+ * 删掉本文件注册的通行密钥：它会复制到远端 node，而远端对所有来源都要二次验证，留着的话
+ * 排在后面的用例文件一个都登不上远端。走 loopback 来源（入口豁免），不依赖那把认证器还在。
+ */
+async function removeRegisteredPasskeys(browser: Browser): Promise<void> {
+  const local = await browser.newContext();
+  try {
+    const localPage = await local.newPage();
+    await loginWithPassword(localPage, state);
+    if (await remoteAuthModeFlag(localPage, state.remoteNodeId, 'passkeySecondFactor')) {
+      await localPage.goto(meshUrl(state, '/?panel=security'), { waitUntil: 'domcontentloaded' });
+      const remove = localPage.locator('[data-testid^="security-passkey-remove-"]');
+      await expect(remove).toHaveCount(1, { timeout: 30_000 });
+      await remove.click();
+      await localPage.getByTestId('credential-prompt-password').fill(state.password);
+      await localPage.getByTestId('credential-prompt-submit').click();
+      await expect(remove).toHaveCount(0, { timeout: 30_000 });
+    }
+    await expect
+      .poll(() => remoteAuthModeFlag(localPage, state.remoteNodeId, 'passkeySecondFactor'), {
+        timeout: 20_000,
+      })
+      .toBe(false);
+  } finally {
+    await local.close();
+  }
+}
 
 async function gotoLogin(target: Page): Promise<void> {
   await target.goto(meshUrl(state, '/login'), { waitUntil: 'domcontentloaded' });

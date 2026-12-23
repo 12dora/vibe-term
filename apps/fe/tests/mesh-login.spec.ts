@@ -14,6 +14,7 @@ import {
   readTerminalBuffer,
   signInToNodeFromDevicesPage,
 } from './helpers/mesh-e2e';
+import { signedRequest } from './helpers/signed-request';
 
 let state: MeshState;
 
@@ -282,9 +283,9 @@ test('mesh: remote terminal shortcut bar and sheet use entry settings', async ({
   const entryPath = '/api/settings/terminal-shortcuts';
   const remotePath = `/n/${state.remoteNodeId}/api/settings/terminal-shortcuts`;
   const readShortcuts = async (path: string) => {
-    const res = await page.request.get(meshUrl(state, path));
+    const res = await signedRequest(page, 'GET', path);
     expect(res.ok(), `GET ${path}: ${res.status()}`).toBeTruthy();
-    return ((await res.json()) as { settings: TerminalShortcutSettings }).settings;
+    return (res.json() as { settings: TerminalShortcutSettings }).settings;
   };
   const pollFirst = () => expect.poll(async () => (await readShortcuts(entryPath)).items[0]);
   createRemoteTmuxSession(state, sessionName);

@@ -17,6 +17,7 @@ import {
   readMeshState,
   signInToNodeFromDevicesPage,
 } from './helpers/mesh-e2e';
+import { signedRequest } from './helpers/signed-request';
 
 let state: MeshState;
 
@@ -32,9 +33,9 @@ interface MeshNotifyBody {
 
 async function meshNotifyState(page: Page, nodeId: string | null): Promise<MeshNotifyBody> {
   const path = nodeId ? `/n/${nodeId}/api/notifications/mesh` : '/api/notifications/mesh';
-  const res = await page.request.get(meshUrl(state, path));
-  expect(res.ok(), `mesh notify state: ${res.status()} ${await res.text()}`).toBeTruthy();
-  return (await res.json()) as MeshNotifyBody;
+  const res = await signedRequest(page, 'GET', path);
+  expect(res.ok(), `mesh notify state: ${res.status()} ${res.text()}`).toBeTruthy();
+  return res.json() as MeshNotifyBody;
 }
 
 test('mesh: the sink toasts events forwarded from another node', async ({ page, context }) => {
@@ -96,22 +97,17 @@ test('mesh: the sink toasts events forwarded from another node', async ({ page, 
       .toBe(true);
 
     // 远端 node 上建一条 match 规则。
-    const ruleRes = await page.request.post(meshUrl(state, `/n/${nodeId}/api/watch/rules`), {
-      data: {
-        name: ruleName,
-        deviceId,
-        paneId,
-        triggerType: 'match',
-        pattern: token,
-        intervalSeconds: 5,
-        fireMode: 'once',
-      },
+    const ruleRes = await signedRequest(page, 'POST', `/n/${nodeId}/api/watch/rules`, {
+      name: ruleName,
+      deviceId,
+      paneId,
+      triggerType: 'match',
+      pattern: token,
+      intervalSeconds: 5,
+      fireMode: 'once',
     });
-    expect(
-      ruleRes.ok(),
-      `create watch rule: ${ruleRes.status()} ${await ruleRes.text()}`
-    ).toBeTruthy();
-    ruleId = ((await ruleRes.json()) as { rule: { id: string } }).rule.id;
+    expect(ruleRes.ok(), `create watch rule: ${ruleRes.status()} ${ruleRes.text()}`).toBeTruthy();
+    ruleId = (ruleRes.json() as { rule: { id: string } }).rule.id;
 
     // 另开一页把远端设备连上（watch 采样要有活着的 tmux 连接），入口那一页不动。
     nodePage = await context.newPage();
@@ -144,25 +140,27 @@ test('mesh: the sink toasts events forwarded from another node', async ({ page, 
     await expect(toast).toHaveCount(1);
 
     // 规则确实进了触发态（而不是只在浏览器里看见一条 toast）。
-    const ruleState = await page.request.get(
-      meshUrl(state, `/n/${nodeId}/api/watch/rules/${ruleId}/state`)
+    const ruleState = await signedRequest(
+      page,
+      'GET',
+      `/n/${nodeId}/api/watch/rules/${ruleId}/state`
     );
     expect(ruleState.ok(), `watch rule state: ${ruleState.status()}`).toBeTruthy();
-    const stateBody = (await ruleState.json()) as {
+    const stateBody = ruleState.json() as {
       state: { lastTriggeredAt: string | null } | null;
     };
     expect(stateBody.state?.lastTriggeredAt ?? null).not.toBe(null);
   } finally {
     await nodePage?.close();
     if (ruleId) {
-      await page.request
-        .delete(meshUrl(state, `/n/${nodeId}/api/watch/rules/${ruleId}`))
-        .catch(() => undefined);
+      await signedRequest(page, 'DELETE', `/n/${nodeId}/api/watch/rules/${ruleId}`).catch(
+        () => undefined
+      );
     }
     if (deviceId) await deleteDeviceOnNode(page, state, nodeId, deviceId);
-    await page.request
-      .put(meshUrl(state, '/api/notifications/mesh'), { data: { enabled: false } })
-      .catch(() => undefined);
+    await signedRequest(page, 'PUT', '/api/notifications/mesh', { enabled: false }).catch(
+      () => undefined
+    );
     killRemoteTmuxSession(state, sessionName);
   }
 });

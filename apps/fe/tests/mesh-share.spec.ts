@@ -14,6 +14,7 @@ import {
   readTerminalBuffer,
   signInToNodeFromDevicesPage,
 } from './helpers/mesh-e2e';
+import { signedRequest } from './helpers/signed-request';
 
 let state: MeshState;
 
@@ -27,9 +28,9 @@ interface ShareListBody {
 }
 
 async function listShares(page: Page, nodeId: string): Promise<ShareListBody> {
-  const res = await page.request.get(meshUrl(state, `/n/${nodeId}/api/share`));
-  expect(res.ok(), `list shares: ${res.status()} ${await res.text()}`).toBeTruthy();
-  return (await res.json()) as ShareListBody;
+  const res = await signedRequest(page, 'GET', `/n/${nodeId}/api/share`);
+  expect(res.ok(), `list shares: ${res.status()} ${res.text()}`).toBeTruthy();
+  return res.json() as ShareListBody;
 }
 
 async function openRecipient(browser: Browser, url: string): Promise<Page> {
@@ -59,10 +60,10 @@ test('mesh: a shared window is reachable through the entry with only that window
       session: sessionName,
     });
     // 远端分享链接要走中继公网地址才会带 `/n/<id>` 前缀；loopback 中继不会自动进候选。
-    const settings = await page.request.put(meshUrl(state, `/n/${nodeId}/api/share/settings`), {
-      data: { defaultOrigin: state.relayPublicUrl },
+    const settings = await signedRequest(page, 'PUT', `/n/${nodeId}/api/share/settings`, {
+      defaultOrigin: state.relayPublicUrl,
     });
-    expect(settings.ok(), await settings.text()).toBeTruthy();
+    expect(settings.ok(), settings.text()).toBeTruthy();
 
     await page.goto(meshUrl(state, `/n/${nodeId}/devices/${deviceId}`), {
       waitUntil: 'domcontentloaded',
@@ -119,10 +120,8 @@ test('mesh: a shared window is reachable through the entry with only that window
       .poll(async () => (await listShares(page, nodeId)).active[0]?.viewers, { timeout: 15_000 })
       .toBe(1);
 
-    const revoke = await page.request.post(
-      meshUrl(state, `/n/${nodeId}/api/share/${share.id}/revoke`)
-    );
-    expect(revoke.ok(), await revoke.text()).toBeTruthy();
+    const revoke = await signedRequest(page, 'POST', `/n/${nodeId}/api/share/${share.id}/revoke`);
+    expect(revoke.ok(), revoke.text()).toBeTruthy();
     await expect(recipient.getByTestId('share-ended')).toBeVisible({ timeout: 10_000 });
 
     const after = await listShares(page, nodeId);
@@ -130,12 +129,13 @@ test('mesh: a shared window is reachable through the entry with only that window
     expect(after.history[0]?.id).toBe(share.id);
     expect(after.history[0]?.endReason).toBe('revoked');
 
-    const log = await page.request.get(
-      meshUrl(state, `/n/${nodeId}/api/share/${share.id}/log?limit=500`)
+    const log = await signedRequest(
+      page,
+      'GET',
+      `/n/${nodeId}/api/share/${share.id}/log?limit=500`
     );
-    expect(log.ok(), await log.text()).toBeTruthy();
-    const entries = ((await log.json()) as { entries: Array<{ kind: string; data: string }> })
-      .entries;
+    expect(log.ok(), log.text()).toBeTruthy();
+    const entries = (log.json() as { entries: Array<{ kind: string; data: string }> }).entries;
     const kinds = new Set(entries.map((entry) => entry.kind));
     expect(kinds.has('checkpoint')).toBe(true);
     expect(kinds.has('in')).toBe(true);
@@ -179,15 +179,18 @@ test('mesh: a window on the entry node itself is shared over the direct path', a
 
   try {
     await loginWithPassword(page, state);
-    const created = await page.request.post(meshUrl(state, '/api/devices'), {
-      data: { name: sessionName, type: 'local', session: sessionName, authMode: 'auto' },
+    const created = await signedRequest(page, 'POST', '/api/devices', {
+      name: sessionName,
+      type: 'local',
+      session: sessionName,
+      authMode: 'auto',
     });
-    expect(created.ok(), await created.text()).toBeTruthy();
-    deviceId = ((await created.json()) as { device: { id: string } }).device.id;
-    const settings = await page.request.put(meshUrl(state, '/api/share/settings'), {
-      data: { defaultOrigin: state.baseUrl },
+    expect(created.ok(), created.text()).toBeTruthy();
+    deviceId = (created.json() as { device: { id: string } }).device.id;
+    const settings = await signedRequest(page, 'PUT', '/api/share/settings', {
+      defaultOrigin: state.baseUrl,
     });
-    expect(settings.ok(), await settings.text()).toBeTruthy();
+    expect(settings.ok(), settings.text()).toBeTruthy();
 
     await page.goto(meshUrl(state, `/devices/${deviceId}`), { waitUntil: 'domcontentloaded' });
     await expect(page.locator('.xterm').first()).toBeVisible({ timeout: 30_000 });
@@ -197,8 +200,8 @@ test('mesh: a window on the entry node itself is shared over the direct path', a
     await page.getByTestId('share-create-submit').click();
     await expect(page.getByTestId('share-active-view')).toBeVisible({ timeout: 15_000 });
 
-    const listed = await page.request.get(meshUrl(state, '/api/share'));
-    const share = ((await listed.json()) as ShareListBody).active[0];
+    const listed = await signedRequest(page, 'GET', '/api/share');
+    const share = (listed.json() as ShareListBody).active[0];
     expect(share.url).toBe(`${state.baseUrl}/s/${share.id}`);
 
     recipient = await openRecipient(browser, share.url);
@@ -218,13 +221,13 @@ test('mesh: a window on the entry node itself is shared over the direct path', a
     );
     expect(status).toBe(401);
 
-    const revoke = await page.request.post(meshUrl(state, `/api/share/${share.id}/revoke`));
-    expect(revoke.ok(), await revoke.text()).toBeTruthy();
+    const revoke = await signedRequest(page, 'POST', `/api/share/${share.id}/revoke`);
+    expect(revoke.ok(), revoke.text()).toBeTruthy();
     await expect(recipient.getByTestId('share-ended')).toBeVisible({ timeout: 10_000 });
   } finally {
     await recipient?.context().close();
     if (deviceId)
-      await page.request.delete(meshUrl(state, `/api/devices/${deviceId}`)).catch(() => undefined);
+      await signedRequest(page, 'DELETE', `/api/devices/${deviceId}`).catch(() => undefined);
     spawnSync('sh', ['-c', `tmux -L ${state.entryTmuxSocket} kill-session -t ${sessionName}`], {
       stdio: 'ignore',
     });
@@ -238,15 +241,18 @@ async function shareOwnWindow(
   shareName: string
 ): Promise<{ deviceId: string; share: ShareListBody['active'][number]; password: string }> {
   await loginWithPassword(page, state);
-  const created = await page.request.post(meshUrl(state, '/api/devices'), {
-    data: { name: sessionName, type: 'local', session: sessionName, authMode: 'auto' },
+  const created = await signedRequest(page, 'POST', '/api/devices', {
+    name: sessionName,
+    type: 'local',
+    session: sessionName,
+    authMode: 'auto',
   });
-  expect(created.ok(), await created.text()).toBeTruthy();
-  const deviceId = ((await created.json()) as { device: { id: string } }).device.id;
-  const settings = await page.request.put(meshUrl(state, '/api/share/settings'), {
-    data: { defaultOrigin: state.baseUrl },
+  expect(created.ok(), created.text()).toBeTruthy();
+  const deviceId = (created.json() as { device: { id: string } }).device.id;
+  const settings = await signedRequest(page, 'PUT', '/api/share/settings', {
+    defaultOrigin: state.baseUrl,
   });
-  expect(settings.ok(), await settings.text()).toBeTruthy();
+  expect(settings.ok(), settings.text()).toBeTruthy();
 
   await page.goto(meshUrl(state, `/devices/${deviceId}`), { waitUntil: 'domcontentloaded' });
   await expect(page.locator('.xterm').first()).toBeVisible({ timeout: 30_000 });
@@ -257,8 +263,8 @@ async function shareOwnWindow(
   await page.getByTestId('share-create-submit').click();
   await expect(page.getByTestId('share-active-view')).toBeVisible({ timeout: 15_000 });
 
-  const listed = await page.request.get(meshUrl(state, '/api/share'));
-  const share = ((await listed.json()) as ShareListBody).active[0];
+  const listed = await signedRequest(page, 'GET', '/api/share');
+  const share = (listed.json() as ShareListBody).active[0];
   return { deviceId, share, password };
 }
 
@@ -305,7 +311,7 @@ test('mesh: a link carrying the password prefills the form and drops the fragmen
   } finally {
     await recipient?.context().close();
     if (deviceId)
-      await page.request.delete(meshUrl(state, `/api/devices/${deviceId}`)).catch(() => undefined);
+      await signedRequest(page, 'DELETE', `/api/devices/${deviceId}`).catch(() => undefined);
     stopOwnSession(sessionName);
   }
 });
@@ -331,12 +337,12 @@ test('mesh: changing the share password keeps or drops the connected viewer', as
     await expect(viewer.locator('.xterm').first()).toBeVisible({ timeout: 30_000 });
 
     // 不勾「断开观看者」：已连接的人继续看，只有新访客要用新密码
-    const kept = await page.request.post(
-      meshUrl(state, `/api/share/${created.share.id}/password`),
-      { data: { password: keptPassword, endSessions: false } }
-    );
-    expect(kept.ok(), await kept.text()).toBeTruthy();
-    expect(((await kept.json()) as { endedSessions: number }).endedSessions).toBe(0);
+    const kept = await signedRequest(page, 'POST', `/api/share/${created.share.id}/password`, {
+      password: keptPassword,
+      endSessions: false,
+    });
+    expect(kept.ok(), kept.text()).toBeTruthy();
+    expect((kept.json() as { endedSessions: number }).endedSessions).toBe(0);
     await page.waitForTimeout(3_000);
     await expect(viewer.getByTestId('share-password')).toHaveCount(0);
     await expect(viewer.locator('.xterm').first()).toBeVisible();
@@ -364,7 +370,7 @@ test('mesh: changing the share password keeps or drops the connected viewer', as
   } finally {
     await viewer?.context().close();
     if (deviceId)
-      await page.request.delete(meshUrl(state, `/api/devices/${deviceId}`)).catch(() => undefined);
+      await signedRequest(page, 'DELETE', `/api/devices/${deviceId}`).catch(() => undefined);
     stopOwnSession(sessionName);
   }
 });
@@ -386,10 +392,10 @@ test('mesh: a share on a remote node shows up in the entry node settings and can
       name: sessionName,
       session: sessionName,
     });
-    const settings = await page.request.put(meshUrl(state, `/n/${nodeId}/api/share/settings`), {
-      data: { defaultOrigin: state.relayPublicUrl },
+    const settings = await signedRequest(page, 'PUT', `/n/${nodeId}/api/share/settings`, {
+      defaultOrigin: state.relayPublicUrl,
     });
-    expect(settings.ok(), await settings.text()).toBeTruthy();
+    expect(settings.ok(), settings.text()).toBeTruthy();
 
     await page.goto(meshUrl(state, `/n/${nodeId}/devices/${deviceId}`), {
       waitUntil: 'domcontentloaded',
@@ -404,8 +410,8 @@ test('mesh: a share on a remote node shows up in the entry node settings and can
     const share = (await listShares(page, nodeId)).active[0];
     expect(share).toBeTruthy();
     // 入口节点自己那份列表里根本没有它——正是只问当前路由节点会漏掉的那种分享。
-    const onEntry = await page.request.get(meshUrl(state, '/api/share'));
-    const entryIds = ((await onEntry.json()) as ShareListBody).active.map((row) => row.id);
+    const onEntry = await signedRequest(page, 'GET', '/api/share');
+    const entryIds = (onEntry.json() as ShareListBody).active.map((row) => row.id);
     expect(entryIds).not.toContain(share.id);
 
     await page.goto(meshUrl(state, '/settings?tab=share'), { waitUntil: 'domcontentloaded' });
