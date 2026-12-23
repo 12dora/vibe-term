@@ -5,6 +5,27 @@ import { CheckIcon, PencilIcon, XIcon, ZapIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+function QueueHeader({ count, onSteer }: { count: number; onSteer: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex items-center justify-between">
+      <span className="text-muted-foreground text-xs font-medium">
+        {t('agent.queue.title', { count })}
+      </span>
+      <Button
+        data-testid="agent-queue-steer"
+        size="xs"
+        variant="outline"
+        onClick={onSteer}
+        title={t('agent.queue.steerHint')}
+      >
+        <ZapIcon />
+        {t('agent.queue.steer')}
+      </Button>
+    </div>
+  );
+}
+
 /** 运行中排队消息：可编辑 / 撤回 / 立即 steer 注入 */
 export function QueueChips({
   queued,
@@ -38,21 +59,7 @@ export function QueueChips({
       data-testid="agent-queue"
       className="bg-muted/50 mx-3 mb-2 flex shrink-0 flex-col gap-1.5 rounded-xl px-2.5 py-2"
     >
-      <div className="flex items-center justify-between">
-        <span className="text-muted-foreground text-xs font-medium">
-          {t('agent.queue.title', { count: queued.length })}
-        </span>
-        <Button
-          data-testid="agent-queue-steer"
-          size="xs"
-          variant="outline"
-          onClick={onSteer}
-          title={t('agent.queue.steerHint')}
-        >
-          <ZapIcon />
-          {t('agent.queue.steer')}
-        </Button>
-      </div>
+      <QueueHeader count={queued.length} onSteer={onSteer} />
       <ul className="flex flex-col gap-1">
         {queued.map((item) => (
           <li

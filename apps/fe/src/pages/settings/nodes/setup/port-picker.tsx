@@ -146,20 +146,34 @@ export function PortPicker({ url, onChange, suggestedPort, idPrefix }: PortPicke
           onChange={(event) => setCustom(event.target.value)}
         />
       )}
-      {draftError && !disabled ? (
-        <p
-          id={messageId}
-          className="text-xs text-destructive"
-          data-testid={`${idPrefix}-port-error`}
-        >
-          {t(draftError)}
-        </p>
-      ) : (
-        <p id={messageId} className="text-xs text-muted-foreground">
-          {t('nodes.setup.fields.publicPortHint')}
-        </p>
-      )}
+      <PortMessage
+        id={messageId}
+        error={disabled ? null : draftError}
+        errorTestId={`${idPrefix}-port-error`}
+      />
     </div>
+  );
+}
+
+/** 输入框下的一行：端口填错时报错，否则提示改端口还要同步改哪里。 */
+function PortMessage({
+  id,
+  error,
+  errorTestId,
+}: {
+  id: string;
+  error: string | null;
+  errorTestId: string;
+}) {
+  const { t } = useTranslation();
+  return error ? (
+    <p id={id} className="text-xs text-destructive" data-testid={errorTestId}>
+      {t(error)}
+    </p>
+  ) : (
+    <p id={id} className="text-xs text-muted-foreground">
+      {t('nodes.setup.fields.publicPortHint')}
+    </p>
   );
 }
 

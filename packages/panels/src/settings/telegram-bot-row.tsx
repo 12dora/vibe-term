@@ -1,17 +1,14 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { parseApiError } from '@vibeterm/api-client';
 import type { TelegramBotWithStats } from '@vibeterm/shared';
-import { useRuntime } from '@vibeterm/stores/react';
 import { Pencil, Trash2, Users } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
 
 import { Button } from '@vibeterm/ui/button';
 import { Switch } from '@vibeterm/ui/switch';
 
 import { ChatCommandsBadge } from './chat-commands-badge';
 import { TelegramBotChatsModal } from './telegram-bot-chats-modal';
+import { useSettingsRowMutations } from './use-settings-row-mutations';
 
 interface TelegramBotRowProps {
   bot: TelegramBotWithStats;
@@ -20,45 +17,14 @@ interface TelegramBotRowProps {
 
 export function TelegramBotRow({ bot, onEdit }: TelegramBotRowProps) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
-  const { apiClient } = useRuntime();
   const [showChats, setShowChats] = useState(false);
 
-  const toggleEnabledMutation = useMutation({
-    mutationFn: async (enabled: boolean) => {
-      const res = await apiClient.fetch(`/api/settings/telegram/bots/${bot.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled }),
-      });
-      if (!res.ok) {
-        throw new Error(await parseApiError(res, t('telegram.updateFailed')));
-      }
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['telegram-bots'] });
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : t('common.error'));
-    },
-  });
-
-  const deleteBotMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiClient.fetch(`/api/settings/telegram/bots/${bot.id}`, {
-        method: 'DELETE',
-      });
-      if (!res.ok) {
-        throw new Error(await parseApiError(res, t('telegram.deleteFailed')));
-      }
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['telegram-bots'] });
-      toast.success(t('common.success'));
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : t('common.error'));
-    },
+  const { toggleEnabledMutation, deleteMutation: deleteBotMutation } = useSettingsRowMutations({
+    endpoint: `/api/settings/telegram/bots/${bot.id}`,
+    queryKey: 'telegram-bots',
+    updateFailed: t('telegram.updateFailed'),
+    deleteFailed: t('telegram.deleteFailed'),
+    deleted: t('common.success'),
   });
 
   return (

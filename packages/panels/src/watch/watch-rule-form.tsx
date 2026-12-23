@@ -6,7 +6,7 @@ import {
   updateWatchRule,
 } from '@vibeterm/api-client';
 import { errorMessage } from '@vibeterm/shared';
-import type { AssistRegexResponse, WatchRuleDto } from '@vibeterm/shared';
+import type { AssistRegexResponse, WatchRuleDto, WatchTriggerType } from '@vibeterm/shared';
 import { useRuntime } from '@vibeterm/stores/react';
 import { Button } from '@vibeterm/ui/button';
 import { FormField } from '@vibeterm/ui/field';
@@ -35,6 +35,36 @@ interface WatchRuleFormProps {
   onCancel: () => void;
   /** 保存请求进行中：宿主弹窗此时不可关闭。 */
   onBusyChange?: (busy: boolean) => void;
+}
+
+function TriggerTypeField({
+  formId,
+  value,
+  onValueChange,
+}: {
+  formId: string;
+  value: WatchTriggerType;
+  onValueChange: (next: WatchTriggerType) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="space-y-2">
+      <span id={`${formId}-type`} className="block text-sm font-medium">
+        {t('watch.form.triggerType')}
+      </span>
+      <RadioGroup aria-labelledby={`${formId}-type`} value={value} onValueChange={onValueChange}>
+        {TRIGGER_TYPES.map((type) => (
+          <RadioCard
+            key={type}
+            value={type}
+            data-testid={`watch-form-type-${type}`}
+            title={t(`watch.type.${type}`)}
+            description={t(`watch.typeDesc.${type}`)}
+          />
+        ))}
+      </RadioGroup>
+    </div>
+  );
 }
 
 export function WatchRuleForm({
@@ -134,26 +164,11 @@ export function WatchRuleForm({
         />
       </FormField>
 
-      <div className="space-y-2">
-        <span id={`${formId}-type`} className="block text-sm font-medium">
-          {t('watch.form.triggerType')}
-        </span>
-        <RadioGroup
-          aria-labelledby={`${formId}-type`}
-          value={draft.triggerType}
-          onValueChange={selectTriggerType}
-        >
-          {TRIGGER_TYPES.map((type) => (
-            <RadioCard
-              key={type}
-              value={type}
-              data-testid={`watch-form-type-${type}`}
-              title={t(`watch.type.${type}`)}
-              description={t(`watch.typeDesc.${type}`)}
-            />
-          ))}
-        </RadioGroup>
-      </div>
+      <TriggerTypeField
+        formId={formId}
+        value={draft.triggerType}
+        onValueChange={selectTriggerType}
+      />
 
       <RegexTriggerFields
         formId={formId}
@@ -181,7 +196,13 @@ export function WatchRuleForm({
       <ScheduleFields formId={formId} draft={draft} setField={setField} minInterval={minInterval} />
 
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel} data-testid="watch-form-cancel">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={saveMutation.isPending}
+          onClick={onCancel}
+          data-testid="watch-form-cancel"
+        >
           {t('common.cancel')}
         </Button>
         <Button type="submit" disabled={saveMutation.isPending} data-testid="watch-form-save">

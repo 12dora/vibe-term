@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { parseApiError } from '@vibeterm/api-client';
 import type { WeixinAccountWithStats } from '@vibeterm/shared';
 import { useRuntime } from '@vibeterm/stores/react';
@@ -12,6 +12,7 @@ import { Button } from '@vibeterm/ui/button';
 import { Switch } from '@vibeterm/ui/switch';
 
 import { ChatCommandsBadge } from './chat-commands-badge';
+import { useSettingsRowMutations } from './use-settings-row-mutations';
 
 // 扫码登录弹层带着 qrcode.react，而绑定是低频动作：切成独立 chunk，
 // 通知设置那一页的首屏不必为它买单。
@@ -72,29 +73,17 @@ function ReactivationBadge({ accountId }: { accountId: string }) {
 
 export function WeixinAccountRow({ account, onEdit }: WeixinAccountRowProps) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const { apiClient } = useRuntime();
   const [showLogin, setShowLogin] = useState(false);
 
   const bound = account.loggedIn && account.authorizedCount > 0;
 
-  const toggleEnabledMutation = useMutation({
-    mutationFn: async (enabled: boolean) => {
-      const res = await apiClient.fetch(`/api/settings/weixin/accounts/${account.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled }),
-      });
-      if (!res.ok) {
-        throw new Error(await parseApiError(res, t('weixin.updateFailed')));
-      }
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['weixin-accounts'] });
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : t('common.error'));
-    },
+  const { toggleEnabledMutation, deleteMutation: deleteAccountMutation } = useSettingsRowMutations({
+    endpoint: `/api/settings/weixin/accounts/${account.id}`,
+    queryKey: 'weixin-accounts',
+    updateFailed: t('weixin.updateFailed'),
+    deleteFailed: t('weixin.deleteFailed'),
+    deleted: t('weixin.accountDeleted'),
   });
 
   const testMutation = useMutation({
@@ -111,24 +100,6 @@ export function WeixinAccountRow({ account, onEdit }: WeixinAccountRowProps) {
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : t('weixin.testMessageFailed'));
-    },
-  });
-
-  const deleteAccountMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiClient.fetch(`/api/settings/weixin/accounts/${account.id}`, {
-        method: 'DELETE',
-      });
-      if (!res.ok) {
-        throw new Error(await parseApiError(res, t('weixin.deleteFailed')));
-      }
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['weixin-accounts'] });
-      toast.success(t('weixin.accountDeleted'));
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : t('common.error'));
     },
   });
 

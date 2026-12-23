@@ -13,21 +13,8 @@ import {
 import { useTranslation } from 'react-i18next';
 import { decodeModelValue, encodeModelValue } from './model-value';
 
-/** 为 session（或草稿）选择 provider+model；运行中禁用 */
-export function ModelPicker({
-  providerId,
-  modelId,
-  onChange,
-  disabled,
-  className,
-}: {
-  providerId: string | null;
-  modelId: string | null;
-  onChange: (providerId: string | null, modelId: string) => void;
-  disabled?: boolean;
-  className?: string;
-}) {
-  const { t } = useTranslation();
+/** 已启用的 provider 列表，以及叠加全局默认后的当前选中项 */
+function useModelSelection(providerId: string | null, modelId: string | null) {
   const { apiClient } = useRuntime();
   const { data } = useQuery({
     queryKey: ['llm-providers'],
@@ -54,11 +41,34 @@ export function ModelPicker({
   );
 
   const effectiveProviderName = providers.find((p) => p.id === effectiveProviderId)?.name ?? null;
-  const triggerLabel = effectiveModelId
-    ? effectiveProviderName
+  const selectedLabel =
+    effectiveModelId && effectiveProviderName
       ? `${effectiveProviderName}/${effectiveModelId}`
-      : effectiveModelId
-    : t('agent.model.placeholder');
+      : effectiveModelId;
+
+  return { providers, effectiveModelId, current, hasCurrent, selectedLabel };
+}
+
+/** 为 session（或草稿）选择 provider+model；运行中禁用 */
+export function ModelPicker({
+  providerId,
+  modelId,
+  onChange,
+  disabled,
+  className,
+}: {
+  providerId: string | null;
+  modelId: string | null;
+  onChange: (providerId: string | null, modelId: string) => void;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const { t } = useTranslation();
+  const { providers, effectiveModelId, current, hasCurrent, selectedLabel } = useModelSelection(
+    providerId,
+    modelId
+  );
+  const triggerLabel = selectedLabel || t('agent.model.placeholder');
 
   return (
     <Select

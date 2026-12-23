@@ -266,7 +266,7 @@
   },
   "packages/panels/src/settings/directory-picker-modal.tsx:DirectoryPickerModal": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 177
+    "lines": 158
   },
   "packages/panels/src/settings/llm-provider-form-modal.tsx:LlmProviderFormModal": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
@@ -274,7 +274,7 @@
   },
   "packages/panels/src/settings/llm-provider-row.tsx:LlmProviderRow": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 170
+    "lines": 151
   },
   "packages/panels/src/settings/search-tab.tsx:SearchTab": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
@@ -303,7 +303,7 @@
   },
   "packages/panels/src/settings/weixin-account-row.tsx:WeixinAccountRow": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 176
+    "lines": 150
   },
   "packages/panels/src/watch/regex-trigger-fields.tsx:RegexTriggerFields": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
@@ -311,7 +311,7 @@
   },
   "packages/panels/src/watch/watch-rule-form.tsx:WatchRuleForm": {
     "reason": "内聚顺序逻辑，拆分只增行（S1/S2 报告判定，见）",
-    "lines": 149
+    "lines": 140
   },
   "packages/shared/src/auth/key-log.ts:applyAdmitNode": {
     "reason": "顺序安全校验，改表会掩盖检查顺序（S2 判定）",
@@ -645,10 +645,6 @@
     "reason": "round46 收紧门禁时冻结的存量",
     "fileLines": 569
   },
-  "packages/panels/src/agent/messages/tool-call-card.tsx": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "fileLines": 546
-  },
   "packages/transfer/src/node/sink.ts": {
     "reason": "round46 收紧门禁时冻结的存量",
     "fileLines": 524
@@ -733,15 +729,15 @@
   },
   "apps/fe/src/pages/settings/nodes/https/https-section.tsx:HttpsSection": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 101
+    "lines": 82
   },
   "apps/fe/src/pages/settings/nodes/https/https-section.tsx:HttpsBody": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 115
+    "lines": 103
   },
   "apps/fe/src/pages/settings/nodes/https/https-section.tsx:StatusHeader": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "cc": 15
+    "cc": 14
   },
   "apps/fe/src/pages/settings/nodes/https/tls-form.ts:validateAcmeDraft": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -749,11 +745,11 @@
   },
   "apps/fe/src/pages/settings/nodes/setup/join-relay-form.tsx:JoinRelayForm": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 90
+    "lines": 88
   },
   "apps/fe/src/pages/settings/nodes/setup/join-relay-form.tsx:JoinRelayFields": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 106
+    "lines": 82
   },
   "apps/fe/src/pages/settings/nodes/setup/become-relay-form.tsx:BecomeRelayForm": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -1716,17 +1712,13 @@
     "reason": "round46 收紧门禁时冻结的存量",
     "cc": 15
   },
-  "packages/panels/src/settings/llm-provider-models.tsx:LlmProviderModels": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 93
-  },
   "packages/panels/src/settings/integration-account-form-modal.tsx:IntegrationAccountFormModal": {
     "reason": "round46 收紧门禁时冻结的存量",
     "lines": 84
   },
   "packages/panels/src/settings/telegram-bot-row.tsx:TelegramBotRow": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 114
+    "lines": 88
   },
   "packages/panels/src/settings/files-tab.tsx:FilesSettingsTabInner": {
     "reason": "round46 收紧门禁时冻结的存量",
@@ -1778,12 +1770,7 @@
   },
   "packages/panels/src/agent/queue-chips.tsx:QueueChips": {
     "reason": "round46 收紧门禁时冻结的存量",
-    "lines": 107
-  },
-  "packages/panels/src/agent/model-picker.tsx:ModelPicker": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "cc": 13,
-    "lines": 90
+    "lines": 95
   },
   "packages/panels/src/agent/messages/tool-call-card.tsx:WebSearchBody": {
     "reason": "round46 收紧门禁时冻结的存量",

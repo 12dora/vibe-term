@@ -20,7 +20,7 @@ const NATIVE_INPUT_TYPES: Record<string, string> = {
 };
 
 const SIZED_CONTROLS = new Set(['Button', 'Input', 'SelectTrigger']);
-const FIXED_HEIGHT = /(?:^|\s)(?:min-)?h-(?:8|9|10)(?=\s|$)/;
+const FIXED_HEIGHT = /(?:^|[\s:])(?:min-)?h-(?:8|9|10)(?=\s|$)/;
 const RAW_LAYER = /(?:^|[\s:])z-(?:[4-9]\d|\d{3,}|\[\d+\])(?=\s|$)/;
 
 /** 列表 / 树的整行按钮与 dnd-kit 手柄不是控件，允许原生 <button>。新增条目前先确认不能用 Button。 */

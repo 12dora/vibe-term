@@ -173,7 +173,6 @@ function JoinRelayFields({
   onProbe: () => void;
 }) {
   const { t } = useTranslation();
-  const [advanced, setAdvanced] = useState(false);
   return (
     <>
       <FormField
@@ -234,36 +233,56 @@ function JoinRelayFields({
         onChange={(name) => onChange({ name })}
       />
 
-      <div className="space-y-2">
-        <Button
-          type="button"
-          variant="link"
-          size="xs"
-          className="px-0 underline"
-          aria-expanded={advanced}
-          onClick={() => setAdvanced((previous) => !previous)}
-          data-testid="setup-relay-advanced-toggle"
-        >
-          {t(advanced ? 'nodes.setup.joinRelay.hideAdvanced' : 'nodes.setup.joinRelay.advanced')}
-        </Button>
-        {advanced && (
-          <FormField
-            id="setup-relay-ca-fingerprint"
-            label={t('nodes.setup.fields.caFingerprint')}
-            hint={t('nodes.setup.fields.caFingerprintHint')}
-            error={shown.caFingerprint && t(shown.caFingerprint)}
-          >
-            <Input
-              id="setup-relay-ca-fingerprint"
-              value={values.caFingerprint}
-              onChange={(event) => onChange({ caFingerprint: event.target.value })}
-              spellCheck={false}
-              className="font-mono"
-              data-testid="setup-relay-ca-fingerprint-input"
-            />
-          </FormField>
-        )}
-      </div>
+      <CaFingerprintField
+        value={values.caFingerprint}
+        error={shown.caFingerprint}
+        onChange={(caFingerprint) => onChange({ caFingerprint })}
+      />
     </>
+  );
+}
+
+function CaFingerprintField({
+  value,
+  error,
+  onChange,
+}: {
+  value: string;
+  error: JoinRelayErrors['caFingerprint'];
+  onChange: (value: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [advanced, setAdvanced] = useState(false);
+  return (
+    <div className="space-y-2">
+      <Button
+        type="button"
+        variant="link"
+        size="xs"
+        className="px-0 underline"
+        aria-expanded={advanced}
+        onClick={() => setAdvanced((previous) => !previous)}
+        data-testid="setup-relay-advanced-toggle"
+      >
+        {t(advanced ? 'nodes.setup.joinRelay.hideAdvanced' : 'nodes.setup.joinRelay.advanced')}
+      </Button>
+      {advanced && (
+        <FormField
+          id="setup-relay-ca-fingerprint"
+          label={t('nodes.setup.fields.caFingerprint')}
+          hint={t('nodes.setup.fields.caFingerprintHint')}
+          error={error && t(error)}
+        >
+          <Input
+            id="setup-relay-ca-fingerprint"
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            spellCheck={false}
+            className="font-mono"
+            data-testid="setup-relay-ca-fingerprint-input"
+          />
+        </FormField>
+      )}
+    </div>
   );
 }

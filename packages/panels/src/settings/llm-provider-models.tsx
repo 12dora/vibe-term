@@ -19,6 +19,51 @@ interface LlmProviderModelsProps {
   onChange: (models: ModelDraft[]) => void;
 }
 
+function ModelRow({
+  model,
+  onToggle,
+  onRemove,
+}: {
+  model: ModelDraft;
+  onToggle: (id: string, enabled: boolean) => void;
+  onRemove: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <li
+      className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5"
+      data-testid={`llm-provider-model-${model.id}`}
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <Switch
+          checked={model.enabled}
+          onCheckedChange={(checked) => onToggle(model.id, Boolean(checked))}
+          data-testid={`llm-provider-model-toggle-${model.id}`}
+        />
+        <span className="truncate font-mono text-xs" title={model.id}>
+          {model.id}
+        </span>
+        {model.source === 'manual' && (
+          <Badge variant="secondary">{t('settings.llm.modelManual')}</Badge>
+        )}
+      </div>
+      {model.source === 'manual' && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          onClick={() => onRemove(model.id)}
+          aria-label={t('common.delete')}
+          title={t('common.delete')}
+          data-testid={`llm-provider-model-remove-${model.id}`}
+        >
+          <X className="h-4 w-4" />
+        </Button>
+      )}
+    </li>
+  );
+}
+
 export function LlmProviderModels({ models, onChange }: LlmProviderModelsProps) {
   const { t } = useTranslation();
   const [draftId, setDraftId] = useState('');
@@ -76,38 +121,12 @@ export function LlmProviderModels({ models, onChange }: LlmProviderModelsProps) 
       ) : (
         <ul className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-border bg-background p-2">
           {models.map((model) => (
-            <li
+            <ModelRow
               key={model.id}
-              className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5"
-              data-testid={`llm-provider-model-${model.id}`}
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <Switch
-                  checked={model.enabled}
-                  onCheckedChange={(checked) => toggleModel(model.id, Boolean(checked))}
-                  data-testid={`llm-provider-model-toggle-${model.id}`}
-                />
-                <span className="truncate font-mono text-xs" title={model.id}>
-                  {model.id}
-                </span>
-                {model.source === 'manual' && (
-                  <Badge variant="secondary">{t('settings.llm.modelManual')}</Badge>
-                )}
-              </div>
-              {model.source === 'manual' && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={() => removeManualModel(model.id)}
-                  aria-label={t('common.delete')}
-                  title={t('common.delete')}
-                  data-testid={`llm-provider-model-remove-${model.id}`}
-                >
-                  <X className="h-4 w-4" />
-                </Button>
-              )}
-            </li>
+              model={model}
+              onToggle={toggleModel}
+              onRemove={removeManualModel}
+            />
           ))}
         </ul>
       )}

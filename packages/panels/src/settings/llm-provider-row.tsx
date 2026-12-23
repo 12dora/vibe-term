@@ -22,6 +22,7 @@ import { Switch } from '@vibeterm/ui/switch';
 import { parseApiError } from '@vibeterm/api-client';
 import { useRuntime } from '@vibeterm/stores/react';
 import { LlmProviderModelsModal } from './llm-provider-models-modal';
+import { useSettingsRowMutations } from './use-settings-row-mutations';
 
 function maskBaseUrl(baseUrl: string): string {
   try {
@@ -44,24 +45,16 @@ export function LlmProviderRow({ provider, onEdit }: LlmProviderRowProps) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showModelsModal, setShowModelsModal] = useState(false);
 
-  const toggleEnabledMutation = useMutation({
-    mutationFn: async (enabled: boolean) => {
-      const res = await apiClient.fetch(`/api/llm/providers/${provider.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled }),
-      });
-      if (!res.ok) {
-        throw new Error(await parseApiError(res, t('settings.llm.updateFailed')));
-      }
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['llm-providers'] });
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : t('common.error'));
-    },
-  });
+  const { toggleEnabledMutation, deleteMutation: deleteProviderMutation } = useSettingsRowMutations(
+    {
+      endpoint: `/api/llm/providers/${provider.id}`,
+      queryKey: 'llm-providers',
+      deleteAlsoInvalidates: ['llm-settings'],
+      updateFailed: t('settings.llm.updateFailed'),
+      deleteFailed: t('settings.llm.deleteFailed'),
+      deleted: t('common.success'),
+    }
+  );
 
   const refreshModelsMutation = useMutation({
     mutationFn: async () => {
@@ -74,25 +67,6 @@ export function LlmProviderRow({ provider, onEdit }: LlmProviderRowProps) {
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['llm-providers'] });
-      toast.success(t('common.success'));
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : t('common.error'));
-    },
-  });
-
-  const deleteProviderMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiClient.fetch(`/api/llm/providers/${provider.id}`, {
-        method: 'DELETE',
-      });
-      if (!res.ok) {
-        throw new Error(await parseApiError(res, t('settings.llm.deleteFailed')));
-      }
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['llm-providers'] });
-      await queryClient.invalidateQueries({ queryKey: ['llm-settings'] });
       toast.success(t('common.success'));
     },
     onError: (err) => {

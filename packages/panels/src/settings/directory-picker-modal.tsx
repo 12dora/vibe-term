@@ -274,6 +274,47 @@ function DirectoryPickerSkeleton() {
   );
 }
 
+function DirectoryPickerFooter({
+  selectedPath,
+  onOpenChange,
+  onSelect,
+}: {
+  selectedPath: string;
+  onOpenChange: (open: boolean) => void;
+  onSelect: (path: string) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <DialogFooter className="sm:items-center sm:justify-between">
+      <div className="min-w-0 text-xs text-muted-foreground">
+        <span>{t('settings.files.pickerCurrent')}</span>
+        <span
+          className="ml-1 truncate font-mono"
+          title={selectedPath}
+          data-testid="directory-picker-selected"
+        >
+          {selectedPath}
+        </span>
+      </div>
+      <div className="flex gap-2">
+        <Button variant="outline" onClick={() => onOpenChange(false)}>
+          {t('common.cancel')}
+        </Button>
+        <Button
+          data-testid="directory-picker-confirm"
+          disabled={!selectedPath.startsWith('/')}
+          onClick={() => {
+            onSelect(selectedPath);
+            onOpenChange(false);
+          }}
+        >
+          {t('settings.files.pickerConfirm')}
+        </Button>
+      </div>
+    </DialogFooter>
+  );
+}
+
 export interface DirectoryPickerModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -434,33 +475,11 @@ export function DirectoryPickerModal({
           </div>
         </div>
 
-        <DialogFooter className="sm:items-center sm:justify-between">
-          <div className="min-w-0 text-xs text-muted-foreground">
-            <span>{t('settings.files.pickerCurrent')}</span>
-            <span
-              className="ml-1 truncate font-mono"
-              title={selectedPath}
-              data-testid="directory-picker-selected"
-            >
-              {selectedPath}
-            </span>
-          </div>
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
-              {t('common.cancel')}
-            </Button>
-            <Button
-              data-testid="directory-picker-confirm"
-              disabled={!selectedPath.startsWith('/')}
-              onClick={() => {
-                onSelect(selectedPath);
-                onOpenChange(false);
-              }}
-            >
-              {t('settings.files.pickerConfirm')}
-            </Button>
-          </div>
-        </DialogFooter>
+        <DirectoryPickerFooter
+          selectedPath={selectedPath}
+          onOpenChange={onOpenChange}
+          onSelect={onSelect}
+        />
       </DialogContent>
     </Dialog>
   );

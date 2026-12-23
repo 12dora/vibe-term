@@ -176,6 +176,19 @@ function PageSwitcher({
   );
 }
 
+function KeyLegend({ icon, display }: { icon: VirtualKeySpec['icon']; display: string }) {
+  if (icon === 'backspace') return <Delete className="size-4" />;
+  if (icon === 'enter') {
+    return (
+      <span className="inline-flex items-center gap-1 truncate">
+        <CornerDownLeft className="size-3.5 shrink-0" />
+        <span>{display}</span>
+      </span>
+    );
+  }
+  return <span className="truncate">{display}</span>;
+}
+
 function KeyButton({
   spec,
   selected,
@@ -211,17 +224,41 @@ function KeyButton({
         !selected && !representable && 'opacity-45'
       )}
     >
-      {spec.icon === 'backspace' ? (
-        <Delete className="size-4" />
-      ) : spec.icon === 'enter' ? (
-        <span className="inline-flex items-center gap-1 truncate">
-          <CornerDownLeft className="size-3.5 shrink-0" />
-          <span>{display}</span>
-        </span>
-      ) : (
-        <span className="truncate">{display}</span>
-      )}
+      <KeyLegend icon={spec.icon} display={display} />
     </Button>
+  );
+}
+
+function KeyRows({ state, dispatch }: Pick<ShortcutKeyboardBodyProps, 'state' | 'dispatch'>) {
+  const hasMods = state.mods.ctrl || state.mods.alt || state.mods.shift;
+  const rows = [...PAGE_ROWS[state.page], ARROW_ROW, BOTTOM_ACTION_ROW];
+
+  return (
+    <div className="flex flex-col gap-1 rounded-xl border border-border/60 bg-muted/50 p-1.5 sm:gap-1.5 dark:bg-muted/30 short-landscape:col-start-2 short-landscape:row-start-1 short-landscape:row-span-4">
+      {rows.map((row) => (
+        <div
+          key={row.id}
+          className={cn(
+            'flex w-full items-stretch gap-[3px] sm:gap-1',
+            row.stagger === 'home' && 'px-[4.5%]'
+          )}
+        >
+          {row.stagger === 'bottom' && (
+            <span aria-hidden="true" className="pointer-events-none" style={{ flex: '0.9 1 0%' }} />
+          )}
+          {row.keys.map((spec) => (
+            <KeyButton
+              key={spec.rawKey}
+              spec={spec}
+              selected={state.selectedKey === spec.rawKey}
+              mods={state.mods}
+              hasMods={hasMods}
+              onSelect={(key) => dispatch({ type: 'selectKey', key })}
+            />
+          ))}
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -232,12 +269,10 @@ export function ShortcutKeyboardBody({
   onConfirm,
 }: ShortcutKeyboardBodyProps) {
   const { t } = useTranslation();
-  const hasMods = state.mods.ctrl || state.mods.alt || state.mods.shift;
   const encoded = useMemo(
     () => (state.selectedKey !== null ? encodeShortcutChord(state.selectedKey, state.mods) : null),
     [state.selectedKey, state.mods]
   );
-  const rows = [...PAGE_ROWS[state.page], ARROW_ROW, BOTTOM_ACTION_ROW];
 
   return (
     <div className="flex flex-col gap-2 px-2 pb-1 sm:gap-2.5 sm:px-3.5 short-landscape:grid short-landscape:grid-cols-[minmax(195px,220px)_minmax(0,1fr)] short-landscape:grid-rows-[auto_auto_auto_1fr]">
@@ -258,35 +293,7 @@ export function ShortcutKeyboardBody({
         className="short-landscape:col-start-1 short-landscape:row-start-3"
       />
 
-      <div className="flex flex-col gap-1 rounded-xl border border-border/60 bg-muted/50 p-1.5 sm:gap-1.5 dark:bg-muted/30 short-landscape:col-start-2 short-landscape:row-start-1 short-landscape:row-span-4">
-        {rows.map((row) => (
-          <div
-            key={row.id}
-            className={cn(
-              'flex w-full items-stretch gap-[3px] sm:gap-1',
-              row.stagger === 'home' && 'px-[4.5%]'
-            )}
-          >
-            {row.stagger === 'bottom' && (
-              <span
-                aria-hidden="true"
-                className="pointer-events-none"
-                style={{ flex: '0.9 1 0%' }}
-              />
-            )}
-            {row.keys.map((spec) => (
-              <KeyButton
-                key={spec.rawKey}
-                spec={spec}
-                selected={state.selectedKey === spec.rawKey}
-                mods={state.mods}
-                hasMods={hasMods}
-                onSelect={(key) => dispatch({ type: 'selectKey', key })}
-              />
-            ))}
-          </div>
-        ))}
-      </div>
+      <KeyRows state={state} dispatch={dispatch} />
 
       <Button
         type="button"

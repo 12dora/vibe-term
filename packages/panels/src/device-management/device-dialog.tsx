@@ -111,7 +111,7 @@ export function DeviceDialog({
           </div>
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>
               {t('common.cancel')}
             </Button>
             <Button

@@ -5,38 +5,25 @@ import { Button } from '@vibeterm/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@vibeterm/ui/collapsible';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@vibeterm/ui/dialog';
 import {
-  CheckIcon,
   ChevronRightIcon,
-  CircleAlertIcon,
   GlobeIcon,
   KeyboardIcon,
-  Loader2Icon,
   MonitorIcon,
   SearchIcon,
   WrenchIcon,
-  XIcon,
 } from 'lucide-react';
 import { createContext, memo, useContext, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { actionBrief, asText, isRecord } from './tool-brief';
+import { ToolApproval, ToolStatusIcon, toolCallStatus } from './tool-call-status';
 
 interface ToolCallCardProps {
   call: UiToolCall;
   confirmationId?: string;
   onDecide?: (confirmationId: string, approved: boolean) => void;
   className?: string;
-}
-
-function callErrorText(call: UiToolCall): string | null {
-  if (isRecord(call.output) && typeof call.output.error === 'string') {
-    return call.output.error;
-  }
-  if (call.isError) {
-    return asText(call.output);
-  }
-  return null;
 }
 
 const DetailsExpandedContext = createContext(false);
@@ -348,81 +335,6 @@ const TOOL_VIEWS = new Map<string, ToolView>([
 ]);
 
 const FALLBACK_ICON = <WrenchIcon className="size-3.5" />;
-
-interface ToolCallStatus {
-  pendingApproval: boolean;
-  denied: boolean;
-  errorText: string | null;
-  deniedReason: string;
-  running: boolean;
-}
-
-function toolCallStatus(call: UiToolCall, confirmationId: string | undefined): ToolCallStatus {
-  const pendingApproval = Boolean(confirmationId) && !call.resolved;
-  const denied = call.resolved && call.denied;
-  return {
-    pendingApproval,
-    denied,
-    errorText: call.resolved && !denied ? callErrorText(call) : null,
-    deniedReason: denied && typeof call.output === 'string' ? call.output : '',
-    running: !call.resolved && !pendingApproval,
-  };
-}
-
-/** 四态互斥：运行中 / 出错 / 被拒 / 成功；待确认（未 resolved 且非运行）不显示图标 */
-function ToolStatusIcon({ call, status }: { call: UiToolCall; status: ToolCallStatus }) {
-  if (status.running) {
-    return <Loader2Icon className="text-muted-foreground size-3 shrink-0 animate-spin" />;
-  }
-  if (!call.resolved) return null;
-  if (status.errorText !== null) {
-    return <CircleAlertIcon className="text-destructive size-3 shrink-0" />;
-  }
-  if (status.denied) {
-    return <XIcon className="text-destructive size-3 shrink-0" />;
-  }
-  return <CheckIcon className="size-3 shrink-0 text-success" />;
-}
-
-function ToolApproval({
-  call,
-  confirmationId,
-  onDecide,
-}: {
-  call: UiToolCall;
-  confirmationId: string;
-  onDecide?: (confirmationId: string, approved: boolean) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div
-      data-testid={`agent-tool-approval-${call.toolCallId}`}
-      className="flex items-center gap-2 pt-1"
-    >
-      <span className="text-muted-foreground min-w-0 flex-1 text-xs">
-        {t('agent.confirm.title')}
-      </span>
-      <Button
-        data-testid="agent-confirm-approve"
-        size="xs"
-        variant="secondary"
-        onClick={() => onDecide?.(confirmationId, true)}
-      >
-        <CheckIcon />
-        {t('agent.confirm.approve')}
-      </Button>
-      <Button
-        data-testid="agent-confirm-deny"
-        size="xs"
-        variant="destructive"
-        onClick={() => onDecide?.(confirmationId, false)}
-      >
-        <XIcon />
-        {t('agent.confirm.deny')}
-      </Button>
-    </div>
-  );
-}
 
 /** 仅在弹窗打开时挂载：图片探测按 call 记忆，不随每次重渲染重扫 output */
 export function ToolDetailsBody({ call, view }: { call: UiToolCall; view: ToolView | undefined }) {

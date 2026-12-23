@@ -169,6 +169,35 @@ function StopListenerConfirm({
   );
 }
 
+function NonePanel({
+  busy,
+  savePending,
+  onSave,
+}: {
+  busy: boolean;
+  savePending: boolean;
+  onSave: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="space-y-3" data-testid="https-none-panel">
+      <p className="text-xs text-muted-foreground">{t('nodes.https.mode.none.detail')}</p>
+      <div className="flex justify-end">
+        <Button
+          type="button"
+          className="w-full sm:w-auto"
+          disabled={busy}
+          onClick={onSave}
+          data-testid="https-none-save"
+        >
+          {savePending ? <Loader2 className="animate-spin" /> : <Save />}
+          {t('nodes.https.save')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function HttpsBody({
   status,
   mode,
@@ -230,21 +259,7 @@ function HttpsBody({
       <ModeChooser selected={mode} active={status.mode} disabled={busy} onSelect={onSelectMode} />
 
       {mode === 'none' && (
-        <div className="space-y-3" data-testid="https-none-panel">
-          <p className="text-xs text-muted-foreground">{t('nodes.https.mode.none.detail')}</p>
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              className="w-full sm:w-auto"
-              disabled={busy}
-              onClick={() => onSave({ mode: 'none' })}
-              data-testid="https-none-save"
-            >
-              {savePending ? <Loader2 className="animate-spin" /> : <Save />}
-              {t('nodes.https.save')}
-            </Button>
-          </div>
-        </div>
+        <NonePanel busy={busy} savePending={savePending} onSave={() => onSave({ mode: 'none' })} />
       )}
 
       {mode === 'external' && (

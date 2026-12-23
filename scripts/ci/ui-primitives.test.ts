@@ -22,6 +22,7 @@ describe('ui-primitives gate', () => {
   test('flags fixed heights on sized controls, including inside cn()', () => {
     expect(messages('<Input className="h-9" onChange={(e) => set(e)} />')).toHaveLength(1);
     expect(messages("<Button className={cn('w-full', wide && 'min-h-10')} />")).toHaveLength(1);
+    expect(messages('<Button className="sm:h-9 pointer-coarse:h-10" />')).toHaveLength(1);
     expect(messages('<div className="h-9" />')).toEqual([]);
   });
 
