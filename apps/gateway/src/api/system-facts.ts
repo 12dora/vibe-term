@@ -139,12 +139,13 @@ export function parseMemAvailable(meminfo: string): number | undefined {
   return match?.[1] ? Number(match[1]) * 1024 : undefined;
 }
 
+/** 与「活动监视器」同口径：空闲页 + 文件缓存页 + 可清除页，其余算已用。 */
 export function parseVmStatAvailable(output: string): number | undefined {
   const pageSize = Number(/page size of (\d+) bytes/.exec(output)?.[1]);
   if (!pageSize) return undefined;
   let pages = 0;
-  for (const kind of ['free', 'inactive', 'speculative', 'purgeable']) {
-    const match = new RegExp(`^Pages ${kind}:\\s+(\\d+)`, 'm').exec(output);
+  for (const kind of ['Pages free', 'File-backed pages', 'Pages purgeable']) {
+    const match = new RegExp(`^${kind}:\\s+(\\d+)`, 'm').exec(output);
     if (!match?.[1]) return undefined;
     pages += Number(match[1]);
   }

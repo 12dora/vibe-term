@@ -202,7 +202,7 @@ CLI 的退出码映射见 [CLI 使用手册](../operations/cli-usage.md)：远�
 | --- | --- |
 | `hostname` / `os` / `arch` / `kernel` / `uptimeSec` | `os.hostname()`、`process.platform`、`process.arch`、`os.release()`、`os.uptime()` |
 | `cpu` | `os.cpus().length`、`os.loadavg()` |
-| `mem` | `os.totalmem()` / `os.freemem()`；`availableBytes` 在 Linux 取 `/proc/meminfo` 的 `MemAvailable`，macOS 取 `vm_stat` 的 free + inactive + speculative + purgeable 页 |
+| `mem` | `os.totalmem()` / `os.freemem()`；`availableBytes` 在 Linux 取 `/proc/meminfo` 的 `MemAvailable`，macOS 取 `vm_stat` 的 空闲、文件缓存与可清除页（与「活动监视器」同口径） |
 | `disk.root` / `disk.home` | `fs.statfsSync("/")` 与 `$HOME`；失败为 `null` |
 | `tmux` | 复用 `getTmuxHealth()`（`healthy`、可选版本、`reason`） |
 | `docker` | `Bun.which("docker")` 或存在 `/var/run/docker.sock` → `present`；`socket` 只表示该路径是否存在 |
