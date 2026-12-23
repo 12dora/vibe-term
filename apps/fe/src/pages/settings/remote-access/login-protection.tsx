@@ -11,12 +11,14 @@ import {
 } from '@vibeterm/api-client/auth/index';
 import type { LocalAuthStatus } from '@vibeterm/shared';
 import { Button } from '@vibeterm/ui/button';
+import { Checkbox } from '@vibeterm/ui/checkbox';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
+import { Notice, type NoticeTone } from '@vibeterm/ui/notice';
 import { Loader2, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { FormField, type NoticeTone, SetupNotice } from '../nodes/setup/form-parts';
 import {
   type BootstrapDraft,
   type DirectProtection,
@@ -38,13 +40,13 @@ export function LoginProtectionNotice({ localAuth }: { localAuth: LocalAuthStatu
   const { t } = useTranslation();
   const protection = directProtection(localAuth);
   return (
-    <SetupNotice tone={PROTECTION_TONE[protection]} testId={`remote-access-direct-${protection}`}>
+    <Notice tone={PROTECTION_TONE[protection]} testId={`remote-access-direct-${protection}`}>
       <p className="font-medium">
         {t(`settings.remoteAccess.direct.protection.${protection}.title`)}
       </p>
       <p>{t(`settings.remoteAccess.direct.protection.${protection}.description`)}</p>
       {protection === 'node' && <AccountSecurityLink />}
-    </SetupNotice>
+    </Notice>
   );
 }
 
@@ -118,32 +120,29 @@ export function EnableLocalAuth({
         />
       )}
 
-      <SetupNotice tone="warning" testId="remote-access-direct-enable-warning">
+      <Notice tone="warning" testId="remote-access-direct-enable-warning">
         <p>{t('settings.remoteAccess.direct.enable.warning')}</p>
         <label className="flex items-center gap-1.5 font-medium" htmlFor="remote-access-direct-ack">
-          <input
+          <Checkbox
             id="remote-access-direct-ack"
-            type="checkbox"
-            className="size-3.5 shrink-0 accent-current"
             checked={acknowledged}
             disabled={pending}
-            onChange={(event) => setAcknowledged(event.target.checked)}
+            onCheckedChange={(next) => setAcknowledged(next === true)}
             data-testid="remote-access-direct-ack"
           />
           {t('settings.remoteAccess.direct.enable.acknowledge')}
         </label>
-      </SetupNotice>
+      </Notice>
 
       {errorKey && (
-        <SetupNotice tone="error" testId="remote-access-direct-error">
+        <Notice tone="error" testId="remote-access-direct-error">
           {t(errorKey)}
-        </SetupNotice>
+        </Notice>
       )}
 
       <div className="flex justify-end">
         <Button
           type="button"
-          size="sm"
           disabled={!ready}
           onClick={() => void submit()}
           data-testid="remote-access-direct-enable-submit"

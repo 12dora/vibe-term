@@ -1,7 +1,8 @@
 // 远程访问向导的步骤外壳与几个小展示件。
 
 import { Badge } from '@vibeterm/ui/badge';
-import { Check, Loader2 } from 'lucide-react';
+import { Notice } from '@vibeterm/ui/notice';
+import { Check } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { InfoRow, type InfoRowProps } from '../components/form-primitives';
@@ -82,13 +83,9 @@ function StepMarker({
 
 export function ProgressRow({ label, testId }: { label: string; testId: string }) {
   return (
-    <div
-      className="flex items-center gap-1.5 rounded-lg bg-muted/60 p-2 text-xs text-muted-foreground"
-      data-testid={testId}
-    >
-      <Loader2 className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
+    <Notice tone="info" spinner testId={testId}>
       {label}
-    </div>
+    </Notice>
   );
 }
 

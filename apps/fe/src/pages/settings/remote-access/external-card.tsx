@@ -5,11 +5,12 @@
 
 import type { TunnelStatusResponse } from '@vibeterm/shared';
 import { Button } from '@vibeterm/ui/button';
+import { FormField } from '@vibeterm/ui/field';
+import { Notice } from '@vibeterm/ui/notice';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 import { Loader2, PlugZap } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { SetupNotice } from '../nodes/setup/form-parts';
 import { externalAccessState } from './access-model';
 import { DetailRow } from './step-shell';
 import type { TunnelActions } from './tunnel-actions';
@@ -45,9 +46,9 @@ export function ExternalTunnelCard({
       <ExternalDetails status={status} />
 
       {external.hostnames.length === 0 ? (
-        <SetupNotice tone="warning" testId="remote-access-external-no-hostname">
+        <Notice tone="warning" testId="remote-access-external-no-hostname">
           {t('settings.remoteAccess.external.noHostname', { port: status.config.originPort })}
-        </SetupNotice>
+        </Notice>
       ) : external.hostnames.length === 1 ? (
         <DetailRow
           label={t('settings.remoteAccess.steps.named.hostname')}
@@ -56,16 +57,9 @@ export function ExternalTunnelCard({
           <span className="font-mono">{target}</span>
         </DetailRow>
       ) : (
-        <div className="space-y-2">
-          <label className="block text-sm font-medium" htmlFor="remote-access-external-hostname">
-            {t('settings.remoteAccess.external.chooseHostname')}
-          </label>
+        <FormField label={t('settings.remoteAccess.external.chooseHostname')}>
           <Select value={target} onValueChange={(next) => next && setHostname(next)}>
-            <SelectTrigger
-              id="remote-access-external-hostname"
-              data-testid="remote-access-external-hostname"
-              className="w-full"
-            >
+            <SelectTrigger data-testid="remote-access-external-hostname" className="w-full">
               <SelectValue>{target}</SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -76,7 +70,7 @@ export function ExternalTunnelCard({
               ))}
             </SelectContent>
           </Select>
-        </div>
+        </FormField>
       )}
 
       <p className="text-xs text-muted-foreground" data-testid="remote-access-external-adopt-hint">

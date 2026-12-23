@@ -1,6 +1,7 @@
-// 回放时间轴：原生 range 负责拖动/键盘/触控，外面包刻度、起止墙钟和拖动预览。
+// 回放时间轴：Slider 负责拖动/键盘/触控，外面包刻度、起止墙钟和拖动预览。
 
 import { cn } from '@vibeterm/ui';
+import { Slider } from '@vibeterm/ui/slider';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -26,6 +27,8 @@ export interface ReplayScrubberProps {
 }
 
 const PREVIEW_LABEL_PX = 72;
+/** 滑块以 100 ms 为一格：方向键走一格，PageUp / PageDown 与 Shift + 方向键走十格。 */
+const SCRUB_STEP_MS = 100;
 
 type HideTimer = ReturnType<typeof setTimeout> | null;
 
@@ -178,8 +181,8 @@ function ReplayMajorTick({
   );
 }
 
-/** 无 hook：测试可直接调用并驱动 onChange。 */
-export function ReplayRangeInput({
+/** 无 hook：测试可直接调用并驱动 onValueChange。 */
+export function ReplaySeekSlider({
   currentMs,
   durationMs,
   disabled,
@@ -195,17 +198,15 @@ export function ReplayRangeInput({
   onChange: (ms: number) => void;
 }) {
   return (
-    <input
-      type="range"
-      className="absolute inset-x-0 top-2 z-10 h-6 w-full cursor-pointer appearance-none bg-transparent accent-primary disabled:cursor-not-allowed"
-      min={0}
-      max={durationMs}
-      step={100}
-      value={Math.round(currentMs)}
+    <Slider
+      // 轨道中线对齐刻度尺。
+      className="absolute inset-x-0 top-1.5 z-10 pointer-coarse:top-0.5"
+      max={Math.ceil(durationMs / SCRUB_STEP_MS)}
+      value={Math.round(currentMs / SCRUB_STEP_MS)}
       disabled={disabled}
       aria-label={seekLabel}
       aria-valuetext={wallClock}
-      onChange={(event) => onChange(Number(event.target.value))}
+      onValueChange={(value) => onChange(Math.min(durationMs, value * SCRUB_STEP_MS))}
       data-testid="share-replay-scrubber"
     />
   );
@@ -261,7 +262,8 @@ function bindScrubHover(args: {
 }) {
   if (args.disabled) return {};
   return {
-    onPointerDown: () => {
+    // 捕获阶段：Slider 在自己的 pointerdown 里就回调新值，得先进入拖动态，预览才不会被旧时间盖掉。
+    onPointerDownCapture: () => {
       args.draggingRef.current = true;
       args.show(args.currentMs);
     },
@@ -334,13 +336,7 @@ export function ReplayScrubber({
           widthPx={preview.width}
           language={language}
         />
-        <div className="pointer-events-none absolute inset-x-0 top-5 h-1 rounded-full bg-muted">
-          <div
-            className="h-full rounded-full bg-primary/70"
-            style={{ width: `${replayPreviewRatio(currentMs, durationMs) * 100}%` }}
-          />
-        </div>
-        <ReplayRangeInput
+        <ReplaySeekSlider
           currentMs={currentMs}
           durationMs={span}
           disabled={disabled}

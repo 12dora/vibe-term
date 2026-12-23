@@ -99,7 +99,9 @@ function HistoryRow({
       className="border-b border-border/60 last:border-0 hover:bg-muted/40"
       data-testid={`share-history-row-${share.id}`}
     >
-      <Td className="max-w-48 truncate">{share.name}</Td>
+      <Td className="max-w-48 truncate" title={share.name}>
+        {share.name}
+      </Td>
       <Td className="max-w-56 truncate" title={shareTerminalText(share, deviceName)}>
         {shareTerminalText(share, deviceName)}
       </Td>

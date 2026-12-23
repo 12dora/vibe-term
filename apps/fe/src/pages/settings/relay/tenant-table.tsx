@@ -8,7 +8,7 @@ import { Badge } from '@vibeterm/ui/badge';
 import { Button } from '@vibeterm/ui/button';
 import { ByteRate } from '@vibeterm/ui/byte-rate';
 import { Pencil, Trash2, Unplug } from 'lucide-react';
-import type { KeyboardEvent, MouseEvent } from 'react';
+import type { MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { WideTableScroll, stickyActionColumn } from '../components/wide-table';
 import { CopyButton } from '../nodes/copy-feedback';
@@ -91,28 +91,30 @@ function TenantRow({
     if ((event.target as HTMLElement).closest('button, input, a')) return;
     onSelect(tenant);
   };
-  const onKeyDown = (event: KeyboardEvent<HTMLTableRowElement>) => {
-    if (event.target !== event.currentTarget) return;
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    onSelect(tenant);
-  };
 
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: 键盘操作由行内的开关按钮承担
     <tr
       className={cn(
-        'cursor-pointer border-b border-border/60 last:border-0 hover:bg-muted/40',
+        'cursor-pointer border-b border-border/60 last:border-0 hover:bg-muted/40 has-[[data-row-toggle]:focus-visible]:outline-2 has-[[data-row-toggle]:focus-visible]:outline-ring',
         selected && 'bg-primary/5 ring-1 ring-primary/40 ring-inset hover:bg-primary/5'
       )}
-      aria-selected={selected}
-      tabIndex={0}
       title={t('relay.admin.tenants.selectHint')}
       onClick={onClick}
-      onKeyDown={onKeyDown}
       data-selected={selected ? '' : undefined}
       data-testid={`relay-tenant-row-${tenant.id}`}
     >
       <Td>
+        <span className="sr-only">
+          <Button
+            type="button"
+            variant="ghost"
+            data-row-toggle=""
+            aria-label={t('relay.admin.tenants.selectHint')}
+            aria-pressed={selected}
+            onClick={() => onSelect(tenant)}
+          />
+        </span>
         <span className="flex items-center gap-1">
           <code className="font-mono text-[11px]" title={tenant.id}>
             {shortTenantId(tenant.id)}

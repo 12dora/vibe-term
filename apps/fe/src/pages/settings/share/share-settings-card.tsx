@@ -3,12 +3,13 @@
 
 import type { ShareOriginCandidate, ShareSettings } from '@vibeterm/shared/share';
 import { Card, CardContent, CardHeader, CardTitle } from '@vibeterm/ui/card';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
+import { Notice } from '@vibeterm/ui/notice';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 import { Switch } from '@vibeterm/ui/switch';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FormField, Notice } from '../components/form-primitives';
 import { originKindLabel } from '../origin-kind-label';
 import { SettingsSaveButton } from '../settings-save-button';
 import {
@@ -87,7 +88,6 @@ export function ShareSettingsCard({
             label={t('settings.share.form.retentionDays')}
             hint={t('settings.share.form.retentionHint')}
             error={errors.retentionDays ? t(errors.retentionDays) : undefined}
-            spacing="tight"
           >
             <Input
               id="share-retention-days"
@@ -104,7 +104,6 @@ export function ShareSettingsCard({
             label={t('settings.share.form.logMax')}
             hint={t('settings.share.form.logMaxHint')}
             error={errors.logMaxMb ? t(errors.logMaxMb) : undefined}
-            spacing="tight"
           >
             <Input
               id="share-log-max"
@@ -168,15 +167,12 @@ function OriginField({
   patch: (next: Partial<ShareSettingsDraft>) => void;
 }) {
   const { t } = useTranslation();
+  const custom = draft.originChoice === SHARE_ORIGIN_CUSTOM;
+  const hint = t('settings.share.form.defaultOriginHint');
+  // 一个 Field 只认一个控件：自填地址另起一个字段，说明与错误跟着它走。
   return (
-    <FormField
-      id="share-default-origin"
-      label={t('settings.share.form.defaultOrigin')}
-      hint={t('settings.share.form.defaultOriginHint')}
-      error={errors.customOrigin ? t(errors.customOrigin) : undefined}
-      spacing="tight"
-    >
-      <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2">
+      <FormField label={t('settings.share.form.defaultOrigin')} hint={custom ? undefined : hint}>
         <Select
           value={draft.originChoice}
           onValueChange={(next) => next && patch({ originChoice: String(next) })}
@@ -200,7 +196,15 @@ function OriginField({
             </SelectItem>
           </SelectContent>
         </Select>
-        {draft.originChoice === SHARE_ORIGIN_CUSTOM && (
+      </FormField>
+      {custom && (
+        <FormField
+          id="share-default-origin"
+          label={<span className="sr-only">{t('settings.share.form.originCustom')}</span>}
+          hint={hint}
+          error={errors.customOrigin ? t(errors.customOrigin) : undefined}
+          className="gap-1.5"
+        >
           <Input
             id="share-custom-origin"
             className="w-full sm:w-80 lg:w-full"
@@ -210,8 +214,8 @@ function OriginField({
             onChange={(event) => patch({ customOrigin: event.target.value })}
             data-testid="share-custom-origin"
           />
-        )}
-      </div>
-    </FormField>
+        </FormField>
+      )}
+    </div>
   );
 }

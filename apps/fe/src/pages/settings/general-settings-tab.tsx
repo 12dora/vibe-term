@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { VersionTab } from '@vibeterm/panels/settings/version';
 import { I18N_MANIFEST, type LocaleCode } from '@vibeterm/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@vibeterm/ui/card';
+import { FormField } from '@vibeterm/ui/field';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -46,10 +47,7 @@ export function GeneralSettingsTab({ form }: GeneralSettingsTabProps) {
           <SiteNameField form={form} />
           <SiteUrlField form={form} />
 
-          <div className="space-y-2">
-            <label className="block text-sm font-medium" htmlFor="language-select">
-              {t('settings.language')}
-            </label>
+          <FormField label={t('settings.language')}>
             <Select
               value={draft.language}
               onValueChange={(nextValue) => {
@@ -57,17 +55,13 @@ export function GeneralSettingsTab({ form }: GeneralSettingsTabProps) {
                 updateDraft({ language: nextValue as LocaleCode });
               }}
             >
-              <SelectTrigger
-                id="language-select"
-                data-testid="settings-language-select"
-                className="w-full min-h-10"
-              >
+              <SelectTrigger data-testid="settings-language-select" className="w-full">
                 <SelectValue placeholder={t('settings.language')}>
                   {I18N_MANIFEST.locales.find((l) => l.code === draft.language)?.nativeName ??
                     draft.language}
                 </SelectValue>
               </SelectTrigger>
-              <SelectContent className="max-h-[var(--vibeterm-viewport-height)]">
+              <SelectContent>
                 {I18N_MANIFEST.locales.map((locale) => (
                   <SelectItem key={locale.code} value={locale.code}>
                     {locale.nativeName}
@@ -75,7 +69,7 @@ export function GeneralSettingsTab({ form }: GeneralSettingsTabProps) {
                 ))}
               </SelectContent>
             </Select>
-          </div>
+          </FormField>
 
           <SettingsSaveButton
             onSave={form.save}

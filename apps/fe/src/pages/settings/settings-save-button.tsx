@@ -16,7 +16,6 @@ export function SettingsSaveButton({ onSave, isSaving, disabled }: SettingsSaveB
   return (
     <div className="flex justify-end pt-2">
       <Button
-        variant="secondary"
         data-testid="settings-save"
         onClick={onSave}
         disabled={isSaving || disabled === true}

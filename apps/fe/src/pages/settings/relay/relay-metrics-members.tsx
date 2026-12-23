@@ -5,6 +5,7 @@ import { useNarrowLayout } from '@/components/use-narrow-layout';
 import { formatRate } from '@vibeterm/api-client/format';
 import type { RelayMetricsMember } from '@vibeterm/api-client/relay/metrics-types';
 import { Badge } from '@vibeterm/ui/badge';
+import { Button } from '@vibeterm/ui/button';
 import { ByteRate } from '@vibeterm/ui/byte-rate';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -171,17 +172,19 @@ function SortableTh({
       scope="col"
       aria-sort={active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined}
     >
-      <button
+      <Button
         type="button"
-        className={`inline-flex items-center gap-1 whitespace-nowrap hover:text-foreground ${
-          active ? 'text-foreground' : ''
+        size="xs"
+        variant="link"
+        className={`h-auto px-0 font-normal hover:text-foreground hover:no-underline ${
+          active ? 'text-foreground' : 'text-muted-foreground'
         }`}
         onClick={() => onSort(column)}
         data-testid={`relay-members-sort-${column}`}
       >
         {t(`relay.metrics.members.columns.${column}`)}
-        {active && <Arrow className="size-3" aria-hidden />}
-      </button>
+        {active && <Arrow aria-hidden />}
+      </Button>
     </th>
   );
 }

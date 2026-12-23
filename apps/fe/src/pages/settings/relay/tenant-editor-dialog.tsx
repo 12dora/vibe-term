@@ -14,12 +14,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@vibeterm/ui/dialog';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
+import { Notice } from '@vibeterm/ui/notice';
 import { Switch } from '@vibeterm/ui/switch';
 import { Loader2, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FormField, Notice } from '../components/form-primitives';
 import { QuotaFields } from './quota-fields';
 import { type QuotaErrors, type TenantDraft, parseTenantDraft, tenantToDraft } from './relay-forms';
 
@@ -49,7 +50,7 @@ export function TenantEditorBody({
   const { t } = useTranslation();
   return (
     <div className="flex flex-col gap-4" data-testid="relay-tenant-editor-body">
-      <FormField id="relay-tenant-label" label={t('relay.admin.tenants.label')} spacing="tight">
+      <FormField id="relay-tenant-label" label={t('relay.admin.tenants.label')}>
         <Input
           id="relay-tenant-label"
           value={draft.label}
@@ -119,16 +120,8 @@ export function TenantEditorDialog({
   };
 
   return (
-    <Dialog
-      open
-      onOpenChange={(next) => {
-        if (!busy) onOpenChange(next);
-      }}
-    >
-      <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
-        data-testid="relay-tenant-editor-dialog"
-      >
+    <Dialog open busy={busy} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md" data-testid="relay-tenant-editor-dialog">
         <DialogHeader>
           <DialogTitle>{t('relay.admin.tenants.editTitle')}</DialogTitle>
           <DialogDescription className="font-mono break-all">{tenant.id}</DialogDescription>
@@ -146,12 +139,7 @@ export function TenantEditorDialog({
           <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
             {t('common.cancel')}
           </Button>
-          <Button
-            variant="secondary"
-            disabled={busy}
-            onClick={submit}
-            data-testid="relay-tenant-editor-save"
-          >
+          <Button disabled={busy} onClick={submit} data-testid="relay-tenant-editor-save">
             {busy ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <Save />}
             {t('common.save')}
           </Button>

@@ -14,11 +14,12 @@ import {
   AlertDialogTitle,
 } from '@vibeterm/ui/alert-dialog';
 import { ConfirmDialog } from '@vibeterm/ui/confirm-dialog';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
+import { Notice } from '@vibeterm/ui/notice';
 import { Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Notice } from '../components/form-primitives';
 import type { RelayOfflineGuard } from './use-relay-controller';
 
 export function KickTenantConfirm({
@@ -40,9 +41,8 @@ export function KickTenantConfirm({
       title={t('relay.admin.tenants.kickTitle')}
       cancelLabel={t('common.cancel')}
       confirmLabel={t('relay.admin.tenants.kick')}
-      onCancel={() => {
-        if (!busy) onCancel();
-      }}
+      confirmPending={busy}
+      onCancel={onCancel}
       onConfirm={onConfirm}
       testId="relay-tenant-kick-dialog"
       confirmTestId="relay-tenant-kick-confirm"
@@ -78,10 +78,8 @@ export function RelayOfflineForceConfirm({
       title={t(`relay.admin.offlineGuard.${request.kind}Title`)}
       cancelLabel={t('common.cancel')}
       confirmLabel={t('relay.admin.offlineGuard.confirm')}
-      confirmDisabled={busy}
-      onCancel={() => {
-        if (!busy) onCancel();
-      }}
+      confirmPending={busy}
+      onCancel={onCancel}
       onConfirm={onConfirm}
       testId="relay-offline-guard-dialog"
       confirmTestId="relay-offline-guard-confirm"
@@ -119,23 +117,26 @@ export function DeleteTenantBody({
       <code className="rounded bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] break-all">
         {tenantId}
       </code>
-      <label className="text-xs font-medium" htmlFor="relay-tenant-remove-input">
-        {t('relay.admin.tenants.removeConfirmLabel')}
-      </label>
-      <Input
-        id="relay-tenant-remove-input"
-        value={typed}
-        disabled={busy}
-        autoComplete="off"
-        spellCheck={false}
-        onChange={(event) => onTyped(event.target.value)}
-        data-testid="relay-tenant-remove-input"
-      />
-      {typed !== '' && typed !== tenantId && (
-        <p className="text-xs text-destructive" data-testid="relay-tenant-remove-mismatch">
-          {t('relay.admin.tenants.removeMismatch')}
-        </p>
-      )}
+      <FormField
+        label={t('relay.admin.tenants.removeConfirmLabel')}
+        error={
+          typed !== '' && typed !== tenantId ? (
+            <span data-testid="relay-tenant-remove-mismatch">
+              {t('relay.admin.tenants.removeMismatch')}
+            </span>
+          ) : undefined
+        }
+      >
+        <Input
+          id="relay-tenant-remove-input"
+          value={typed}
+          disabled={busy}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(event) => onTyped(event.target.value)}
+          data-testid="relay-tenant-remove-input"
+        />
+      </FormField>
       {error && (
         <Notice tone="error" testId="relay-tenant-remove-error">
           {error}
@@ -167,8 +168,9 @@ export function DeleteTenantConfirm({
   return (
     <AlertDialog
       open
+      busy={busy}
       onOpenChange={(next) => {
-        if (!next && !busy) onCancel();
+        if (!next) onCancel();
       }}
     >
       <AlertDialogContent data-testid="relay-tenant-remove-dialog">

@@ -1,10 +1,10 @@
 // 配额四件套（节点数 / 并发流 / 带宽 / 单文件上限）的字段组：默认配额表单与单租户覆盖共用。
 
 import { RELAY_QUOTA_LIMITS } from '@vibeterm/api-client/relay/admin-api';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { Switch } from '@vibeterm/ui/switch';
 import { useTranslation } from 'react-i18next';
-import { FormField } from '../components/form-primitives';
 import {
   BANDWIDTH_KB_LIMIT,
   MAX_FILE_MB_LIMIT,
@@ -31,7 +31,6 @@ export function QuotaFields({ idPrefix, draft, errors, disabled, onChange }: Quo
         error={
           errors.maxNodes ? t(errors.maxNodes, { max: RELAY_QUOTA_LIMITS.maxNodes }) : undefined
         }
-        spacing="tight"
       >
         <Input
           id={`${idPrefix}-max-nodes`}
@@ -51,7 +50,6 @@ export function QuotaFields({ idPrefix, draft, errors, disabled, onChange }: Quo
             ? t(errors.maxStreams, { max: RELAY_QUOTA_LIMITS.maxStreams })
             : undefined
         }
-        spacing="tight"
       >
         <Input
           id={`${idPrefix}-max-streams`}
@@ -69,7 +67,6 @@ export function QuotaFields({ idPrefix, draft, errors, disabled, onChange }: Quo
           label={t('relay.admin.quota.maxFile')}
           error={errors.maxFileMb ? t(errors.maxFileMb, { max: MAX_FILE_MB_LIMIT }) : undefined}
           hint={t('relay.admin.quota.maxFileHint')}
-          spacing="tight"
         >
           <Input
             id={`${idPrefix}-max-file`}
@@ -84,41 +81,41 @@ export function QuotaFields({ idPrefix, draft, errors, disabled, onChange }: Quo
         </FormField>
       </div>
 
-      <div className="sm:col-span-2">
+      {/* 开关不放进 FormField：一个 Field 只能认一个控件。 */}
+      <div className="flex flex-wrap items-start gap-3 sm:col-span-2">
         <FormField
           id={`${idPrefix}-bandwidth`}
           label={t('relay.admin.quota.bandwidth')}
           error={
             errors.bandwidthKb ? t(errors.bandwidthKb, { max: BANDWIDTH_KB_LIMIT }) : undefined
           }
-          spacing="tight"
+          className="w-full sm:w-auto"
         >
-          <div className="flex flex-wrap items-center gap-3">
-            <Input
-              id={`${idPrefix}-bandwidth`}
-              inputMode="numeric"
-              className="sm:max-w-40"
-              value={draft.bandwidthKb}
-              disabled={disabled || draft.unlimited}
-              onChange={(event) => onChange({ bandwidthKb: event.target.value })}
-              data-testid={`${idPrefix}-bandwidth`}
-            />
-            <label
-              className="flex items-center gap-2 text-xs text-muted-foreground"
-              htmlFor={`${idPrefix}-unlimited`}
-            >
-              <Switch
-                id={`${idPrefix}-unlimited`}
-                checked={draft.unlimited}
-                disabled={disabled}
-                aria-label={t('relay.admin.quota.unlimited')}
-                onCheckedChange={(next) => onChange({ unlimited: next === true })}
-                data-testid={`${idPrefix}-unlimited`}
-              />
-              {t('relay.admin.quota.unlimited')}
-            </label>
-          </div>
+          <Input
+            id={`${idPrefix}-bandwidth`}
+            inputMode="numeric"
+            className="sm:w-40"
+            value={draft.bandwidthKb}
+            disabled={disabled || draft.unlimited}
+            onChange={(event) => onChange({ bandwidthKb: event.target.value })}
+            data-testid={`${idPrefix}-bandwidth`}
+          />
         </FormField>
+        {/* sm 起与输入框同一行：让出标题行的高度。 */}
+        <label
+          className="flex items-center gap-2 text-xs text-muted-foreground sm:mt-7 sm:h-8 sm:pointer-coarse:h-10"
+          htmlFor={`${idPrefix}-unlimited`}
+        >
+          <Switch
+            id={`${idPrefix}-unlimited`}
+            checked={draft.unlimited}
+            disabled={disabled}
+            aria-label={t('relay.admin.quota.unlimited')}
+            onCheckedChange={(next) => onChange({ unlimited: next === true })}
+            data-testid={`${idPrefix}-unlimited`}
+          />
+          {t('relay.admin.quota.unlimited')}
+        </label>
       </div>
     </div>
   );

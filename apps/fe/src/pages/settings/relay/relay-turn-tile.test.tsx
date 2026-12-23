@@ -185,7 +185,7 @@ describe('RelayTurnTile', () => {
     );
     expect(partial).toContain('data-testid="relay-turn-members-probe"');
     expect(partial).toContain('relay.admin.turn.membersProbe');
-    expect(partial).toContain('text-amber-600');
+    expect(partial).toContain('text-warning');
 
     const none = renderToStaticMarkup(
       <RelayTurnTile turn={status({ membersProbe: { ok: 0, total: 3, updatedAt: 1 } })} />
@@ -196,7 +196,7 @@ describe('RelayTurnTile', () => {
       <RelayTurnTile turn={status({ membersProbe: { ok: 3, total: 3, updatedAt: 1 } })} />
     );
     expect(all).toContain('data-testid="relay-turn-members-probe"');
-    expect(all).not.toContain('text-amber-600');
+    expect(all).not.toContain('text-warning');
     expect(all.split('text-destructive').length - 1).toBe(0);
   });
 

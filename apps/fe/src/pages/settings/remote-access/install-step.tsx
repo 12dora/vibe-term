@@ -2,9 +2,9 @@
 
 import type { TunnelStatusResponse } from '@vibeterm/shared';
 import { Button } from '@vibeterm/ui/button';
+import { Notice } from '@vibeterm/ui/notice';
 import { Download, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { SetupNotice } from '../nodes/setup/form-parts';
 import { DetailRow, JobProgress } from './step-shell';
 import type { TunnelActions } from './tunnel-actions';
 import { describeTunnelError } from './tunnel-model';
@@ -19,17 +19,17 @@ export function InstallStep({
   const { t } = useTranslation();
   if (!status.supported && !status.config.externallyManaged) {
     return (
-      <SetupNotice tone="warning" testId="remote-access-unsupported">
+      <Notice tone="warning" testId="remote-access-unsupported">
         {t('settings.remoteAccess.unsupported', { platform: status.platform })}
-      </SetupNotice>
+      </Notice>
     );
   }
   if (status.binary.installed) return <InstalledBinaryDetails status={status} />;
   if (status.config.externallyManaged) {
     return (
-      <SetupNotice tone="info" testId="remote-access-install-skipped">
+      <Notice tone="info" testId="remote-access-install-skipped">
         {t('settings.remoteAccess.steps.install.skipped')}
-      </SetupNotice>
+      </Notice>
     );
   }
   return <InstallAction status={status} actions={actions} />;
@@ -70,9 +70,9 @@ function InstallAction({
   return (
     <div className="space-y-2">
       {installFailed && job.error && (
-        <SetupNotice tone="error" testId="remote-access-install-error">
+        <Notice tone="error" testId="remote-access-install-error">
           {describeTunnelError(t, job.error)}
-        </SetupNotice>
+        </Notice>
       )}
       {installing ? (
         <JobProgress step={job.step} testId="remote-access-install-progress" />

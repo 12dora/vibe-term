@@ -2,9 +2,11 @@
 // 公网 IP），与分享地址同源同序。做成单选组：只画「种类 · host」，完整的 `accessUrl`（含
 // `/n/<nodeId>` 转发前缀）挂在 title 与 sr-only 上——窄屏铺开长 URL 会折成三四行。
 // 点一下即把完整地址写进草稿，保存仍走下方的保存按钮。
-// 原生 radio + 自绘胶囊：分组语义、方向键切换、读屏播报全部白拿（同 connect-devices 的地址选择）。
+// 只读时整组仍标出生效的那条，但点不动。
 
 import type { ShareOriginCandidate } from '@vibeterm/shared/share';
+import { cn } from '@vibeterm/ui';
+import { RadioGroup, RadioPill } from '@vibeterm/ui/radio-group';
 import { useTranslation } from 'react-i18next';
 import { originKindLabel } from './origin-kind-label';
 
@@ -20,9 +22,6 @@ function normalizeAddress(value: string): string {
     return trimmed;
   }
 }
-
-const PILL_BASE =
-  'inline-flex min-w-0 max-w-full items-center rounded-full border px-2.5 py-1 text-xs transition-colors duration-(--vibeterm-motion-fast) ease-out has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring motion-reduce:transition-none';
 
 export function visibleSiteUrlCandidates(
   candidates: readonly ShareOriginCandidate[]
@@ -45,58 +44,6 @@ export function visibleSiteUrlCandidates(
   return visible;
 }
 
-function pillClassName(selected: boolean, interactive: boolean): string {
-  const state = selected
-    ? 'border-primary/60 bg-primary/10 font-medium text-foreground'
-    : 'border-border/60 bg-muted/40 text-muted-foreground';
-  const mode = interactive
-    ? `cursor-pointer${selected ? '' : ' hover:bg-muted'}`
-    : 'cursor-default';
-  return `${PILL_BASE} ${state} ${mode}`;
-}
-
-export interface SiteUrlCandidateOptionProps {
-  candidate: ShareOriginCandidate;
-  /** 种类前缀 + host，如「中继 · relay.example」。 */
-  label: string;
-  selected: boolean;
-  /** 可编辑时传入：点选把该地址写进草稿。只读时不传，整颗只用来标出生效地址。 */
-  onSelect?: (accessUrl: string) => void;
-}
-
-/** 无 hook：测试可直接调用并驱动点选。 */
-export function SiteUrlCandidateOption({
-  candidate,
-  label,
-  selected,
-  onSelect,
-}: SiteUrlCandidateOptionProps) {
-  const interactive = Boolean(onSelect);
-  return (
-    <label
-      title={candidate.accessUrl}
-      aria-disabled={interactive ? undefined : true}
-      data-testid="settings-site-url-candidate"
-      data-kind={candidate.kind}
-      data-selected={selected ? 'true' : 'false'}
-      className={pillClassName(selected, interactive)}
-    >
-      <input
-        type="radio"
-        name="site-url-candidate"
-        value={candidate.accessUrl}
-        checked={selected}
-        disabled={!interactive}
-        onChange={() => onSelect?.(candidate.accessUrl)}
-        data-testid="settings-site-url-candidate-radio"
-        className="sr-only"
-      />
-      <span className="truncate">{label}</span>
-      <span className="sr-only">{candidate.accessUrl}</span>
-    </label>
-  );
-}
-
 export interface SiteUrlCandidatesProps {
   candidates: readonly ShareOriginCandidate[];
   /** 字段当前的值：与它相同的候选标为选中；都对不上（自己敲的地址）时无选中项。 */
@@ -109,22 +56,37 @@ export function SiteUrlCandidates({ candidates, currentValue, onSelect }: SiteUr
   const visible = visibleSiteUrlCandidates(candidates);
   if (visible.length === 0) return null;
   const current = normalizeAddress(currentValue);
+  const selected =
+    current === ''
+      ? undefined
+      : visible.find((candidate) => normalizeAddress(candidate.accessUrl) === current);
   const title = t('settings.general.urlCandidates');
 
   return (
     <div className="space-y-1.5" data-testid="settings-site-url-candidates">
       <span className="block text-xs font-medium text-muted-foreground">{title}</span>
-      <div role="radiogroup" aria-label={title} className="flex flex-wrap gap-1.5">
+      <RadioGroup<string>
+        className="flex flex-wrap gap-1.5"
+        value={selected?.accessUrl ?? null}
+        onValueChange={(accessUrl) => onSelect?.(accessUrl)}
+        readOnly={!onSelect}
+        aria-label={title}
+      >
         {visible.map((candidate) => (
-          <SiteUrlCandidateOption
+          <RadioPill
             key={`${candidate.kind}:${candidate.accessUrl}`}
-            candidate={candidate}
-            label={originKindLabel(t, candidate)}
-            selected={current !== '' && normalizeAddress(candidate.accessUrl) === current}
-            onSelect={onSelect}
-          />
+            value={candidate.accessUrl}
+            className={cn('min-w-0 max-w-full', !onSelect && 'cursor-default')}
+            data-testid="settings-site-url-candidate"
+            data-kind={candidate.kind}
+          >
+            <span className="truncate" title={candidate.accessUrl}>
+              {originKindLabel(t, candidate)}
+            </span>
+            <span className="sr-only">{candidate.accessUrl}</span>
+          </RadioPill>
         ))}
-      </div>
+      </RadioGroup>
     </div>
   );
 }

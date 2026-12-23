@@ -2,6 +2,7 @@
 
 import type { TunnelStatusResponse } from '@vibeterm/shared';
 import { Button } from '@vibeterm/ui/button';
+import { Notice } from '@vibeterm/ui/notice';
 import { Loader2, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useRestartGateway } from '../nodes/restart/use-restart-now';
@@ -111,28 +112,28 @@ function RestartRequiredBanner({
   const restart = useRestartGateway(undefined, onRestarted);
   if (!trustProxyRestartRequired(status)) return null;
   return (
-    <div
-      className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-500/10 p-2 text-xs text-amber-600 dark:text-amber-400"
-      data-testid="remote-access-restart-required"
+    <Notice
+      tone="warning"
+      testId="remote-access-restart-required"
+      action={
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          disabled={restart.waiting}
+          onClick={() => void restart.run()}
+          data-testid="remote-access-restart-now"
+        >
+          {restart.waiting ? <Loader2 className="animate-spin" /> : <RotateCcw />}
+          {t('settings.remoteAccess.steps.proxy.restartNow')}
+        </Button>
+      }
     >
-      <span>
-        {restart.state === 'waiting'
-          ? t('settings.remoteAccess.steps.proxy.restarting')
-          : restart.state === 'timeout'
-            ? t('settings.remoteAccess.steps.proxy.restartTimeout')
-            : t('settings.remoteAccess.steps.proxy.restartRequired')}
-      </span>
-      <Button
-        type="button"
-        size="xs"
-        variant="outline"
-        disabled={restart.waiting}
-        onClick={() => void restart.run()}
-        data-testid="remote-access-restart-now"
-      >
-        {restart.waiting ? <Loader2 className="animate-spin" /> : <RotateCcw />}
-        {t('settings.remoteAccess.steps.proxy.restartNow')}
-      </Button>
-    </div>
+      {restart.state === 'waiting'
+        ? t('settings.remoteAccess.steps.proxy.restarting')
+        : restart.state === 'timeout'
+          ? t('settings.remoteAccess.steps.proxy.restartTimeout')
+          : t('settings.remoteAccess.steps.proxy.restartRequired')}
+    </Notice>
   );
 }

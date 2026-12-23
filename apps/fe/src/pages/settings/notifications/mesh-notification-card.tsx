@@ -16,11 +16,11 @@ import type {
 } from '@vibeterm/shared';
 import { useRuntime } from '@vibeterm/stores/react';
 import { Card, CardContent, CardHeader, CardTitle } from '@vibeterm/ui/card';
+import { Notice } from '@vibeterm/ui/notice';
 import { Skeleton } from '@vibeterm/ui/skeleton';
 import { Switch } from '@vibeterm/ui/switch';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Notice } from '../components/form-primitives';
 import { MeshSinkError, meshSinkErrorText } from './mesh-sink-toggle';
 import { useMeshSinkToggle } from './use-mesh-sink-toggle';
 

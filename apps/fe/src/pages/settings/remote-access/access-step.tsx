@@ -18,7 +18,11 @@ import {
   AlertDialogTitle,
 } from '@vibeterm/ui/alert-dialog';
 import { Button } from '@vibeterm/ui/button';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
+import { Notice } from '@vibeterm/ui/notice';
+import { RadioCard, RadioGroup } from '@vibeterm/ui/radio-group';
+import { SegmentedControl } from '@vibeterm/ui/segmented-control';
 import {
   KeyRound,
   Loader2,
@@ -33,7 +37,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { FormField, SetupNotice, SwitchRow } from '../nodes/setup/form-parts';
+import { SwitchRow } from '../nodes/setup/form-parts';
 import {
   type AccessRuleDraft,
   type AccessRuleKind,
@@ -51,7 +55,6 @@ import {
   shouldOfferAccessSync,
   toAccessRules,
 } from './access-model';
-import { ChoiceCard } from './choice-card';
 import { directProtection } from './direct-model';
 import {
   EXPOSURE_ACK,
@@ -122,9 +125,9 @@ export function AccessStep({
 }
 
 const ACCESS_MODE_ICON: Record<TunnelAccessMode, ReactNode> = {
-  none: <ShieldOff className="size-4" />,
-  login: <KeyRound className="size-4" />,
-  cloudflare: <ShieldCheck className="size-4" />,
+  none: <ShieldOff />,
+  login: <KeyRound />,
+  cloudflare: <ShieldCheck />,
 };
 
 /** 三选一。选「无」会把最后一道保护撤掉时（隧道在跑且当前无保护），先要用户勾确认。 */
@@ -150,25 +153,26 @@ function AccessModeChooser({
 
   return (
     <div className="space-y-2">
-      <div
+      <RadioGroup<TunnelAccessMode>
         className="grid gap-3 sm:grid-cols-3"
-        role="radiogroup"
+        value={mode}
+        onValueChange={(accessMode) => ack.submit(actions.run, setAccessModeRequest(accessMode))}
+        disabled={actions.busy}
         aria-label={t('settings.remoteAccess.steps.access.title')}
         data-testid="remote-access-access-mode-chooser"
       >
         {TUNNEL_ACCESS_MODES.map((value) => (
-          <ChoiceCard
+          <RadioCard
             key={value}
-            group="access-mode"
-            keyGroup="accessMode"
             value={value}
             icon={ACCESS_MODE_ICON[value]}
-            selected={mode === value}
-            disabled={actions.busy || (value === 'none' && blocked)}
-            onSelect={(accessMode) => ack.submit(actions.run, setAccessModeRequest(accessMode))}
+            title={t(`settings.remoteAccess.accessMode.${value}.title`)}
+            description={t(`settings.remoteAccess.accessMode.${value}.description`)}
+            disabled={value === 'none' && blocked}
+            data-testid={`remote-access-access-mode-${value}`}
           />
         ))}
-      </div>
+      </RadioGroup>
       {ack.shown && (
         <ExposureWarning
           exposure={exposure}
@@ -197,9 +201,9 @@ function NoProtection({
   const { t } = useTranslation();
   return (
     <div className="space-y-3" data-testid="remote-access-access-none">
-      <SetupNotice tone="warning" testId="remote-access-access-none-warning">
+      <Notice tone="warning" testId="remote-access-access-none-warning">
         {t('settings.remoteAccess.accessMode.none.warning')}
-      </SetupNotice>
+      </Notice>
       {status.access.configured && (
         <div className="space-y-2" data-testid="remote-access-access-none-app">
           <p className="text-xs text-muted-foreground">
@@ -230,9 +234,9 @@ function CloudflareAccess({
   return (
     <div className="space-y-4" data-testid="remote-access-access-cloudflare">
       {access.lastError && (
-        <SetupNotice tone="error" testId="remote-access-access-last-error">
+        <Notice tone="error" testId="remote-access-access-last-error">
           {t('settings.remoteAccess.access.lastError', { message: access.lastError })}
-        </SetupNotice>
+        </Notice>
       )}
 
       {!access.configured && <ExternalAccessNotice status={status} />}
@@ -288,7 +292,7 @@ function ExternalAccessNotice({ status }: { status: TunnelStatusResponse }) {
   if (hostname === null) return null;
 
   return (
-    <SetupNotice
+    <Notice
       tone={state === 'unknown' ? 'warning' : 'info'}
       testId={`remote-access-access-probe-${state}`}
     >
@@ -304,7 +308,7 @@ function ExternalAccessNotice({ status }: { status: TunnelStatusResponse }) {
           {t('settings.remoteAccess.access.probe.needCredentials')}
         </p>
       )}
-    </SetupNotice>
+    </Notice>
   );
 }
 
@@ -348,7 +352,6 @@ function CredentialsForm({ actions }: { actions: TunnelActions }) {
       <div className="flex justify-end">
         <Button
           type="button"
-          size="sm"
           disabled={actions.busy || !ready}
           onClick={() =>
             actions.run({
@@ -480,15 +483,15 @@ function RulesEditor({
       </Button>
 
       {hostname === null && (
-        <SetupNotice tone="info" testId="remote-access-access-no-hostname">
+        <Notice tone="info" testId="remote-access-access-no-hostname">
           {t('settings.remoteAccess.access.rules.needHostname')}
-        </SetupNotice>
+        </Notice>
       )}
 
       {shouldOfferAccessSync(status) && (
-        <SetupNotice tone="info" testId="remote-access-access-sync-hint">
+        <Notice tone="info" testId="remote-access-access-sync-hint">
           {t('settings.remoteAccess.access.sync.hint', { hostname: syncHostname })}
-        </SetupNotice>
+        </Notice>
       )}
 
       {running && <JobProgress step={job.step} testId="remote-access-access-progress" />}
@@ -496,7 +499,6 @@ function RulesEditor({
       <div className="flex flex-wrap justify-end gap-2">
         <Button
           type="button"
-          size="sm"
           variant="outline"
           disabled={actions.busy || !canSyncAccess(status)}
           onClick={() => actions.run({ action: 'sync_access' })}
@@ -507,7 +509,6 @@ function RulesEditor({
         </Button>
         <Button
           type="button"
-          size="sm"
           disabled={actions.busy || !applicable}
           onClick={() =>
             actions.run(configureAccessRequest(status, toAccessRules(drafts), draftHostname))
@@ -545,34 +546,30 @@ function RuleRow({
 }) {
   const { t } = useTranslation();
   const error = ruleDraftError(draft);
+  const errorId = `remote-access-access-rule-${index}-error`;
 
   return (
     <div className="space-y-1" data-testid={`remote-access-access-rule-${index}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex shrink-0 rounded-lg bg-muted p-0.5">
-          {TUNNEL_ACCESS_POLICY_RULE_KINDS.map((kind) => (
-            <button
-              key={kind}
-              type="button"
-              disabled={disabled}
-              aria-pressed={draft.kind === kind}
-              className={`rounded-[calc(var(--radius-lg)-2px)] px-2 py-1 text-xs transition-colors duration-(--vibeterm-motion-fast) ease-out motion-reduce:transition-none ${
-                draft.kind === kind
-                  ? 'bg-background font-medium shadow-xs'
-                  : 'text-muted-foreground'
-              } ${disabled ? 'pointer-events-none opacity-60' : ''}`}
-              onClick={() => onKind(kind)}
-              data-testid={`remote-access-access-rule-${index}-kind-${kind}`}
-            >
-              {t(`settings.remoteAccess.access.rules.kind.${kind}`)}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl<AccessRuleKind>
+          className="shrink-0"
+          value={draft.kind}
+          onValueChange={onKind}
+          disabled={disabled}
+          aria-label={t('settings.remoteAccess.access.rules.title')}
+          items={TUNNEL_ACCESS_POLICY_RULE_KINDS.map((kind) => ({
+            value: kind,
+            label: t(`settings.remoteAccess.access.rules.kind.${kind}`),
+            testId: `remote-access-access-rule-${index}-kind-${kind}`,
+          }))}
+        />
         <Input
           className="min-w-40 flex-1"
           value={draft.value}
           disabled={disabled}
           aria-label={t(`settings.remoteAccess.access.rules.kind.${draft.kind}`)}
+          aria-invalid={error === 'invalid'}
+          aria-describedby={error === 'invalid' ? errorId : undefined}
           placeholder={t(`settings.remoteAccess.access.rules.placeholder.${draft.kind}`)}
           onChange={(event) => onValue(event.target.value)}
           data-testid={`remote-access-access-rule-${index}-value`}
@@ -580,7 +577,7 @@ function RuleRow({
         {removable && (
           <Button
             type="button"
-            size="xs"
+            size="icon-sm"
             variant="ghost"
             disabled={disabled}
             aria-label={t('settings.remoteAccess.access.rules.remove')}
@@ -593,6 +590,7 @@ function RuleRow({
       </div>
       {error === 'invalid' && (
         <p
+          id={errorId}
           className="text-xs text-destructive"
           data-testid={`remote-access-access-rule-${index}-error`}
         >
@@ -658,9 +656,9 @@ function AccessAppStatus({
 
       {/* 隧道还没建时不报不匹配：向导允许先按已确认的主机名把 Access 配好。 */}
       {access.enforceJwt && status.config.hostname !== null && !accessEffective(status) && (
-        <SetupNotice tone="warning" testId="remote-access-access-hostname-mismatch">
+        <Notice tone="warning" testId="remote-access-access-hostname-mismatch">
           {t('settings.remoteAccess.access.app.hostnameMismatch')}
-        </SetupNotice>
+        </Notice>
       )}
 
       {ack.shown && (
@@ -683,9 +681,9 @@ function AccessAppStatus({
         }
       />
       {!access.enforceJwt && (
-        <SetupNotice tone="warning" testId="remote-access-access-enforce-off">
+        <Notice tone="warning" testId="remote-access-access-enforce-off">
           {t('settings.remoteAccess.access.app.enforceOff')}
-        </SetupNotice>
+        </Notice>
       )}
 
       <RemoveAccessAppButton status={status} actions={actions} exposure={exposure} />

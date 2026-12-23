@@ -179,14 +179,14 @@ function isDisabled(html: string, testId: string): boolean {
   return / disabled=""/.test(tag[0]);
 }
 
-/** 开关渲染成 span，禁用态落在 `aria-disabled` 上，不是标签的 `disabled` 属性。 */
-function isSwitchDisabled(html: string, testId: string): boolean {
+/** 开关与单选卡不是原生控件，禁用态落在 `aria-disabled` 上，不是标签的 `disabled` 属性。 */
+function isAriaDisabled(html: string, testId: string): boolean {
   const tag = new RegExp(`<[a-z]+[^>]*data-testid="${testId}"[^>]*>`).exec(html);
   if (!tag) throw new Error(`missing element: ${testId}`);
   return tag[0].includes('aria-disabled="true"');
 }
 
-/** 开关的选中态只看 `aria-checked`：class 里的 `data-checked:` 变体前缀不算数。 */
+/** 开关与单选卡的选中态只看 `aria-checked`：class 里的 `data-checked:` 变体前缀不算数。 */
 function isChecked(html: string, testId: string): boolean {
   const tag = new RegExp(`<[a-z]+[^>]*data-testid="${testId}"[^>]*>`).exec(html);
   if (!tag) throw new Error(`missing element: ${testId}`);
@@ -795,7 +795,7 @@ describe('暴露警示与确认', () => {
   test('未受保护不禁用临时隧道选项，也不禁用启动按钮', () => {
     status = tunnel({ loginEnforced: false, exposureProtected: false });
     const html = renderWizard('off');
-    expect(isDisabled(html, 'remote-access-mode-quick-input')).toBe(false);
+    expect(isAriaDisabled(html, 'remote-access-mode-quick')).toBe(false);
 
     status = configured('quick', 'stopped', { loginEnforced: false, exposureProtected: false });
     const started = render();
@@ -864,7 +864,7 @@ describe('暴露警示与确认', () => {
     const html = render();
     expect(html).toContain('data-testid="remote-access-access-drop-exposure-ack"');
     expect(html).toContain(`id="${EXPOSURE_ACK.accessEnforce}"`);
-    expect(isSwitchDisabled(html, 'remote-access-access-enforce')).toBe(true);
+    expect(isAriaDisabled(html, 'remote-access-access-enforce')).toBe(true);
     // 被拒的是关校验，启动按钮旁那条不跟着亮。
     expect(html).not.toContain('data-testid="remote-access-start-exposure"');
   });
@@ -950,11 +950,9 @@ describe('连接方式', () => {
     status = configured('named', 'running');
     const html = render();
     expect(html).toContain('data-testid="remote-access-status"');
-    expect(isDisabled(html, 'remote-access-path-tunnel-input')).toBe(true);
-    expect(isDisabled(html, 'remote-access-path-direct-input')).toBe(true);
-    expect(/data-testid="remote-access-path-tunnel"[^>]*data-selected="true"/.test(html)).toBe(
-      true
-    );
+    expect(isAriaDisabled(html, 'remote-access-path-tunnel')).toBe(true);
+    expect(isAriaDisabled(html, 'remote-access-path-direct')).toBe(true);
+    expect(isChecked(html, 'remote-access-path-tunnel')).toBe(true);
   });
 });
 
@@ -1042,8 +1040,8 @@ describe('向导步进', () => {
     const html = render();
     expect(stepStateOf(html, 'remote-access-step-create')).toBe('done');
     expect(stepStateOf(html, 'remote-access-step-proxy')).toBe('current');
-    expect(isDisabled(html, 'remote-access-mode-named-input')).toBe(true);
-    expect(isDisabled(html, 'remote-access-mode-quick-input')).toBe(true);
+    expect(isAriaDisabled(html, 'remote-access-mode-named')).toBe(true);
+    expect(isAriaDisabled(html, 'remote-access-mode-quick')).toBe(true);
   });
 
   test('临时隧道启动后展示 trycloudflare 地址', () => {
@@ -1235,12 +1233,12 @@ describe('直接连接', () => {
     const html = render();
     expect(html).toContain('data-testid="remote-access-path-direct"');
     expect(html).toContain('settings.remoteAccess.path.direct.description');
-    expect(isDisabled(html, 'remote-access-path-direct-input')).toBe(false);
+    expect(isAriaDisabled(html, 'remote-access-path-direct')).toBe(false);
   });
 
   test('已建隧道时直接连接卡锁定：换路径要先移除隧道', () => {
     status = configured('named', 'running');
-    expect(isDisabled(render(), 'remote-access-path-direct-input')).toBe(true);
+    expect(isAriaDisabled(render(), 'remote-access-path-direct')).toBe(true);
   });
 
   test('选中后只剩连接方式与访问保护两步，安装步不出现', () => {
@@ -1349,13 +1347,6 @@ describe('访问控制三选一', () => {
   /** 访问控制排在主机名之后：隧道还没建时要先确认主机名，这一步才轮得到。 */
   const confirmedDraft = () => namedDraft({ hostname: 'vibeterm.example.com', confirmed: true });
 
-  /** 选中态只看单选卡自身的 `data-selected`。 */
-  function isSelected(html: string, testId: string): boolean {
-    const tag = new RegExp(`<[a-z]+[^>]*data-testid="${testId}"[^>]*>`).exec(html);
-    if (!tag) throw new Error(`missing element: ${testId}`);
-    return tag[0].includes('data-selected="true"');
-  }
-
   test('三张单选卡常驻，还没选过时只给提示，不展开任何配置', () => {
     status = tunnel({ auth, loginEnforced: false });
     const html = renderWizard('named', { draft: confirmedDraft() });
@@ -1374,13 +1365,13 @@ describe('访问控制三选一', () => {
   test('选定的方式落在单选卡的选中态上；没选过时三张都不选中', () => {
     status = tunnel({ auth, loginEnforced: false });
     const undecided = renderWizard('named');
-    expect(isSelected(undecided, 'remote-access-access-mode-none')).toBe(false);
-    expect(isSelected(undecided, 'remote-access-access-mode-login')).toBe(false);
+    expect(isChecked(undecided, 'remote-access-access-mode-none')).toBe(false);
+    expect(isChecked(undecided, 'remote-access-access-mode-login')).toBe(false);
 
     status = withMode(tunnel({ auth, loginEnforced: false }), 'cloudflare');
     const chosen = renderWizard('named');
-    expect(isSelected(chosen, 'remote-access-access-mode-cloudflare')).toBe(true);
-    expect(isSelected(chosen, 'remote-access-access-mode-none')).toBe(false);
+    expect(isChecked(chosen, 'remote-access-access-mode-cloudflare')).toBe(true);
+    expect(isChecked(chosen, 'remote-access-access-mode-none')).toBe(false);
   });
 
   test('账号密码：登录门状态就地展示，没有门时给启用表单', () => {
@@ -1409,7 +1400,7 @@ describe('访问控制三选一', () => {
   test('未选过但本机已有登录门时推导成账号密码，不再默认展开 Access', () => {
     status = tunnel({ auth, loginEnforced: true });
     const html = renderWizard('named');
-    expect(isSelected(html, 'remote-access-access-mode-login')).toBe(true);
+    expect(isChecked(html, 'remote-access-access-mode-login')).toBe(true);
     expect(html).not.toContain('data-testid="remote-access-access-cloudflare"');
   });
 
@@ -1459,23 +1450,23 @@ describe('访问控制三选一', () => {
     );
     const blocked = renderWizard('named');
     expect(blocked).toContain('data-testid="remote-access-access-mode-exposure"');
-    expect(isDisabled(blocked, 'remote-access-access-mode-none-input')).toBe(true);
+    expect(isAriaDisabled(blocked, 'remote-access-access-mode-none')).toBe(true);
     // 另外两档是收敛动作，任何时候都能选。
-    expect(isDisabled(blocked, 'remote-access-access-mode-login-input')).toBe(false);
+    expect(isAriaDisabled(blocked, 'remote-access-access-mode-login')).toBe(false);
 
     // 勾在别处的确认不算数：只有这条警示自己被勾上才放行。
     const other = renderWizard('named', { exposure: { ackedId: EXPOSURE_ACK.start } });
-    expect(isDisabled(other, 'remote-access-access-mode-none-input')).toBe(true);
+    expect(isAriaDisabled(other, 'remote-access-access-mode-none')).toBe(true);
 
     const acknowledged = renderWizard('named', { exposure: { ackedId: EXPOSURE_ACK.accessMode } });
-    expect(isDisabled(acknowledged, 'remote-access-access-mode-none-input')).toBe(false);
+    expect(isAriaDisabled(acknowledged, 'remote-access-access-mode-none')).toBe(false);
   });
 
   test('隧道没跑起来时不拦：选「无」直接可点', () => {
     status = withMode(tunnel({ auth, loginEnforced: false, exposureProtected: false }), 'login');
     const html = renderWizard('named');
     expect(html).not.toContain('data-testid="remote-access-access-mode-exposure"');
-    expect(isDisabled(html, 'remote-access-access-mode-none-input')).toBe(false);
+    expect(isAriaDisabled(html, 'remote-access-access-mode-none')).toBe(false);
   });
 
   test('本地判定说没跑起来但后端回了 409：被拒的「无」照样给出勾选', () => {
@@ -1486,7 +1477,7 @@ describe('访问控制三选一', () => {
     expect(rejected).toContain('data-testid="remote-access-access-mode-exposure"');
     expect(rejected).toContain('data-testid="remote-access-access-mode-exposure-ack"');
     expect(rejected).toContain(`id="${EXPOSURE_ACK.accessMode}"`);
-    expect(isDisabled(rejected, 'remote-access-access-mode-none-input')).toBe(true);
+    expect(isAriaDisabled(rejected, 'remote-access-access-mode-none')).toBe(true);
 
     // 归属只认被拒的那个动作：别处被拒不会把这条警示带出来。
     const elsewhere = renderWizard('named', {
@@ -1502,7 +1493,7 @@ describe('访问控制三选一', () => {
         ackedId: EXPOSURE_ACK.accessMode,
       },
     });
-    expect(isDisabled(acknowledged, 'remote-access-access-mode-none-input')).toBe(false);
+    expect(isAriaDisabled(acknowledged, 'remote-access-access-mode-none')).toBe(false);
   });
 
   test('忙锁：动作进行中时三张卡都点不动', () => {
@@ -1510,8 +1501,8 @@ describe('访问控制三选一', () => {
     const html = renderWizard('named', {
       actions: { ...IDLE_ACTIONS, pending: 'set_access_mode', busy: true },
     });
-    expect(isDisabled(html, 'remote-access-access-mode-none-input')).toBe(true);
-    expect(isDisabled(html, 'remote-access-access-mode-cloudflare-input')).toBe(true);
+    expect(isAriaDisabled(html, 'remote-access-access-mode-none')).toBe(true);
+    expect(isAriaDisabled(html, 'remote-access-access-mode-cloudflare')).toBe(true);
   });
 
   test('状态卡徽标报实际保护状态，不是用户选了什么', () => {
@@ -1788,15 +1779,15 @@ describe('Cloudflare Access 区块', () => {
     expect(html).toContain('data-testid="remote-access-access-drop-exposure"');
     expect(html).toContain('settings.remoteAccess.exposure.dropWarning');
     expect(html).toContain('data-testid="remote-access-access-drop-exposure-ack"');
-    expect(isSwitchDisabled(html, 'remote-access-access-enforce')).toBe(true);
+    expect(isAriaDisabled(html, 'remote-access-access-enforce')).toBe(true);
 
     const other = renderWizard('named', { exposure: { ackedId: EXPOSURE_ACK.accessRemove } });
-    expect(isSwitchDisabled(other, 'remote-access-access-enforce')).toBe(true);
+    expect(isAriaDisabled(other, 'remote-access-access-enforce')).toBe(true);
 
     const acknowledged = renderWizard('named', {
       exposure: { ackedId: EXPOSURE_ACK.accessEnforce },
     });
-    expect(isSwitchDisabled(acknowledged, 'remote-access-access-enforce')).toBe(false);
+    expect(isAriaDisabled(acknowledged, 'remote-access-access-enforce')).toBe(false);
   });
 
   test('还有登录兜底 / 隧道没跑起来时不拦截关闭校验', () => {
@@ -1812,7 +1803,7 @@ describe('Cloudflare Access 区块', () => {
     status = loggedIn({ access, loginEnforced: true });
     const withLogin = renderWizard('named');
     expect(withLogin).not.toContain('data-testid="remote-access-access-drop-exposure"');
-    expect(isSwitchDisabled(withLogin, 'remote-access-access-enforce')).toBe(false);
+    expect(isAriaDisabled(withLogin, 'remote-access-access-enforce')).toBe(false);
 
     status = configured('named', 'stopped', {
       auth: { loggedIn: true, loginUrl: null },
@@ -1821,7 +1812,7 @@ describe('Cloudflare Access 区块', () => {
     });
     const stopped = renderWizard('named');
     expect(stopped).not.toContain('data-testid="remote-access-access-drop-exposure"');
-    expect(isSwitchDisabled(stopped, 'remote-access-access-enforce')).toBe(false);
+    expect(isAriaDisabled(stopped, 'remote-access-access-enforce')).toBe(false);
   });
 
   test('Access 没生效也要确认：主机名不匹配、隧道在跑又没有登录时勾选提前摆出来', () => {
@@ -1838,13 +1829,13 @@ describe('Cloudflare Access 区块', () => {
     const html = renderWizard('named');
     expect(html).toContain('data-testid="remote-access-access-drop-exposure"');
     expect(html).toContain('data-testid="remote-access-access-drop-exposure-ack"');
-    expect(isSwitchDisabled(html, 'remote-access-access-enforce')).toBe(true);
+    expect(isAriaDisabled(html, 'remote-access-access-enforce')).toBe(true);
     expect(html).toContain('data-testid="remote-access-access-remove"');
 
     const acknowledged = renderWizard('named', {
       exposure: { ackedId: EXPOSURE_ACK.accessEnforce },
     });
-    expect(isSwitchDisabled(acknowledged, 'remote-access-access-enforce')).toBe(false);
+    expect(isAriaDisabled(acknowledged, 'remote-access-access-enforce')).toBe(false);
   });
 
   test('关闭校验被 409 拒掉：隧道看着已停也要把勾选亮出来', () => {
@@ -1869,7 +1860,7 @@ describe('Cloudflare Access 区块', () => {
     });
     expect(rejected).toContain('data-testid="remote-access-access-drop-exposure"');
     expect(rejected).toContain('data-testid="remote-access-access-drop-exposure-ack"');
-    expect(isSwitchDisabled(rejected, 'remote-access-access-enforce')).toBe(true);
+    expect(isAriaDisabled(rejected, 'remote-access-access-enforce')).toBe(true);
     // 移除按钮那条属于另一个动作，不跟着亮。
     expect(rejected).not.toContain('data-testid="remote-access-access-remove-exposure"');
   });

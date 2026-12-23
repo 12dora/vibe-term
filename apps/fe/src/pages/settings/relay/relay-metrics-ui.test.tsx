@@ -524,18 +524,18 @@ describe('RelayMetricsHeaderStrip', () => {
     const html = renderToStaticMarkup(
       <RelayMetricsHeaderStrip version="1.1.27" uptimeMs={90_000_000} tenants={2} stale={false} />
     );
-    expect(html).toContain('bg-emerald-500');
+    expect(html).toContain('bg-success');
     expect(html).toContain('relay.metrics.header.running');
     expect(html).toContain('data-testid="relay-metrics-version"');
     expect(html).toContain('data-testid="relay-metrics-uptime"');
     expect(html).toContain('data-testid="relay-metrics-tenants"');
   });
 
-  test('过期态：改成琥珀点并说明数据已过期', () => {
+  test('过期态：改成警示色点并说明数据已过期', () => {
     const html = renderToStaticMarkup(
       <RelayMetricsHeaderStrip version="1.1.27" uptimeMs={1000} tenants={0} stale />
     );
-    expect(html).toContain('bg-amber-500');
+    expect(html).toContain('bg-warning');
     expect(html).toContain('relay.metrics.stale');
   });
 });

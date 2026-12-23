@@ -1,47 +1,62 @@
-// 时间轴子件：无 hook 的标签 / 起止 / range 可直接调用；整条 scrubber 走静态渲染。
+// 时间轴子件：无 hook 的标签 / 起止 / 滑块可直接调用；整条 scrubber 走静态渲染。
 // `t` 单跑/合跑不一致，不断言译文字符串。
 
 import { describe, expect, test } from 'bun:test';
-import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   ReplayPreviewLabel,
   ReplayRangeEnds,
-  ReplayRangeInput,
   ReplayScrubber,
+  ReplaySeekSlider,
   ReplayTickRail,
 } from './replay-scrubber';
 import { clampReplayPreviewX, formatReplayDate, formatReplayWallClock } from './replay-timeline';
 
 const START = Date.UTC(2024, 0, 15, 6, 3, 27);
 
-describe('ReplayRangeInput', () => {
-  test('点选进度把毫秒回传，不带 hook', () => {
+interface SliderElementProps {
+  value: number;
+  max: number;
+  onValueChange: (value: number) => void;
+  'data-testid'?: string;
+}
+
+function seekSliderProps(
+  currentMs: number,
+  durationMs: number,
+  onChange: (ms: number) => void
+): SliderElementProps {
+  return ReplaySeekSlider({
+    currentMs,
+    durationMs,
+    disabled: false,
+    wallClock: '14:03:28',
+    seekLabel: 'seek',
+    onChange,
+  }).props as SliderElementProps;
+}
+
+describe('ReplaySeekSlider', () => {
+  test('一格 100 ms，点选进度把毫秒回传', () => {
     const picked: number[] = [];
-    const input = ReplayRangeInput({
-      currentMs: 1_000,
-      durationMs: 5_000,
-      disabled: false,
-      wallClock: '14:03:28',
-      seekLabel: 'seek',
-      onChange: (ms) => picked.push(ms),
-    });
-    const props = input.props as {
-      onChange: (event: { target: { value: string } }) => void;
-      'data-testid'?: string;
-      max: number;
-      value: number;
-    };
+    const props = seekSliderProps(1_000, 5_000, (ms) => picked.push(ms));
     expect(props['data-testid']).toBe('share-replay-scrubber');
-    expect(props.max).toBe(5_000);
-    expect(props.value).toBe(1_000);
-    props.onChange({ target: { value: '2400' } });
+    expect(props.max).toBe(50);
+    expect(props.value).toBe(10);
+    props.onValueChange(24);
     expect(picked).toEqual([2_400]);
+  });
+
+  test('时长不是整格时拖到底正好落在结尾', () => {
+    const picked: number[] = [];
+    const props = seekSliderProps(0, 5_030, (ms) => picked.push(ms));
+    props.onValueChange(props.max);
+    expect(picked).toEqual([5_030]);
   });
 
   test('禁用态带 disabled', () => {
     const html = renderToStaticMarkup(
-      <ReplayRangeInput
+      <ReplaySeekSlider
         currentMs={0}
         durationMs={1}
         disabled
@@ -118,7 +133,7 @@ describe('ReplayTickRail', () => {
 });
 
 describe('ReplayScrubber', () => {
-  test('包着原生 range，初始不显示预览气泡', () => {
+  test('滑块带读屏时间文本，初始不显示预览气泡', () => {
     const html = renderToStaticMarkup(
       <ReplayScrubber
         startAt={START}
@@ -135,19 +150,7 @@ describe('ReplayScrubber', () => {
     expect(html).toContain('data-testid="share-replay-end-label"');
     expect(html).not.toContain('data-testid="share-replay-preview"');
     expect(html).toContain('type="range"');
-  });
-});
-
-describe('ReplayRangeInput tree', () => {
-  test('返回的就是 input 元素', () => {
-    const input = ReplayRangeInput({
-      currentMs: 0,
-      durationMs: 1,
-      disabled: false,
-      wallClock: '',
-      seekLabel: 's',
-      onChange: () => undefined,
-    });
-    expect((input as ReactElement).type).toBe('input');
+    expect(html).toContain('aria-label="settings.share.replay.seek"');
+    expect(html).toContain('aria-valuetext=');
   });
 });

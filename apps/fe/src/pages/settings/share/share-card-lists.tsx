@@ -45,7 +45,9 @@ export function ActiveSharesCardList({
         return (
           <RecordCard key={shareRowKey(share)} testId={`share-active-row-${share.id}`}>
             <div className="flex items-start gap-2">
-              <span className="min-w-0 flex-1 truncate font-medium">{share.name}</span>
+              <span className="min-w-0 flex-1 truncate font-medium" title={share.name}>
+                {share.name}
+              </span>
               <SharePasswordMenu share={share} busy={busy} onPasswordAction={onPasswordAction} />
             </div>
 
@@ -154,7 +156,9 @@ function HistoryCard({
   const { t } = useTranslation();
   return (
     <RecordCard testId={`share-history-row-${share.id}`}>
-      <span className="truncate font-medium">{share.name}</span>
+      <span className="truncate font-medium" title={share.name}>
+        {share.name}
+      </span>
 
       <RecordCardMeta>
         <span className="truncate" title={shareTerminalText(share, deviceName)}>

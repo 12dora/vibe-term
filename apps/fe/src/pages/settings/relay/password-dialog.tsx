@@ -13,11 +13,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@vibeterm/ui/dialog';
+import { FormField } from '@vibeterm/ui/field';
+import { Notice } from '@vibeterm/ui/notice';
+import { RadioCard, RadioGroup } from '@vibeterm/ui/radio-group';
 import { Switch } from '@vibeterm/ui/switch';
 import { Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FormField, Notice } from '../components/form-primitives';
 import { type PasswordDraft, emptyPasswordDraft, parsePasswordDraft } from './relay-forms';
 
 export interface PasswordDialogProps {
@@ -73,7 +75,6 @@ export function PasswordDialogBody({
           label={t('relay.admin.password.newPassword')}
           hint={t('relay.admin.password.newPasswordHint')}
           error={invalid ? t(invalid) : undefined}
-          spacing="tight"
         >
           <PasswordFieldWithGenerate
             id="relay-password-new"
@@ -85,21 +86,7 @@ export function PasswordDialogBody({
         </FormField>
       )}
 
-      <fieldset className="flex flex-col gap-2" data-testid="relay-password-mode">
-        <legend className="mb-1 text-sm font-medium">{t('relay.admin.password.modeLabel')}</legend>
-        <ModeOption
-          value="keep"
-          selected={draft.mode === 'keep'}
-          disabled={busy}
-          onSelect={() => onChange({ mode: 'keep' })}
-        />
-        <ModeOption
-          value="kick"
-          selected={draft.mode === 'kick'}
-          disabled={busy}
-          onSelect={() => onChange({ mode: 'kick' })}
-        />
-      </fieldset>
+      <PasswordModeGroup value={draft.mode} busy={busy} onChange={(mode) => onChange({ mode })} />
 
       {error && (
         <Notice tone="error" testId="relay-password-error">
@@ -110,42 +97,41 @@ export function PasswordDialogBody({
   );
 }
 
-function ModeOption({
+function PasswordModeGroup({
   value,
-  selected,
-  disabled,
-  onSelect,
+  busy,
+  onChange,
 }: {
-  value: 'keep' | 'kick';
-  selected: boolean;
-  disabled: boolean;
-  onSelect: () => void;
+  value: PasswordDraft['mode'];
+  busy: boolean;
+  onChange: (mode: PasswordDraft['mode']) => void;
 }) {
   const { t } = useTranslation();
-  const suffix = value === 'keep' ? 'Keep' : 'Kick';
   return (
-    <label
-      className="flex cursor-pointer items-start gap-2 rounded-lg border border-border/60 p-2 text-sm has-checked:border-primary/60 has-checked:bg-primary/5"
-      htmlFor={`relay-password-mode-${value}`}
-    >
-      <input
-        id={`relay-password-mode-${value}`}
-        type="radio"
-        name="relay-password-mode"
-        className="mt-1 accent-primary"
-        value={value}
-        checked={selected}
-        disabled={disabled}
-        onChange={onSelect}
-        data-testid={`relay-password-mode-${value}`}
-      />
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="font-medium">{t(`relay.admin.password.mode${suffix}`)}</span>
-        <span className="text-xs text-muted-foreground">
-          {t(`relay.admin.password.mode${suffix}Hint`)}
-        </span>
+    <div className="flex flex-col gap-2" data-testid="relay-password-mode">
+      <span id="relay-password-mode-label" className="text-sm font-medium">
+        {t('relay.admin.password.modeLabel')}
       </span>
-    </label>
+      <RadioGroup<PasswordDraft['mode']>
+        value={value}
+        onValueChange={onChange}
+        disabled={busy}
+        aria-labelledby="relay-password-mode-label"
+      >
+        <RadioCard
+          value="keep"
+          title={t('relay.admin.password.modeKeep')}
+          description={t('relay.admin.password.modeKeepHint')}
+          data-testid="relay-password-mode-keep"
+        />
+        <RadioCard
+          value="kick"
+          title={t('relay.admin.password.modeKick')}
+          description={t('relay.admin.password.modeKickHint')}
+          data-testid="relay-password-mode-kick"
+        />
+      </RadioGroup>
+    </div>
   );
 }
 
@@ -176,16 +162,8 @@ export function PasswordDialog({ open, busy, error, onOpenChange, onSubmit }: Pa
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!busy) onOpenChange(next);
-      }}
-    >
-      <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
-        data-testid="relay-password-dialog"
-      >
+    <Dialog open={open} busy={busy} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md" data-testid="relay-password-dialog">
         <DialogHeader>
           <DialogTitle>{t('relay.admin.password.dialogTitle')}</DialogTitle>
           <DialogDescription>{t('relay.admin.password.dialogDescription')}</DialogDescription>
@@ -203,12 +181,7 @@ export function PasswordDialog({ open, busy, error, onOpenChange, onSubmit }: Pa
           <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
             {t('common.cancel')}
           </Button>
-          <Button
-            variant="secondary"
-            disabled={busy}
-            onClick={submit}
-            data-testid="relay-password-submit"
-          >
+          <Button disabled={busy} onClick={submit} data-testid="relay-password-submit">
             {busy && <Loader2 className="animate-spin motion-reduce:animate-none" />}
             {t('common.save')}
           </Button>

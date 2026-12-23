@@ -89,7 +89,11 @@ export function RelayTurnDetails({ view }: { view: RelayTurnView }) {
     <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-[11px] text-muted-foreground">
       <span>{t('relay.admin.turn.hint')}</span>
       {view.endpoint && (
-        <span className="truncate font-mono" data-testid="relay-turn-endpoint">
+        <span
+          className="truncate font-mono"
+          title={view.endpoint}
+          data-testid="relay-turn-endpoint"
+        >
           {view.endpoint}
         </span>
       )}
@@ -126,6 +130,6 @@ export function RelayTurnDetails({ view }: { view: RelayTurnView }) {
 function membersProbeClass(probe: RelayTurnMembersProbe): string {
   const tone = membersProbeTone(probe);
   if (tone === 'destructive') return 'text-destructive';
-  if (tone === 'warning') return 'text-amber-600 dark:text-amber-400';
+  if (tone === 'warning') return 'text-warning';
   return '';
 }

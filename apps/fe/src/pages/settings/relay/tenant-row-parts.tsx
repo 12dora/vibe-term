@@ -59,6 +59,7 @@ export function TenantLabelCell({
         variant="ghost"
         disabled={busy}
         className="max-w-40 justify-start truncate font-normal"
+        title={tenant.label ?? undefined}
         onClick={() => {
           setValue(tenant.label ?? '');
           setEditing(true);

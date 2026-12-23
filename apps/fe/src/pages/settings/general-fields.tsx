@@ -2,6 +2,7 @@
 // 与标签壳分开成文件，一是壳被 SettingsPage 的测试整模块替换（`mock.module`）后这两个字段就
 // 没法单独渲染断言，二是这两个字段的联动逻辑本来就与卡片版式无关。
 
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { useTranslation } from 'react-i18next';
 import { SiteUrlCandidates } from './site-url-candidates';
@@ -11,11 +12,11 @@ export interface SettingsFieldProps {
   form: SiteSettingsForm;
 }
 
-export function FieldHint({ children, testId }: { children: string; testId: string }) {
+function FieldHint({ children, testId }: { children: string; testId: string }) {
   return (
-    <p className="text-xs text-muted-foreground" data-testid={testId}>
+    <span className="text-xs text-muted-foreground" data-testid={testId}>
       {children}
-    </p>
+    </span>
   );
 }
 
@@ -29,24 +30,24 @@ export function SiteNameField({ form }: SettingsFieldProps) {
   const locked = linkage.siteNameLinkedToNode && !canRenameNode;
 
   return (
-    <div className="space-y-2">
-      <label className="block text-sm font-medium" htmlFor="site-name-input">
-        {t('settings.siteName')}
-      </label>
+    <FormField
+      label={t('settings.siteName')}
+      hint={
+        linkage.siteNameLinkedToNode ? (
+          <FieldHint testId="settings-site-name-hint">
+            {t(locked ? 'settings.general.nameLinkedLocked' : 'settings.general.nameLinkedHint')}
+          </FieldHint>
+        ) : undefined
+      }
+    >
       <Input
         id="site-name-input"
         value={draft.siteName}
         disabled={locked}
         onChange={(event) => updateDraft({ siteName: event.target.value })}
         placeholder={t('settings.siteNamePlaceholder')}
-        className="min-h-10"
       />
-      {linkage.siteNameLinkedToNode && (
-        <FieldHint testId="settings-site-name-hint">
-          {t(locked ? 'settings.general.nameLinkedLocked' : 'settings.general.nameLinkedHint')}
-        </FieldHint>
-      )}
-    </div>
+    </FormField>
   );
 }
 
@@ -60,42 +61,44 @@ export function SiteUrlField({ form }: SettingsFieldProps) {
   const { draft, updateDraft, linkage } = form;
   const effectiveUrl = linkage.effectiveSiteUrl ?? draft.siteUrl;
 
+  const value = linkage.siteUrlEditable ? draft.siteUrl : effectiveUrl;
+
   return (
     <div className="space-y-2">
-      <label className="block text-sm font-medium" htmlFor="site-url-input">
-        {t('settings.siteUrl')}
-      </label>
-      {linkage.siteUrlEditable ? (
-        <>
+      <FormField
+        label={t('settings.siteUrl')}
+        hint={
+          <FieldHint testId="settings-site-url-hint">
+            {t(
+              linkage.siteUrlEditable
+                ? 'settings.general.urlHint'
+                : 'settings.general.urlManagedHint'
+            )}
+          </FieldHint>
+        }
+      >
+        {linkage.siteUrlEditable ? (
           <Input
             id="site-url-input"
             value={draft.siteUrl}
             onChange={(event) => updateDraft({ siteUrl: event.target.value })}
             placeholder={t('settings.siteUrlPlaceholder')}
-            className="min-h-10"
           />
-          <FieldHint testId="settings-site-url-hint">{t('settings.general.urlHint')}</FieldHint>
-          <SiteUrlCandidates
-            candidates={linkage.siteAccessOrigins}
-            currentValue={draft.siteUrl}
-            onSelect={(siteUrl) => updateDraft({ siteUrl })}
-          />
-        </>
-      ) : (
-        <>
+        ) : (
           <Input
             id="site-url-input"
             value={effectiveUrl}
             readOnly
-            className="min-h-10 bg-muted/50 text-muted-foreground"
+            className="bg-muted/50 text-muted-foreground"
             data-testid="settings-site-url-readonly"
           />
-          <FieldHint testId="settings-site-url-hint">
-            {t('settings.general.urlManagedHint')}
-          </FieldHint>
-          <SiteUrlCandidates candidates={linkage.siteAccessOrigins} currentValue={effectiveUrl} />
-        </>
-      )}
+        )}
+      </FormField>
+      <SiteUrlCandidates
+        candidates={linkage.siteAccessOrigins}
+        currentValue={value}
+        onSelect={linkage.siteUrlEditable ? (siteUrl) => updateDraft({ siteUrl }) : undefined}
+      />
     </div>
   );
 }

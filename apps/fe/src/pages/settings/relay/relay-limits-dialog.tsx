@@ -11,12 +11,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@vibeterm/ui/dialog';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
+import { Notice } from '@vibeterm/ui/notice';
 import { Switch } from '@vibeterm/ui/switch';
 import { Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FormField, Notice } from '../components/form-primitives';
 import {
   type LimitsDraft,
   type LimitsErrors,
@@ -57,7 +58,6 @@ export function RelayLimitsDialogBody({
           id="relay-limits-max-tenants"
           label={t('relay.admin.limits.maxTenants')}
           error={errors.maxTenants ? t(errors.maxTenants, { max: MAX_TENANTS_LIMIT }) : undefined}
-          spacing="tight"
         >
           <Input
             id="relay-limits-max-tenants"
@@ -78,7 +78,6 @@ export function RelayLimitsDialogBody({
               ? t(errors.totalBandwidthKb, { max: TOTAL_BANDWIDTH_KB_LIMIT })
               : undefined
           }
-          spacing="tight"
         >
           <Input
             id="relay-limits-bandwidth"
@@ -96,7 +95,6 @@ export function RelayLimitsDialogBody({
         id="relay-limits-fair-share"
         label={t('relay.admin.limits.fairShare')}
         hint={t('relay.admin.limits.fairShareHint')}
-        spacing="tight"
       >
         <Switch
           id="relay-limits-fair-share"
@@ -144,16 +142,8 @@ export function RelayLimitsDialog({
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!busy) onOpenChange(next);
-      }}
-    >
-      <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
-        data-testid="relay-limits-dialog"
-      >
+    <Dialog open={open} busy={busy} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md" data-testid="relay-limits-dialog">
         <DialogHeader>
           <DialogTitle>{t('relay.admin.limits.title')}</DialogTitle>
           <DialogDescription>{t('relay.admin.limits.description')}</DialogDescription>
@@ -171,12 +161,7 @@ export function RelayLimitsDialog({
           <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
             {t('common.cancel')}
           </Button>
-          <Button
-            variant="secondary"
-            disabled={busy}
-            onClick={submit}
-            data-testid="relay-limits-save"
-          >
+          <Button disabled={busy} onClick={submit} data-testid="relay-limits-save">
             {busy && <Loader2 className="animate-spin motion-reduce:animate-none" />}
             {t('common.save')}
           </Button>

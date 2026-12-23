@@ -20,12 +20,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@vibeterm/ui/dialog';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
+import { Notice } from '@vibeterm/ui/notice';
 import { toast } from '@vibeterm/ui/toast';
 import { Eye, EyeOff, Loader2, RefreshCw } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Notice } from '../components/form-primitives';
 import { CopyButton } from '../nodes/copy-feedback';
 import { shareErrorKey } from './share-api';
 import type { ShareRow } from './share-rows';
@@ -213,7 +214,7 @@ export function ViewSharePasswordBody({ value }: { value: SharePasswordValue }) 
         </code>
         <Button
           type="button"
-          size="xs"
+          size="icon-sm"
           variant="ghost"
           aria-label={t(revealed ? 'shareAccess.hidePassword' : 'shareAccess.showPassword')}
           onClick={() => setRevealed((next) => !next)}
@@ -241,10 +242,7 @@ function ViewSharePasswordDialog({
         if (!next) onClose();
       }}
     >
-      <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
-        data-testid="share-password-dialog"
-      >
+      <DialogContent className="sm:max-w-md" data-testid="share-password-dialog">
         <DialogHeader>
           <DialogTitle>{t('settings.share.active.viewPassword')}</DialogTitle>
           <DialogDescription>{share?.name ?? ''}</DialogDescription>
@@ -268,10 +266,7 @@ export function ChangeSharePasswordBody({
   const { t } = useTranslation();
   return (
     <div className="flex flex-col gap-3 text-sm" data-testid="share-change-password-body">
-      <div className="flex flex-col gap-1">
-        <label className="text-xs text-muted-foreground" htmlFor="share-change-password-input">
-          {t('settings.share.active.newPassword')}
-        </label>
+      <FormField label={t('settings.share.active.newPassword')}>
         <div className="flex items-center gap-2">
           <Input
             id="share-change-password-input"
@@ -292,7 +287,7 @@ export function ChangeSharePasswordBody({
             {t('settings.share.active.generate')}
           </Button>
         </div>
-      </div>
+      </FormField>
 
       <label className="flex items-start gap-2 text-xs" htmlFor="share-change-password-end">
         <Checkbox
@@ -354,21 +349,19 @@ function ChangeSharePasswordDialog({
   return (
     <Dialog
       open={share !== null}
+      busy={busy}
       onOpenChange={(next: boolean) => {
         if (!next) onClose();
       }}
     >
-      <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
-        data-testid="share-change-password-dialog"
-      >
+      <DialogContent className="sm:max-w-md" data-testid="share-change-password-dialog">
         <DialogHeader>
           <DialogTitle>{t('settings.share.active.changePasswordTitle')}</DialogTitle>
           <DialogDescription>{share?.name ?? ''}</DialogDescription>
         </DialogHeader>
         <ChangeSharePasswordBody draft={draft} error={error} onChange={setDraft} />
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
             {t('common.cancel')}
           </Button>
           <Button

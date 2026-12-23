@@ -8,8 +8,8 @@ import { useSharedAuthMode } from '@/node/mesh-nodes';
 import { resolveMeshNodeName } from '@/node/node-names';
 import { useRouteNodeId } from '@/node/node-runtime-boundary';
 import { isSelfNode } from '@vibeterm/api-client';
+import { Notice } from '@vibeterm/ui/notice';
 import { useTranslation } from 'react-i18next';
-import { Notice } from '../components/form-primitives';
 
 /** 节点展示名；节点目录还没拉到就退回编号前缀。 */
 export function nodeDisplayName(nodeId: string, resolved: string | null): string {

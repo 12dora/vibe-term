@@ -122,7 +122,9 @@ function ActiveRow({
       data-testid={`share-active-row-${share.id}`}
     >
       <Td className="max-w-48">
-        <div className="truncate">{share.name}</div>
+        <div className="truncate" title={share.name}>
+          {share.name}
+        </div>
         <IssuedVia
           issuedVia={share.issuedVia}
           className="block truncate text-muted-foreground"

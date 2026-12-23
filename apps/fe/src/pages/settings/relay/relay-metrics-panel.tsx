@@ -29,7 +29,9 @@ export function RelayMetricsRetryLine({
       className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
       data-testid={testId}
     >
-      <span className="min-w-0 truncate">{t('relay.metrics.refreshFailed', { message })}</span>
+      <span className="min-w-0 truncate" title={message}>
+        {t('relay.metrics.refreshFailed', { message })}
+      </span>
       <Button size="xs" variant="ghost" onClick={onRetry} data-testid={`${testId}-retry`}>
         <RotateCw />
         {t('common.retry')}
@@ -57,7 +59,7 @@ export function RelayMetricsHeaderStrip({
     >
       <span className="flex items-center gap-1.5 font-medium text-foreground">
         <span
-          className={`size-2 rounded-full ${stale ? 'bg-amber-500' : 'bg-emerald-500'}`}
+          className={`size-2 rounded-full ${stale ? 'bg-warning' : 'bg-success'}`}
           aria-hidden
         />
         {t(stale ? 'relay.metrics.stale' : 'relay.metrics.header.running')}

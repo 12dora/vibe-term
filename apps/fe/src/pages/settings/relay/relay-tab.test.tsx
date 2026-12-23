@@ -189,7 +189,9 @@ describe('RelayTab 的正文', () => {
     const row = tenant();
     setRelayAdminStateForTest({ availability: 'available', status: status([row]) });
     const html = render();
-    expect(html).toContain('aria-selected="false"');
+    expect(html).toContain('data-row-toggle=""');
+    expect(html).toContain('aria-pressed="false"');
+    expect(html).not.toContain('aria-selected');
     expect(html).toContain('tabindex="0"');
     expect(html).toContain('relay.admin.tenants.selectHint');
     // 没有选中租户时租户卡不摆「全部」

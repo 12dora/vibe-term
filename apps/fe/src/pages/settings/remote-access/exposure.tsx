@@ -5,9 +5,10 @@
 // 只有勾上之后动作才会带 `acknowledgeExposure`，否则后端回 409 `exposure_ack_required`。
 
 import type { TunnelActionRequest, TunnelStatusResponse } from '@vibeterm/shared';
+import { Checkbox } from '@vibeterm/ui/checkbox';
+import { Notice } from '@vibeterm/ui/notice';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { SetupNotice } from '../nodes/setup/form-parts';
 import { isExposingAction, isTunnelRunning, withExposureAck } from './tunnel-model';
 
 export interface ExposureState {
@@ -144,19 +145,17 @@ export function ExposureWarning({
     exposure.ackRequired && (exposure.ackRequiredId === null || ack?.ackRequired === true);
 
   return (
-    <SetupNotice tone="error" testId={testId}>
+    <Notice tone="error" testId={testId}>
       <p>{t(WARNING_KEY[variant])}</p>
       {ackRequiredHere && !ack?.checked && (
         <p data-testid={`${testId}-required`}>{t('settings.remoteAccess.exposure.ackRequired')}</p>
       )}
       {ack && (
         <label className="flex items-center gap-1.5 font-medium" htmlFor={ack.id}>
-          <input
+          <Checkbox
             id={ack.id}
-            type="checkbox"
-            className="size-3.5 shrink-0 accent-current"
             checked={ack.checked}
-            onChange={(event) => ack.set(event.target.checked)}
+            onCheckedChange={(next) => ack.set(next === true)}
             data-testid={`${testId}-ack`}
           />
           {t('settings.remoteAccess.exposure.acknowledge')}
@@ -167,6 +166,6 @@ export function ExposureWarning({
           {t('settings.remoteAccess.exposure.enableLogin')}
         </Link>
       )}
-    </SetupNotice>
+    </Notice>
   );
 }

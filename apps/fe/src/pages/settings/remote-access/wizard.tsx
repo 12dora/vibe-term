@@ -5,10 +5,10 @@
 
 import type { LocalAuthStatus, TunnelStatusResponse } from '@vibeterm/shared';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@vibeterm/ui/card';
+import { Notice } from '@vibeterm/ui/notice';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { SetupNotice } from '../nodes/setup/form-parts';
 import { accessStepTag } from './access-model';
 import { AccessStep } from './access-step';
 import { DirectStep } from './direct-step';
@@ -93,12 +93,12 @@ export function TunnelWizard({
             status={status}
           >
             {step === 'mode' && authRequired && (
-              <SetupNotice tone="warning" testId="remote-access-auth-required">
+              <Notice tone="warning" testId="remote-access-auth-required">
                 <p>{t('settings.remoteAccess.authRequired.notice')}</p>
                 <Link className="text-primary underline-offset-4 hover:underline" to="?tab=nodes">
                   {t('settings.remoteAccess.authRequired.link')}
                 </Link>
-              </SetupNotice>
+              </Notice>
             )}
             {/* 这一步没有会开放公网的动作：只提醒，确认勾选留给真正发起动作的那一步。 */}
             {step === 'mode' && (

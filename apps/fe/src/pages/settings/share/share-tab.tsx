@@ -4,10 +4,10 @@
 import { lazyChunk } from '@/lazy-chunk';
 import { Card, CardContent, CardHeader, CardTitle } from '@vibeterm/ui/card';
 import { Reveal } from '@vibeterm/ui/motion';
+import { Notice } from '@vibeterm/ui/notice';
 import { Skeleton } from '@vibeterm/ui/skeleton';
 import { Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Notice } from '../components/form-primitives';
 import { ActiveSharesTable } from './active-shares-table';
 import { ShareHistoryTable } from './history-table';
 import { DeleteShareConfirm, StopShareConfirm } from './share-confirms';

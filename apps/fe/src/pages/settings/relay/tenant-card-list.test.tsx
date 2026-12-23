@@ -80,9 +80,9 @@ describe('窄屏租户记录卡', () => {
     expect(kicked).toContain(`data-testid="relay-tenant-kicked-${TENANT_ID}"`);
   });
 
-  test('整张卡可点选，选中态带 aria-selected', () => {
-    expect(render([tenant()])).toContain('aria-selected="false"');
-    expect(render([tenant()], TENANT_ID)).toContain('aria-selected="true"');
+  test('整张卡可点选，选中态落在卡内开关按钮上', () => {
+    expect(render([tenant()])).toContain('aria-pressed="false"');
+    expect(render([tenant()], TENANT_ID)).toContain('aria-pressed="true"');
     expect(render([tenant()])).toContain('relay.admin.tenants.selectHint');
   });
 

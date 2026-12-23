@@ -2,6 +2,7 @@
 // 从「通知」标签里拆出来，标签本身只负责编排卡片顺序。
 
 import { Card, CardContent } from '@vibeterm/ui/card';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { Switch } from '@vibeterm/ui/switch';
 import { useTranslation } from 'react-i18next';
@@ -116,10 +117,7 @@ function NotificationThresholds({
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
       {THRESHOLDS.map((item) => (
-        <div key={item.field} className="space-y-2">
-          <label className="block text-sm font-medium" htmlFor={item.id}>
-            {t(item.labelKey)}
-          </label>
+        <FormField key={item.field} label={t(item.labelKey)}>
           <Input
             id={item.id}
             type="number"
@@ -127,9 +125,8 @@ function NotificationThresholds({
             min={item.min}
             max={item.max}
             onChange={(event) => updateDraft({ [item.field]: Number(event.target.value) })}
-            className="min-h-10"
           />
-        </div>
+        </FormField>
       ))}
     </div>
   );

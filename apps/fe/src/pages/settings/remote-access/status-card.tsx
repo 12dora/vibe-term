@@ -7,11 +7,11 @@ import { Badge } from '@vibeterm/ui/badge';
 import { Button, buttonVariants } from '@vibeterm/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@vibeterm/ui/card';
 import { ConfirmDialog } from '@vibeterm/ui/confirm-dialog';
+import { Notice } from '@vibeterm/ui/notice';
 import { ExternalLink, Loader2, Play, Radar, Square, Trash2, Unplug } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CopyButton } from '../nodes/copy-feedback';
-import { SetupNotice } from '../nodes/setup/form-parts';
 import {
   EXPOSURE_ACK,
   type ExposureState,
@@ -99,9 +99,9 @@ export function TunnelStatusCard({
         {configured && <TunnelDetails status={status} />}
 
         {adopted && (
-          <SetupNotice tone="info" testId="remote-access-managed-notice">
+          <Notice tone="info" testId="remote-access-managed-notice">
             {t('settings.remoteAccess.externallyManagedNotice')}
-          </SetupNotice>
+          </Notice>
         )}
 
         {/* 接管来的隧道由系统服务拉起，VibeTerm 这边的启停 / 移除会被后端 409 挡回来。 */}
@@ -129,9 +129,9 @@ export function TunnelStatusCard({
         )}
 
         {actions.checking && (
-          <SetupNotice tone="info" testId="remote-access-check-running">
+          <Notice tone="info" testId="remote-access-check-running">
             {t('settings.remoteAccess.check.running')}
-          </SetupNotice>
+          </Notice>
         )}
 
         {actions.check && <CheckResultNotice check={actions.check} />}
@@ -269,9 +269,9 @@ function TunnelStatusNotices({
   return (
     <>
       {actions.error && !ackError && (
-        <SetupNotice tone="error" testId="remote-access-error">
+        <Notice tone="error" testId="remote-access-error">
           {describeTunnelError(t, actions.error)}
-        </SetupNotice>
+        </Notice>
       )}
 
       {ackError && !startAckShown && (
@@ -282,9 +282,9 @@ function TunnelStatusNotices({
       )}
 
       {status.process.state === 'error' && status.process.lastError && (
-        <SetupNotice tone="error" testId="remote-access-process-error">
+        <Notice tone="error" testId="remote-access-process-error">
           {status.process.lastError}
-        </SetupNotice>
+        </Notice>
       )}
 
       {pill === 'degraded' && <DegradedNotice status={status} />}
@@ -377,7 +377,7 @@ function DegradedNotice({ status }: { status: TunnelStatusResponse }) {
   const { t } = useTranslation();
   const detail = degradedError(status);
   return (
-    <SetupNotice tone="warning" testId="remote-access-degraded">
+    <Notice tone="warning" testId="remote-access-degraded">
       <p>{t('settings.remoteAccess.degradedNotice')}</p>
       <DegradedHint status={status} />
       {detail && (
@@ -388,7 +388,7 @@ function DegradedNotice({ status }: { status: TunnelStatusResponse }) {
           {detail}
         </p>
       )}
-    </SetupNotice>
+    </Notice>
   );
 }
 
@@ -465,10 +465,10 @@ function CheckResultNotice({ check }: { check: TunnelCheckResult }) {
   const { t } = useTranslation();
   const notice = checkNotice(check);
   return (
-    <SetupNotice tone={notice.tone} testId={notice.testId}>
+    <Notice tone={notice.tone} testId={notice.testId}>
       <p>{notice.message === null ? t(notice.key) : t(notice.key, { message: notice.message })}</p>
       {notice.detail && <p className="break-all">{notice.detail}</p>}
-    </SetupNotice>
+    </Notice>
   );
 }
 

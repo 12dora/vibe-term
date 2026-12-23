@@ -10,10 +10,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@vibeterm/ui/dialog';
+import { Notice } from '@vibeterm/ui/notice';
 import { Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Notice } from '../components/form-primitives';
 import { QuotaFields } from './quota-fields';
 import { type QuotaDraft, type QuotaErrors, parseQuotaDraft, quotaToDraft } from './relay-forms';
 
@@ -86,16 +86,8 @@ export function DefaultQuotaDialog({
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!busy) onOpenChange(next);
-      }}
-    >
-      <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
-        data-testid="relay-default-quota-dialog"
-      >
+    <Dialog open={open} busy={busy} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md" data-testid="relay-default-quota-dialog">
         <DialogHeader>
           <DialogTitle>{t('relay.admin.quota.title')}</DialogTitle>
           <DialogDescription>{t('relay.admin.quota.description')}</DialogDescription>
@@ -113,12 +105,7 @@ export function DefaultQuotaDialog({
           <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
             {t('common.cancel')}
           </Button>
-          <Button
-            variant="secondary"
-            disabled={busy}
-            onClick={submit}
-            data-testid="relay-default-quota-save"
-          >
+          <Button disabled={busy} onClick={submit} data-testid="relay-default-quota-save">
             {busy && <Loader2 className="animate-spin motion-reduce:animate-none" />}
             {t('common.save')}
           </Button>

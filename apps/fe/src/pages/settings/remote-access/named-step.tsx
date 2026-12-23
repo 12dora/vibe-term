@@ -8,11 +8,12 @@
 
 import type { TunnelStatusResponse } from '@vibeterm/shared';
 import { Button, buttonVariants } from '@vibeterm/ui/button';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
+import { Notice } from '@vibeterm/ui/notice';
 import { ArrowRight, ExternalLink, Loader2, LogIn, Pencil, Rocket } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { CopyButton } from '../nodes/copy-feedback';
-import { FormField, SetupNotice } from '../nodes/setup/form-parts';
 import {
   EXPOSURE_ACK,
   type ExposureState,
@@ -48,17 +49,17 @@ export function LoginStep({
 
   if (status.config.externallyManaged) {
     return (
-      <SetupNotice tone="info" testId="remote-access-login-skipped">
+      <Notice tone="info" testId="remote-access-login-skipped">
         {t('settings.remoteAccess.steps.login.skipped')}
-      </SetupNotice>
+      </Notice>
     );
   }
 
   if (status.auth.loggedIn) {
     return (
-      <SetupNotice tone="success" testId="remote-access-logged-in">
+      <Notice tone="success" testId="remote-access-logged-in">
         {t('settings.remoteAccess.steps.named.login.done')}
-      </SetupNotice>
+      </Notice>
     );
   }
 
@@ -69,9 +70,9 @@ export function LoginStep({
       </p>
 
       {loginFailed && job.error && (
-        <SetupNotice tone="error" testId="remote-access-login-error">
+        <Notice tone="error" testId="remote-access-login-error">
           {describeTunnelError(t, job.error)}
-        </SetupNotice>
+        </Notice>
       )}
 
       {loginRunning ? (
@@ -207,9 +208,7 @@ export function HostnameStep({
         id="remote-access-hostname"
         label={t('settings.remoteAccess.steps.named.hostname')}
         hint={t('settings.remoteAccess.steps.named.hostnameHint')}
-        {...(hostnameInvalid
-          ? { error: t('settings.remoteAccess.steps.named.hostnameInvalid') }
-          : {})}
+        error={hostnameInvalid ? t('settings.remoteAccess.steps.named.hostnameInvalid') : undefined}
       >
         <Input
           id="remote-access-hostname"
@@ -225,9 +224,7 @@ export function HostnameStep({
         id="remote-access-tunnel-name"
         label={t('settings.remoteAccess.steps.named.tunnelName')}
         hint={t('settings.remoteAccess.steps.named.tunnelNameHint')}
-        {...(nameInvalid
-          ? { error: t('settings.remoteAccess.steps.named.tunnelNameInvalid') }
-          : {})}
+        error={nameInvalid ? t('settings.remoteAccess.steps.named.tunnelNameInvalid') : undefined}
       >
         <Input
           id="remote-access-tunnel-name"
@@ -242,7 +239,6 @@ export function HostnameStep({
       <div className="flex justify-end">
         <Button
           type="button"
-          size="sm"
           disabled={actions.busy || !isValidHostname(trimmed) || nameInvalid}
           onClick={() => draft.setConfirmed(true)}
           data-testid="remote-access-hostname-confirm"
@@ -272,13 +268,13 @@ export function CreateStep({
   if (status.config.mode === 'named') {
     return (
       <div className="space-y-2" data-testid="remote-access-named-created">
-        <SetupNotice tone="success" testId="remote-access-named-configured">
+        <Notice tone="success" testId="remote-access-named-configured">
           {t(
             status.config.externallyManaged
               ? 'settings.remoteAccess.steps.create.adopted'
               : 'settings.remoteAccess.steps.named.configured'
           )}
-        </SetupNotice>
+        </Notice>
         <DetailRow
           label={t('settings.remoteAccess.steps.named.tunnelId')}
           testId="remote-access-named-id"
@@ -306,9 +302,9 @@ export function CreateStep({
   return (
     <div className="space-y-3" data-testid="remote-access-create">
       {createFailed && job.error && job.error.code !== 'exposure_ack_required' && (
-        <SetupNotice tone="error" testId="remote-access-create-error">
+        <Notice tone="error" testId="remote-access-create-error">
           {describeTunnelError(t, job.error)}
-        </SetupNotice>
+        </Notice>
       )}
 
       <ExposureWarning
@@ -323,7 +319,6 @@ export function CreateStep({
       <div className="flex justify-end">
         <Button
           type="button"
-          size="sm"
           disabled={actions.busy}
           onClick={() =>
             ack.submit(

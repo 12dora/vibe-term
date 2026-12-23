@@ -8,10 +8,10 @@ import { useRouteNodeId } from '@/node/node-runtime-boundary';
 import { isSelfNode } from '@vibeterm/api-client';
 import type { LocalAuthStatus, TunnelStatusResponse } from '@vibeterm/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@vibeterm/ui/card';
+import { Notice } from '@vibeterm/ui/notice';
 import { Loader2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { SetupNotice } from '../nodes/setup/form-parts';
 import { type ExposureState, exposureAckIdOf, protectionSnapshot } from './exposure';
 import type { NamedDraft } from './named-step';
 import { TunnelStatusCard } from './status-card';
@@ -39,9 +39,9 @@ function RemoteNodeNotice() {
         <CardTitle>{t('settings.remoteAccess.title')}</CardTitle>
       </CardHeader>
       <CardContent>
-        <SetupNotice tone="info" testId="remote-access-remote-node">
+        <Notice tone="info" testId="remote-access-remote-node">
           {t('settings.remoteAccess.remoteNodeNotice')}
-        </SetupNotice>
+        </Notice>
       </CardContent>
     </Card>
   );
@@ -107,9 +107,9 @@ function SelfRemoteAccess() {
           <CardTitle>{t('settings.remoteAccess.title')}</CardTitle>
         </CardHeader>
         <CardContent>
-          <SetupNotice tone="error" testId="remote-access-load-failed">
+          <Notice tone="error" testId="remote-access-load-failed">
             {tunnel.error ?? t('settings.remoteAccess.loadFailed')}
-          </SetupNotice>
+          </Notice>
         </CardContent>
       </Card>
     );

@@ -241,12 +241,13 @@ describe('接入节点卡', () => {
     );
   });
 
-  test('状态分段把当前档标成按下态', () => {
+  test('状态分段是单选组，当前档选中', () => {
     const html = renderToStaticMarkup(
       <MemberStateFilterGroup value="online" onChange={() => undefined} />
     );
     expect(html).toContain('data-testid="relay-members-state-filter"');
-    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('role="radiogroup"');
+    expect(html).toMatch(/aria-checked="true"[^>]*data-testid="relay-members-filter-online"/);
   });
 
   test('租户范围标签：有备注用备注，没有就用短编号', () => {

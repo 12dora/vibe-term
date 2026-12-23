@@ -6,6 +6,7 @@ import type { RelayMetricsMember } from '@vibeterm/api-client/relay/metrics-type
 import { Button } from '@vibeterm/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@vibeterm/ui/card';
 import { Input } from '@vibeterm/ui/input';
+import { SegmentedControl } from '@vibeterm/ui/segmented-control';
 import { Search, X } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -33,7 +34,7 @@ export function tenantScopeLabel(tenant: RelayTenantSummary): string {
   return tenant.label?.trim() || shortTenantId(tenant.id);
 }
 
-/** 状态过滤的分段按钮。三档很少，摆成分段比藏进下拉少一次点击。 */
+/** 状态过滤的分段单选。三档很少，摆成分段比藏进下拉少一次点击。 */
 export function MemberStateFilterGroup({
   value,
   onChange,
@@ -43,25 +44,18 @@ export function MemberStateFilterGroup({
 }) {
   const { t } = useTranslation();
   return (
-    <fieldset
-      className="inline-flex items-center gap-0.5 rounded-lg border border-border/60 p-0.5"
+    <SegmentedControl<MemberStateFilter>
+      size="sm"
+      value={value}
+      onValueChange={onChange}
       aria-label={t('relay.metrics.members.stateFilter')}
       data-testid="relay-members-state-filter"
-    >
-      {STATE_FILTERS.map((state) => (
-        <Button
-          key={state}
-          type="button"
-          size="xs"
-          variant={value === state ? 'secondary' : 'ghost'}
-          aria-pressed={value === state}
-          onClick={() => onChange(state)}
-          data-testid={`relay-members-filter-${state}`}
-        >
-          {t(STATE_FILTER_KEY[state])}
-        </Button>
-      ))}
-    </fieldset>
+      items={STATE_FILTERS.map((state) => ({
+        value: state,
+        label: t(STATE_FILTER_KEY[state]),
+        testId: `relay-members-filter-${state}`,
+      }))}
+    />
   );
 }
 

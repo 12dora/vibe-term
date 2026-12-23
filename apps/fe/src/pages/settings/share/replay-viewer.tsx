@@ -8,10 +8,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@vibeterm/ui/dialog';
+import { Notice } from '@vibeterm/ui/notice';
 import { Loader2 } from 'lucide-react';
 import { type ReactNode, type RefObject, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Notice } from '../components/form-primitives';
 import { ReplayControls, ReplayInputTicker } from './replay-controls';
 import { buildReplayTimeline, replayPaneEnvelope } from './replay-timeline';
 import { useReplayFit } from './use-replay-fit';

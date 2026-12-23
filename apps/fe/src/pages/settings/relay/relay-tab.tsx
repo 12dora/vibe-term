@@ -8,11 +8,11 @@ import type { RelayAdminApi, RelayStatusResponse } from '@vibeterm/api-client/re
 import { defaultRelayAdminApi } from '@vibeterm/api-client/relay/admin-api';
 import { Button } from '@vibeterm/ui/button';
 import { Reveal } from '@vibeterm/ui/motion';
+import { Notice } from '@vibeterm/ui/notice';
 import { Skeleton } from '@vibeterm/ui/skeleton';
 import { RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Notice } from '../components/form-primitives';
 import { DefaultQuotaDialog } from './default-quota-dialog';
 import { RelayMembersCard } from './members-card';
 import { PasswordDialog } from './password-dialog';

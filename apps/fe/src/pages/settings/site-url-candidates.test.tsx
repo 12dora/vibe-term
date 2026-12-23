@@ -2,19 +2,14 @@
 // 无 DOM 测试环境：版式用 react-dom/server 静态渲染断言。`t` 的产出在这里一概
 // 不断言——同进程里别的测试文件（如 `FilePage.test.tsx`）会用 `mock.module` 把 `useTranslation`
 // 换成原样返回 key 的桩，单跑与合跑的文案因此并不一致；能稳的只有结构：testId、`data-kind`、
-// `data-selected` 与候选的 accessUrl。点选是回调，直接调用无 hook 的选项组件并驱动 radio 的 onChange。
+// `aria-checked` 与候选的 accessUrl（单选项的值在它旁边的隐藏 radio 上）。
 
 import { describe, expect, test } from 'bun:test';
 import type { ShareOriginCandidate } from '@vibeterm/shared/share';
-import { Children, type ReactElement, type ReactNode, isValidElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SiteUrlField } from './general-fields';
 import { UNLINKED_SITE_SETTINGS, createDefaultSiteSettingsDraft } from './site-settings-form';
-import {
-  SiteUrlCandidateOption,
-  SiteUrlCandidates,
-  visibleSiteUrlCandidates,
-} from './site-url-candidates';
+import { SiteUrlCandidates, visibleSiteUrlCandidates } from './site-url-candidates';
 import type { SiteSettingsForm } from './use-site-settings-form';
 
 function candidate(overrides: Partial<ShareOriginCandidate> = {}): ShareOriginCandidate {
@@ -50,60 +45,31 @@ function form(
   };
 }
 
-function findByTestId(node: ReactNode, testId: string): ReactElement | null {
-  if (!isValidElement(node)) return null;
-  const element = node as ReactElement<{ children?: ReactNode; 'data-testid'?: string }>;
-  if (element.props['data-testid'] === testId) return element;
-  for (const child of Children.toArray(element.props.children)) {
-    const found = findByTestId(child, testId);
-    if (found) return found;
-  }
-  return null;
-}
-
 /** 静态 HTML 里第 index 颗候选的某个属性值。 */
 function attrAt(html: string, attr: string, index: number): string | null {
-  const pills = html.split('data-testid="settings-site-url-candidate"').slice(1);
-  const pill = pills[index];
-  if (pill === undefined) return null;
-  return new RegExp(`${attr}="([^"]*)"`).exec(pill.slice(0, pill.indexOf('>')))?.[1] ?? null;
+  const tag = html.match(/<div[^>]*role="radio"[^>]*>/g)?.[index];
+  if (tag === undefined) return null;
+  return new RegExp(` ${attr}="([^"]*)"`).exec(tag)?.[1] ?? null;
 }
 
-describe('SiteUrlCandidateOption', () => {
-  test('点选把候选的完整访问地址回传', () => {
-    const picked: string[] = [];
-    const option = SiteUrlCandidateOption({
-      candidate: candidate(),
-      label: 'common.originKind.relay · relay.example',
-      selected: false,
-      onSelect: (accessUrl) => picked.push(accessUrl),
-    });
-    const radio = findByTestId(option, 'settings-site-url-candidate-radio');
-    expect(radio).not.toBeNull();
-    (radio?.props as { onChange: () => void }).onChange();
-    expect(picked).toEqual(['https://relay.example/n/abc']);
-  });
-
-  test('完整地址只进 title 与 sr-only，可见文字仍是「种类 · host」', () => {
-    const html = renderToStaticMarkup(
-      <SiteUrlCandidateOption candidate={candidate()} label="relay · relay.example" selected />
+describe('候选项', () => {
+  const single = (onSelect?: (accessUrl: string) => void) =>
+    renderToStaticMarkup(
+      <SiteUrlCandidates candidates={[candidate()]} currentValue="" onSelect={onSelect} />
     );
+
+  test('单选值是完整访问地址；它只进 title 与 sr-only，可见文字仍是「种类 · host」', () => {
+    const html = single(() => undefined);
+    expect(html).toContain('value="https://relay.example/n/abc"');
     expect(html).toContain('title="https://relay.example/n/abc"');
     expect(html).toContain('class="sr-only">https://relay.example/n/abc<');
-    expect(html).toContain('<span class="truncate">relay · relay.example</span>');
-    expect(html).toContain('checked=""');
+    expect(html).toContain('· relay.example</span><span class="sr-only">');
   });
 
-  test('只读形态不可点：radio 被禁用、胶囊标 aria-disabled', () => {
-    const option = SiteUrlCandidateOption({
-      candidate: candidate(),
-      label: 'l',
-      selected: false,
-    });
-    const pill = findByTestId(option, 'settings-site-url-candidate');
-    expect((pill?.props as { 'aria-disabled'?: boolean })['aria-disabled']).toBe(true);
-    const radio = findByTestId(option, 'settings-site-url-candidate-radio');
-    expect((radio?.props as { disabled?: boolean }).disabled).toBe(true);
+  test('只读形态整组标 aria-readonly，不置灰', () => {
+    expect(single()).toContain('aria-readonly="true"');
+    expect(single()).not.toContain('data-disabled=""');
+    expect(single(() => undefined)).not.toContain('aria-readonly');
   });
 });
 
@@ -117,8 +83,8 @@ describe('SiteUrlCandidates', () => {
       />
     );
     expect(html.split('data-testid="settings-site-url-candidate"').length - 1).toBe(2);
-    expect(attrAt(html, 'data-selected', 0)).toBe('false');
-    expect(attrAt(html, 'data-selected', 1)).toBe('true');
+    expect(attrAt(html, 'aria-checked', 0)).toBe('false');
+    expect(attrAt(html, 'aria-checked', 1)).toBe('true');
   });
 
   test('当前值是自己敲的地址：一个都不选中', () => {
@@ -129,15 +95,15 @@ describe('SiteUrlCandidates', () => {
         onSelect={() => undefined}
       />
     );
-    expect(attrAt(html, 'data-selected', 0)).toBe('false');
-    expect(attrAt(html, 'data-selected', 1)).toBe('false');
+    expect(attrAt(html, 'aria-checked', 0)).toBe('false');
+    expect(attrAt(html, 'aria-checked', 1)).toBe('false');
   });
 
   test('当前值为空：一个都不选中', () => {
     const html = renderToStaticMarkup(
       <SiteUrlCandidates candidates={[candidate()]} currentValue="" onSelect={() => undefined} />
     );
-    expect(attrAt(html, 'data-selected', 0)).toBe('false');
+    expect(attrAt(html, 'aria-checked', 0)).toBe('false');
   });
 
   test('accessUrl 撞车的自建域名胶囊被丢掉，点选其它候选不增加', () => {
@@ -186,11 +152,11 @@ describe('SiteUrlField', () => {
     expect(html).toContain('title="https://relay.example/n/abc"');
     expect(html).not.toContain('truncate">https://');
     // 输入框里已是这条候选，于是它被标为选中。
-    expect(attrAt(html, 'data-selected', 0)).toBe('true');
-    expect(attrAt(html, 'data-selected', 1)).toBe('false');
+    expect(attrAt(html, 'aria-checked', 0)).toBe('true');
+    expect(attrAt(html, 'aria-checked', 1)).toBe('false');
   });
 
-  test('不可编辑：只读输入 + 生效地址被标选中，整组不可点', () => {
+  test('不可编辑：只读输入 + 生效地址被标选中，整组只读', () => {
     const html = renderToStaticMarkup(
       <SiteUrlField
         form={form({
@@ -204,13 +170,12 @@ describe('SiteUrlField', () => {
     expect(html).toContain('data-testid="settings-site-url-readonly"');
     expect(html).toContain('data-testid="settings-site-url-hint"');
     expect(html).toContain('data-testid="settings-site-url-candidates"');
-    expect(html).toContain('aria-disabled="true"');
-    expect(html).toContain('disabled=""');
+    expect(html).toContain('aria-readonly="true"');
     // 生效地址也列出来，并且是选中的那颗。
     expect(html).toContain('data-kind="tunnel"');
     expect(html).toContain('data-kind="relay"');
-    expect(attrAt(html, 'data-selected', 0)).toBe('true');
-    expect(attrAt(html, 'data-selected', 1)).toBe('false');
+    expect(attrAt(html, 'aria-checked', 0)).toBe('true');
+    expect(attrAt(html, 'aria-checked', 1)).toBe('false');
   });
 
   test('没有候选：不出列表', () => {

@@ -2,9 +2,9 @@
 
 import type { TunnelStatusResponse } from '@vibeterm/shared';
 import { Button } from '@vibeterm/ui/button';
+import { Notice } from '@vibeterm/ui/notice';
 import { Loader2, Rocket } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { SetupNotice } from '../nodes/setup/form-parts';
 import {
   EXPOSURE_ACK,
   type ExposureState,
@@ -33,12 +33,12 @@ export function QuickTunnelStep({
   return (
     <div className="space-y-2" data-testid="remote-access-quick">
       {started ? (
-        <SetupNotice tone="success" testId="remote-access-quick-started">
+        <Notice tone="success" testId="remote-access-quick-started">
           <p>{t('settings.remoteAccess.steps.quick.started')}</p>
           <p className="font-mono break-all" data-testid="remote-access-quick-url">
             {status.process.publicUrl}
           </p>
-        </SetupNotice>
+        </Notice>
       ) : starting ? (
         <JobProgress step={job.step} testId="remote-access-quick-progress" />
       ) : (

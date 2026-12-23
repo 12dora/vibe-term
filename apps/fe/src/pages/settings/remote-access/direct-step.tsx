@@ -4,9 +4,9 @@
 // VibeTerm 能做的只有两件事：说清当前有没有登录门，以及在没有时把门装上。
 
 import type { LocalAuthStatus, TunnelStatusResponse } from '@vibeterm/shared';
+import { Notice } from '@vibeterm/ui/notice';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { SetupNotice } from '../nodes/setup/form-parts';
 import { directProtection } from './direct-model';
 import { EnableLocalAuth, LoginProtectionNotice } from './login-protection';
 import { DetailRow } from './step-shell';
@@ -34,12 +34,12 @@ export function DirectStep({
         <EnableLocalAuth localAuth={localAuth} onLocalAuth={onLocalAuth} />
       )}
 
-      <SetupNotice tone="info" testId="remote-access-direct-tls">
+      <Notice tone="info" testId="remote-access-direct-tls">
         <p>{t('settings.remoteAccess.direct.tls.hint')}</p>
         <Link className="text-primary underline-offset-4 hover:underline" to="?tab=nodes">
           {t('settings.remoteAccess.direct.tls.link')}
         </Link>
-      </SetupNotice>
+      </Notice>
 
       <p className="text-xs text-muted-foreground" data-testid="remote-access-direct-caveat">
         {t('settings.remoteAccess.direct.caveat')}

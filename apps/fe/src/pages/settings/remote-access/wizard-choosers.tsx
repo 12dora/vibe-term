@@ -1,8 +1,8 @@
 // 远程访问向导的两张单选卡：连接方式（隧道 / 直接连接）与隧道类型（临时 / 命名）。
 
+import { RadioCard, RadioGroup } from '@vibeterm/ui/radio-group';
 import { Cloud, Server, Zap } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { ChoiceCard } from './choice-card';
 import type { ConnectionPath, WizardMode } from './tunnel-model';
 
 export function PathChooser({
@@ -19,29 +19,29 @@ export function PathChooser({
 }) {
   const { t } = useTranslation();
   return (
-    <div
+    <RadioGroup<ConnectionPath>
       className="grid gap-3 sm:grid-cols-2"
-      role="radiogroup"
+      value={selected}
+      onValueChange={onSelect}
+      disabled={disabled || locked}
       aria-label={t('settings.remoteAccess.steps.path.title')}
       data-testid="remote-access-path-chooser"
     >
-      <ChoiceCard
-        group="path"
+      <RadioCard
         value="tunnel"
-        icon={<Cloud className="size-4" />}
-        selected={selected === 'tunnel'}
-        disabled={disabled || locked}
-        onSelect={onSelect}
+        icon={<Cloud />}
+        title={t('settings.remoteAccess.path.tunnel.title')}
+        description={t('settings.remoteAccess.path.tunnel.description')}
+        data-testid="remote-access-path-tunnel"
       />
-      <ChoiceCard
-        group="path"
+      <RadioCard
         value="direct"
-        icon={<Server className="size-4" />}
-        selected={selected === 'direct'}
-        disabled={disabled || locked}
-        onSelect={onSelect}
+        icon={<Server />}
+        title={t('settings.remoteAccess.path.direct.title')}
+        description={t('settings.remoteAccess.path.direct.description')}
+        data-testid="remote-access-path-direct"
       />
-    </div>
+    </RadioGroup>
   );
 }
 
@@ -59,28 +59,28 @@ export function ModeChooser({
 }) {
   const { t } = useTranslation();
   return (
-    <div
+    <RadioGroup<WizardMode>
       className="grid gap-3 sm:grid-cols-2"
-      role="radiogroup"
+      value={selected}
+      onValueChange={onSelect}
+      disabled={disabled || locked}
       aria-label={t('settings.remoteAccess.steps.mode.title')}
       data-testid="remote-access-mode-chooser"
     >
-      <ChoiceCard
-        group="mode"
+      <RadioCard
         value="quick"
-        icon={<Zap className="size-4" />}
-        selected={selected === 'quick'}
-        disabled={disabled || locked}
-        onSelect={onSelect}
+        icon={<Zap />}
+        title={t('settings.remoteAccess.mode.quick.title')}
+        description={t('settings.remoteAccess.mode.quick.description')}
+        data-testid="remote-access-mode-quick"
       />
-      <ChoiceCard
-        group="mode"
+      <RadioCard
         value="named"
-        icon={<Cloud className="size-4" />}
-        selected={selected === 'named'}
-        disabled={disabled || locked}
-        onSelect={onSelect}
+        icon={<Cloud />}
+        title={t('settings.remoteAccess.mode.named.title')}
+        description={t('settings.remoteAccess.mode.named.description')}
+        data-testid="remote-access-mode-named"
       />
-    </div>
+    </RadioGroup>
   );
 }
