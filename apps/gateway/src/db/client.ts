@@ -13,9 +13,10 @@ export function sqliteCacheSizeKib(profile = getMemoryProfile()): number {
 }
 
 export function applyPragmas(database: Database, profile = getMemoryProfile()): void {
+  // 必须最先设置：切 WAL 要独占锁，另一个进程正在打开同一个库时靠它等待而不是立即报 locked
+  database.run('PRAGMA busy_timeout = 5000');
   database.run('PRAGMA foreign_keys = ON');
   database.run('PRAGMA journal_mode = WAL');
-  database.run('PRAGMA busy_timeout = 5000');
   database.run('PRAGMA synchronous = NORMAL');
   database.run(`PRAGMA cache_size = ${sqliteCacheSizeKib(profile)}`);
   database.run('PRAGMA mmap_size = 0');

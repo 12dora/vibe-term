@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, describe, expect, it } from 'bun:test';
-import { lstatSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -36,6 +36,33 @@ describe('applyPragmas', () => {
       expect(lstatSync(tmpPath).mode & 0o777).toBe(0o600);
     } finally {
       db.close();
+    }
+  });
+
+  it('另一个进程持有独占锁时，切 WAL 等它释放而不是立即报 locked', async () => {
+    const path = `${tmpPath}.locked`;
+    const holder = Bun.spawn({
+      cmd: [
+        process.execPath,
+        '-e',
+        `const { Database } = require('bun:sqlite');
+        const db = new Database(process.argv[1]);
+        db.run('BEGIN EXCLUSIVE');
+        console.log('locked');
+        setTimeout(() => { db.run('COMMIT'); db.close(); }, 200);`,
+        path,
+      ],
+      stdout: 'pipe',
+    });
+    await holder.stdout.getReader().read();
+    const db = new Database(path);
+    try {
+      applyPragmas(db);
+      expect(db.query('PRAGMA journal_mode').get()).toEqual({ journal_mode: 'wal' });
+    } finally {
+      db.close();
+      await holder.exited;
+      for (const suffix of ['', '-wal', '-shm']) rmSync(path + suffix, { force: true });
     }
   });
 

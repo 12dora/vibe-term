@@ -674,13 +674,11 @@ export class UpgradeController {
     if (txnDir) await rm(txnDir, { recursive: true, force: true }).catch(() => {});
     if (!installDir || !version) return;
     const cacheDir = resolveReleaseCacheDir(installDir);
-    // 同一版本可能正被远程升级任务共享下载，取消本机升级不能顺手删掉别人的 .part。
-    if (!isReleaseDownloadInFlight(cacheDir, version)) {
-      await rm(join(cacheDir, `${releaseTarballName(version)}.part`), { force: true }).catch(
-        () => {}
-      );
-    }
+    // 同一版本可能正被远程升级任务共享下载，取消本机升级不能顺手删掉别人的 .part，
+    // 也不能删掉刚改名落位、`.sha256` 还没写的整包。
+    if (isReleaseDownloadInFlight(cacheDir, version)) return;
     const dest = join(cacheDir, releaseTarballName(version));
+    await rm(`${dest}.part`, { force: true }).catch(() => {});
     if (!existsSync(`${dest}.sha256`)) {
       await rm(dest, { force: true }).catch(() => {});
     }

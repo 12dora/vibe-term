@@ -56,6 +56,16 @@ async function putTestManifest(
   expect(result.ok).toBe(true);
 }
 
+async function waitFor(predicate: () => boolean, timeoutMs = 5_000): Promise<void> {
+  const start = Date.now();
+  while (!predicate()) {
+    if (Date.now() - start > timeoutMs) {
+      throw new Error('waitFor timed out');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 const originalFetch = globalThis.fetch;
 const originalCacheDir = process.env.VIBETERM_RELEASE_CACHE_DIR;
 const originalInstallDir = process.env.VIBETERM_INSTALL_DIR;
@@ -648,16 +658,6 @@ describe('staged package', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 
-  async function waitFor(predicate: () => boolean, timeoutMs = 5_000): Promise<void> {
-    const start = Date.now();
-    while (!predicate()) {
-      if (Date.now() - start > timeoutMs) {
-        throw new Error('waitFor timed out');
-      }
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-  }
-
   test('PUT happy path writes tarball, sidecar, and remembers the package', async () => {
     const install = makeInstall();
     const controller = new UpgradeController({ getInstallInfo: () => install });
@@ -1154,10 +1154,9 @@ describe('staged package', () => {
       expectedBytes: bytes.byteLength,
     });
     const stagedDir = join(install.installDir as string, 'staging', 'staged');
-    for (let i = 0; i < 50; i += 1) {
-      if (existsSync(join(stagedDir, `vibeterm-cli-1.2.3.tgz.part-${hex.slice(0, 16)}`))) break;
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
+    const part = join(stagedDir, `vibeterm-cli-1.2.3.tgz.part-${hex.slice(0, 16)}`);
+    // 等首块 8 字节真正落盘：文件先建后写，只看存在会拿到 0 字节的半成品
+    await waitFor(() => existsSync(part) && statSync(part).size === 8);
     const other = new Uint8Array([9, 9, 9]);
     expect(await controller.stagePackage('2.0.0', sha256Hex(other), bytesStream(other))).toEqual({
       ok: false,
@@ -1710,13 +1709,18 @@ describe('UpgradeController.cancel', () => {
     writeFileSync(join(cacheDir, 'junk.txt'), 'not ours');
     const child = new EventEmitter() as EventEmitter & { unref: () => void };
     child.unref = () => undefined;
+    let spawned = false;
     const controller = new UpgradeController({
       getInstallInfo: () => install,
       stageRelease: async () => '/tmp/pkg/bin/vibeterm.js',
-      spawn: () => child as unknown as ChildProcess,
+      spawn: () => {
+        spawned = true;
+        return child as unknown as ChildProcess;
+      },
     });
     expect(controller.start('8.8.8')).toBe(true);
-    await settle();
+    // 清扫全部完成后才会拉起子进程
+    await waitFor(() => spawned);
     expect(existsSync(join(stagedDir, 'vibeterm-cli-1.2.3.tgz.part-deadbeef'))).toBe(false);
     expect(existsSync(txnDir)).toBe(false);
     expect(existsSync(join(cacheDir, 'vibeterm-cli-1.2.3.tgz.part'))).toBe(true);
