@@ -207,7 +207,8 @@ export const en: Record<string, string> = {
   'upgrade.turnExternalNotice': 'external TURN configured; builtin TURN disabled',
   'upgrade.rolledBack': 'Upgrade rolled back to {{version}}: {{error}}',
   'upgrade.preflightFailed': 'Preflight of {{version}} failed: {{error}}',
-  'upgrade.serviceDidNotStop': 'Service did not stop within {{timeout}}ms.',
+  'upgrade.serviceDidNotStop':
+    'Service did not stop within {{timeout}}ms. Another startup item may be running it; check with `vibeterm doctor`.',
   'upgrade.serviceStillRunning': 'the service is still running',
   'upgrade.serviceStillServing':
     'VibeTerm is still running on port {{port}} after the service was stopped, probably under another startup item. The upgrade was aborted and no data was changed. Run `vibeterm doctor` for details.',

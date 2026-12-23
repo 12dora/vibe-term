@@ -215,6 +215,7 @@ describe('control of a system-domain service', () => {
     f.state.sudo = 'cached';
     await uninstallService({ serviceName: 'vibeterm', installDir: f.installDir }, f.system);
     expect(f.mutations()).toEqual([
+      expect.stringMatching(/^sudo -n \S*\/true$/),
       `sudo -n /bin/launchctl bootout ${JOB}`,
       `sudo -n /bin/rm -f ${f.ruleFile}`,
       `sudo -n /bin/rm -f ${f.daemonPlist}`,
@@ -229,6 +230,8 @@ describe('control of a system-domain service', () => {
     ).catch((e) => e);
     expect(String(error.message)).toContain(`sudo launchctl bootout ${JOB}`);
     expect(String(error.message)).toContain(join(f.daemons, 'com.vibeterm.vibeterm.plist'));
+    // 没拿到授权就不停服务
+    expect(f.loaded.has(JOB)).toBe(true);
   });
 });
 

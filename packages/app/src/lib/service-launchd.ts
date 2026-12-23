@@ -29,7 +29,7 @@ import {
   legacyLaunchdPlistPaths,
   localPlistPath,
 } from './service-launchd-plist';
-import { createPrivilegedRuntime, probeNopasswd } from './service-privilege';
+import { authorizeSudo, createPrivilegedRuntime, probeNopasswd } from './service-privilege';
 import type {
   ServiceDeps,
   ServiceIdentityOptions,
@@ -343,6 +343,8 @@ async function uninstallLaunchDaemon(
   const label = launchdLabel(serviceName);
   try {
     if (installDir) await readOwnedDaemonPlist({ serviceName, installDir }, deps);
+    // 免密规则只够停服务、不够删文件：先拿到授权再停，拿不到就让服务照常运行。
+    await authorizeSudo(createPrivilegedRuntime('launchd', deps));
     await bootoutLaunchdJob(label, [], deps);
     await waitForLaunchdUnloaded([label], UNLOAD_TIMEOUT_MS, deps);
     await removeDaemonFiles(serviceName, deps);

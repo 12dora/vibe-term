@@ -229,7 +229,8 @@ export const zhCN: Record<string, string> = {
   'upgrade.turnExternalNotice': '已配置外部 TURN，内置 TURN 未启动',
   'upgrade.rolledBack': '已回滚到 {{version}}：{{error}}',
   'upgrade.preflightFailed': '预启动 {{version}} 失败：{{error}}',
-  'upgrade.serviceDidNotStop': '服务未在 {{timeout}}ms 内退出。',
+  'upgrade.serviceDidNotStop':
+    '服务未在 {{timeout}}ms 内退出，可能由其他启动项管理。请运行 `vibeterm doctor` 查看。',
   'upgrade.serviceStillRunning': '服务仍在运行',
   'upgrade.serviceStillServing':
     '停止服务后，端口 {{port}} 上仍有 VibeTerm 在运行，可能由其他启动项管理。升级已中止，数据未改动。请运行 `vibeterm doctor` 查看。',
