@@ -190,6 +190,8 @@ export const zhCN: Record<string, string> = {
   'upgrade.preflightFailed': '预启动 {{version}} 失败：{{error}}',
   'upgrade.serviceDidNotStop': '服务未在 {{timeout}}ms 内退出。',
   'upgrade.serviceStillRunning': '服务仍在运行',
+  'upgrade.serviceStillServing':
+    '停止服务后，端口 {{port}} 上仍有 VibeTerm 在运行，可能由其他启动项管理。升级已中止，数据未改动。请运行 `vibeterm doctor` 查看。',
   'upgrade.migrationStopFailed':
     '拒绝回退安装迁移：{{dir}} 的服务未停止（{{error}}）。请先停掉它，再执行 `vibeterm upgrade --repair`。',
   'upgrade.migrationRevertBlocked':

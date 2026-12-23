@@ -98,6 +98,15 @@ export async function killPidAndWait(
   }
 }
 
+/** `path` 是命令行里一个完整的参数（前后是空白或结尾），路径自身可以含空格。 */
+function containsArgument(cmdline: string, path: string): boolean {
+  for (let at = cmdline.indexOf(` ${path}`); at !== -1; at = cmdline.indexOf(` ${path}`, at + 1)) {
+    const next = cmdline[at + 1 + path.length];
+    if (next === undefined || /\s/.test(next)) return true;
+  }
+  return false;
+}
+
 export function cmdlineOwnsRuntime(
   cmdline: string | null | undefined,
   runtimePaths: string[]
@@ -117,8 +126,9 @@ export function cmdlineOwnsRuntime(
       // path may not exist yet (legacy layout before convert)
     }
   }
+  // ps 给出的命令行没有引号：macOS 默认装在 `Application Support` 下，按空白切开就再也对不上。
+  if ([...needles].some((path) => containsArgument(cmdline, path))) return true;
   for (const token of tokens.slice(1)) {
-    if (needles.has(token)) return true;
     try {
       if (needles.has(realpathSync(token))) return true;
     } catch {
@@ -238,10 +248,42 @@ export async function isPortBusy(port: number, host = '127.0.0.1'): Promise<bool
   });
 }
 
+/** `/healthz` 应答带 status 与 version 即认为是 VibeTerm。 */
+export async function portServesVibeterm(port: number, host = '127.0.0.1'): Promise<boolean> {
+  const address = host === '0.0.0.0' ? '127.0.0.1' : host === '::' ? '[::1]' : host;
+  try {
+    const res = await fetch(`http://${address}:${port}/healthz`, {
+      signal: AbortSignal.timeout(2_000),
+    });
+    const body = (await res.json()) as { status?: unknown; version?: unknown };
+    return typeof body.status === 'string' && typeof body.version === 'string';
+  } catch {
+    return false;
+  }
+}
+
 export type ServiceReleaseProbes = {
   portBusy?: (port: number, host: string) => Promise<boolean>;
+  /** 占着端口的是不是一个 VibeTerm 网关 */
+  portServesVibeterm?: (port: number, host: string) => Promise<boolean>;
   ownedAlive?: (installDir: string) => boolean;
 };
+
+async function readListenAddress(
+  installDir: string
+): Promise<{ port: number; host: string } | null> {
+  const env = await readEnvFile(join(installDir, 'app.env')).catch(() => null);
+  const port = Number.parseInt(env?.GATEWAY_PORT ?? '', 10);
+  if (!Number.isFinite(port) || port <= 0) return null;
+  return { port, host: env?.VIBETERM_BIND_HOST || '127.0.0.1' };
+}
+
+/** 这个安装的网关是否还活着：pid 对得上，或它的端口仍由 VibeTerm 应答。 */
+export async function installStillServing(installDir: string): Promise<boolean> {
+  if (hasOwnedLivePidFile(installDir)) return true;
+  const listen = await readListenAddress(installDir);
+  return listen !== null && (await portServesVibeterm(listen.port, listen.host));
+}
 
 /** 端口迟迟不放开时最多再等这么久，然后只警告不失败 */
 export const PORT_RELEASE_GRACE_MS = 5_000;
@@ -265,15 +307,20 @@ export async function waitForServiceRelease(opts: {
     t('upgrade.serviceDidNotStop', { timeout: opts.timeoutMs })
   );
 
-  const env = await readEnvFile(join(opts.installDir, 'app.env')).catch(() => null);
-  const port = Number.parseInt(env?.GATEWAY_PORT ?? '', 10);
-  if (!Number.isFinite(port) || port <= 0) return;
-  const host = env?.VIBETERM_BIND_HOST || '127.0.0.1';
+  const listen = await readListenAddress(opts.installDir);
+  if (!listen) return;
+  const { port, host } = listen;
   const portBusy = opts.probes?.portBusy ?? isPortBusy;
   const grace = Math.max(0, Math.min(opts.portGraceMs ?? PORT_RELEASE_GRACE_MS, opts.timeoutMs));
   try {
     await waitUntil(async () => !(await portBusy(port, host)), grace);
   } catch {
+    // pid 文件丢了或对不上时，还在应答的网关就是没停下的自己（例如由别的服务管理器拉着）：
+    // 这时动数据库会把它正用着的文件换掉，必须在此中止。
+    const servesVibeterm = opts.probes?.portServesVibeterm ?? portServesVibeterm;
+    if (await servesVibeterm(port, host)) {
+      throw new Error(t('upgrade.serviceStillServing', { port }));
+    }
     (opts.log ?? console.warn)(
       `[vibeterm] port ${port} is still in use after the service stopped; continuing`
     );

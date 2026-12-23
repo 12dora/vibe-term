@@ -134,6 +134,29 @@ export async function startNewAndCommit(input: {
   );
 }
 
+/** 版本指针和数据库都还没动过时的中止：删掉候选版本与事务目录，日志记为 `aborted`。 */
+export async function abortUntouched(
+  installDir: string,
+  journal: UpgradeJournal,
+  bunPath: string,
+  message: string
+): Promise<void> {
+  await killRecordedCandidate(installDir, journal);
+  await removeCandidateVersion(installDir, journal.toVersion);
+  // 旧布局转换已经用新模板重写过 run.sh：中止前把事务备份还回去，
+  // 否则一次失败的升级会把还在跑 1.x 的安装留在起不来的状态。
+  if (await pathExists(runScriptBackupPath(installDir, journal.txnId))) {
+    await restoreRunScript(installDir, journal.txnId, bunPath).catch(() => null);
+  }
+  await removeTxnDirs(installDir, journal.txnId);
+  await writeJournal(installDir, {
+    ...journal,
+    phase: 'aborted',
+    updatedAt: new Date().toISOString(),
+    error: message,
+  });
+}
+
 export async function stageAndPreflight(
   installDir: string,
   journal: UpgradeJournal,
@@ -162,20 +185,7 @@ export async function stageAndPreflight(
     return await runPreflight(installDir, ctx.toVersion, ctx.bunPath, ctx.txnId, next, deps);
   } catch (error) {
     const message = errorMessage(error);
-    await killRecordedCandidate(installDir, next);
-    await removeCandidateVersion(installDir, ctx.toVersion);
-    // 旧布局转换已经用新模板重写过 run.sh：中止前把事务备份还回去，
-    // 否则一次失败的升级会把还在跑 1.x 的安装留在起不来的状态。
-    if (await pathExists(runScriptBackupPath(installDir, ctx.txnId))) {
-      await restoreRunScript(installDir, ctx.txnId, ctx.bunPath).catch(() => null);
-    }
-    await removeTxnDirs(installDir, ctx.txnId);
-    await writeJournal(installDir, {
-      ...next,
-      phase: 'aborted',
-      updatedAt: new Date().toISOString(),
-      error: message,
-    });
+    await abortUntouched(installDir, next, ctx.bunPath, message);
     throw new Error(t('upgrade.preflightFailed', { version: ctx.toVersion, error: message }));
   }
 }

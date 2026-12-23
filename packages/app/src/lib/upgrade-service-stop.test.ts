@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createManagedServiceControl } from './upgrade-apply';
-import { isPortBusy, waitForServiceRelease } from './upgrade-process';
+import { installStillServing, isPortBusy, waitForServiceRelease } from './upgrade-process';
 
 const tempDirs: string[] = [];
 
@@ -48,9 +48,31 @@ describe('waitForServiceRelease', () => {
       timeoutMs: 5_000,
       portGraceMs: 200,
       log: (message) => warnings.push(message),
-      probes: { ownedAlive: () => false, portBusy: async () => true },
+      probes: {
+        ownedAlive: () => false,
+        portBusy: async () => true,
+        portServesVibeterm: async () => false,
+      },
     });
     expect(warnings.join('\n')).toContain('still in use');
+  });
+
+  test('aborts when VibeTerm itself still answers on the port', async () => {
+    // 由别的服务管理器拉着、pid 文件又对不上：继续下去会换掉它正用着的数据库
+    const server = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch: () => Response.json({ status: 'ok', version: '1.0.0' }),
+    });
+    try {
+      const installDir = await installDirWithPort(server.port ?? 0);
+      expect(await installStillServing(installDir)).toBe(true);
+      await expect(
+        waitForServiceRelease({ installDir, timeoutMs: 2_000, portGraceMs: 100 })
+      ).rejects.toThrow(String(server.port));
+    } finally {
+      await server.stop(true);
+    }
   });
 
   test('fails while the install still owns a live pid', async () => {

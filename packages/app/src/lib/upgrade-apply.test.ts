@@ -1080,10 +1080,14 @@ describe('repairUpgrade stopping and old health', () => {
       )
     ).rejects.toThrow(/stop-failed/);
     const journal = await readJournal(installDir);
-    expect(journal?.phase).toBe('stopping');
+    expect(journal?.phase).toBe('aborted');
     const txnBackup = join(installDir, 'backups', journal?.txnId ?? 'missing');
     expect(await pathExists(join(txnBackup, 'tmex.db'))).toBe(false);
     expect(await readFile(join(installDir, 'data', 'tmex.db'), 'utf8')).toBe('db-bytes');
+    expect(await readCurrentVersion(installDir)).toBe('1.0.0');
+    expect(await pathExists(join(installDir, 'versions', '2.0.0'))).toBe(false);
+    // 旧进程只是退得慢：确认它已经不在，就把旧版本重新拉起来
+    expect(service.starts).toBe(1);
   });
 
   test('1.0.2 managed repair uses status-only health and can roll back', async () => {

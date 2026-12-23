@@ -247,6 +247,14 @@ describe('cmdlineOwnsRuntime', () => {
     expect(cmdlineOwnsRuntime(`bun ${runtime}.bak`, [runtime])).toBe(false);
     expect(cmdlineOwnsRuntime(`bun /tmp/other/server.js ${runtime}x`, [runtime])).toBe(false);
   });
+
+  test('matches an install path that contains spaces (the macOS default)', () => {
+    const runtime = '/Users/alice/Library/Application Support/vibeterm/current/runtime/server.js';
+    expect(cmdlineOwnsRuntime(`/Users/alice/.bun/bin/bun ${runtime}`, [runtime])).toBe(true);
+    expect(cmdlineOwnsRuntime(`bun ${runtime} --flag`, [runtime])).toBe(true);
+    expect(cmdlineOwnsRuntime(`bun ${runtime}.bak`, [runtime])).toBe(false);
+    expect(cmdlineOwnsRuntime(`tail -f ${runtime}`, [runtime])).toBe(false);
+  });
 });
 
 describe('pidFilePath', () => {

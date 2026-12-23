@@ -163,6 +163,8 @@ export const en: Record<string, string> = {
   'upgrade.preflightFailed': 'Preflight of {{version}} failed: {{error}}',
   'upgrade.serviceDidNotStop': 'Service did not stop within {{timeout}}ms.',
   'upgrade.serviceStillRunning': 'the service is still running',
+  'upgrade.serviceStillServing':
+    'VibeTerm is still running on port {{port}} after the service was stopped, probably under another startup item. The upgrade was aborted and no data was changed. Run `vibeterm doctor` for details.',
   'upgrade.migrationStopFailed':
     'Refusing to undo the install migration: the service in {{dir}} did not stop ({{error}}). Stop it, then run `vibeterm upgrade --repair`.',
   'upgrade.migrationRevertBlocked':

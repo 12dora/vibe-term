@@ -11,7 +11,7 @@ import {
   isLegacyLabelVersion,
 } from './upgrade-migrate-dir';
 import { applyPortPlanEnvMigration } from './upgrade-port-env';
-import type { UpgradeServiceControl } from './upgrade-process';
+import { type UpgradeServiceControl, installStillServing, waitUntil } from './upgrade-process';
 import { backupRunScript } from './upgrade-run-script';
 import {
   type UpgradeJournal,
@@ -42,6 +42,7 @@ import {
   allocateEphemeralPort,
 } from './upgrade-txn-preflight';
 import {
+  abortUntouched,
   backupAndSwitch,
   deployPackageToVersionDir,
   stageAndPreflight,
@@ -53,6 +54,9 @@ export type { CandidateHandle, CandidateRunner };
 export { STOP_TIMEOUT_MS };
 export { cleanupTxn, commitSuccess, killRecordedCandidate, removeCandidateVersion, rollbackToOld };
 export { deployPackageToVersionDir };
+
+/** 停服超时后再给旧进程这么久退出 */
+const RESUME_WAIT_MS = 10_000;
 
 export type UpgradeApplyDeps = {
   log?: (message: string) => void;
@@ -135,6 +139,25 @@ function restoreServiceControl(
 }
 
 /** 失败收尾：先把可能已经搬走的安装目录还原，再决定要不要回滚版本。 */
+/**
+ * 停服没成功就中止：版本和数据库都没动过，只要让旧服务继续跑。
+ * 旧进程还活着说明有人在管它，不再插手；已经退出（只是超过了等待时间）才重新拉起。
+ */
+async function resumeOldService(state: TxnState, ctx: TxnContext): Promise<void> {
+  const exited = await waitUntil(
+    async () => !(await installStillServing(state.installDir)),
+    RESUME_WAIT_MS
+  )
+    .then(() => true)
+    .catch(() => false);
+  if (!exited) return;
+  try {
+    await state.service.start();
+  } catch (error) {
+    ctx.log(`failed to start the previous version again: ${errorMessage(error)}`);
+  }
+}
+
 async function handleTxnFailure(input: {
   state: TxnState;
   journal: UpgradeJournal;
@@ -175,7 +198,13 @@ async function handleTxnFailure(input: {
     state.migration = null;
   }
   await restoreEnvFile(state.installDir, ctx.txnId).catch(() => null);
-  if (!needsRollback) return;
+  if (!needsRollback) {
+    if (latest.phase === 'stopping') {
+      await resumeOldService(state, ctx);
+      await abortUntouched(state.installDir, latest, ctx.bunPath, errorMessage(input.error));
+    }
+    return;
+  }
   // 迁移分支已经重建成旧 label 的控制器（还带着要拆掉的新服务名），别再覆盖它。
   const service = migration ? state.service : restoreServiceControl(state, latest, deps, ctx);
   await rollbackToOld(
