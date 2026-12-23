@@ -1,20 +1,10 @@
-// HTTPS 区块内部共用的展示件：通用原语取自 settings/components，这里只留本区块特有的排版差异。
+// HTTPS 区块内部共用的展示件。
 
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { useTranslation } from 'react-i18next';
-import {
-  FormField,
-  type FormFieldProps,
-  InfoRow as InfoRowBase,
-  type InfoRowProps,
-} from '../../components/form-primitives';
+import { InfoRow as InfoRowBase, type InfoRowProps } from '../../components/form-primitives';
 import { CopyableValue } from '../copy-feedback';
-
-export { Notice, type NoticeTone } from '../../components/form-primitives';
-
-export function Field(props: Omit<FormFieldProps, 'spacing'>) {
-  return <FormField {...props} spacing="tight" />;
-}
 
 export function InfoRow(props: Omit<InfoRowProps, 'labelWidth'>) {
   return <InfoRowBase {...props} labelWidth="wide" />;
@@ -43,7 +33,7 @@ export function ListenerFields({
   const { t } = useTranslation();
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      <Field
+      <FormField
         id={`${idPrefix}-port`}
         label={t('nodes.https.port')}
         hint={t('nodes.https.portHint')}
@@ -57,8 +47,8 @@ export function ListenerFields({
           disabled={disabled}
           onChange={(event) => onPortChange(event.target.value)}
         />
-      </Field>
-      <Field
+      </FormField>
+      <FormField
         id={`${idPrefix}-bind-host`}
         label={t('nodes.https.bindHost')}
         hint={t('nodes.https.bindHostHint')}
@@ -71,7 +61,7 @@ export function ListenerFields({
           disabled={disabled}
           onChange={(event) => onBindHostChange(event.target.value)}
         />
-      </Field>
+      </FormField>
     </div>
   );
 }

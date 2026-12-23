@@ -47,7 +47,7 @@ describe('NodeNameField', () => {
     const html = renderToStaticMarkup(
       <NodeNameField id="setup-node-name" value="studio" onChange={() => {}} />
     );
-    expect(html).toContain('id="setup-node-name"');
+    expect(html).toContain('data-testid="setup-node-name"');
     expect(html).toContain('value="studio"');
     expect(html).toContain('nodes.setup.fields.nameHint');
     expect(html).not.toContain('data-testid="setup-node-name-error"');
@@ -82,10 +82,10 @@ describe('AccountCredentialFields', () => {
         onChange={() => {}}
       />
     );
-    expect(html).toContain('id="setup-username"');
+    expect(html).toContain('data-testid="setup-username"');
     expect(html).toContain('value="alice"');
-    expect(html).toContain('id="setup-password"');
-    expect(html).toContain('id="setup-confirm-password"');
+    expect(html).toContain('data-testid="setup-password"');
+    expect(html).toContain('data-testid="setup-confirm-password"');
     expect(html).toContain('data-testid="setup-password-generate"');
   });
 

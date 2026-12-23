@@ -375,7 +375,7 @@ describe('中继提醒的次序与内容', () => {
   test('令牌失效时不再补一条更笼统的「未挂载」', () => {
     const notices = relayNotices({ ...idle, kicked: true, writable: false });
     expect(notices.map((notice) => notice.kind)).toEqual(['kicked']);
-    expect(notices[0]?.tone).toBe('danger');
+    expect(notices[0]?.tone).toBe('error');
   });
 });
 

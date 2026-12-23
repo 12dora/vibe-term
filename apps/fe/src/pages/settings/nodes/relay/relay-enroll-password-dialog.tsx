@@ -9,6 +9,7 @@ import {
   relayErrorCode,
 } from '@vibeterm/api-client/relay/tenant-api';
 import { Button } from '@vibeterm/ui/button';
+import { Checkbox } from '@vibeterm/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -17,12 +18,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@vibeterm/ui/dialog';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
+import { Notice } from '@vibeterm/ui/notice';
 import { Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { FormField, Notice } from '../../components/form-primitives';
 
 export const ENROLL_PASSWORD_MIN_LENGTH = 8;
 
@@ -159,7 +161,6 @@ function CurrentPasswordField({
       id="nodes-relay-enroll-password-current"
       label={t('relay.tenant.enrollPassword.current')}
       hint={t('relay.tenant.enrollPassword.currentHint')}
-      spacing="tight"
     >
       <Input
         id="nodes-relay-enroll-password-current"
@@ -192,13 +193,12 @@ function EnrollPasswordCheck({
   const { t } = useTranslation();
   return (
     <label className="flex cursor-pointer items-start gap-2 text-xs" htmlFor={id}>
-      <input
+      <Checkbox
         id={id}
-        type="checkbox"
-        className="mt-0.5 accent-primary"
+        className="mt-0.5"
         checked={checked}
         disabled={disabled}
-        onChange={(event) => onChange(event.target.checked)}
+        onCheckedChange={(next) => onChange(next === true)}
         data-testid={id}
       />
       <span className="flex min-w-0 flex-col gap-0.5">
@@ -236,7 +236,6 @@ export function RelayEnrollPasswordDialogBody({
         id="nodes-relay-enroll-password-next"
         label={t('relay.tenant.enrollPassword.next')}
         hint={t('relay.tenant.enrollPassword.nextHint')}
-        spacing="tight"
       >
         <PasswordFieldWithGenerate
           id="nodes-relay-enroll-password-next"
@@ -339,16 +338,8 @@ export function RelayEnrollPasswordDialog({
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!busy) onOpenChange(next);
-      }}
-    >
-      <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
-        data-testid="nodes-relay-enroll-password-dialog"
-      >
+    <Dialog open={open} busy={busy} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md" data-testid="nodes-relay-enroll-password-dialog">
         <DialogHeader>
           <DialogTitle>{t('relay.tenant.enrollPassword.title')}</DialogTitle>
           <DialogDescription>{t('relay.tenant.enrollPassword.description')}</DialogDescription>

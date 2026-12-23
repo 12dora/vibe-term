@@ -5,7 +5,9 @@
 
 import { type ApiClient, defaultApiClient } from '@vibeterm/api-client';
 import type { LocalStatusResponse, SetupRelayJoinResponse } from '@vibeterm/api-client/local/types';
+import { Button } from '@vibeterm/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@vibeterm/ui/card';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,7 +16,6 @@ import { currentHostname, navigateToLogin } from './browser-location';
 import {
   AddressProbeNotice,
   DirectEnableSwitch,
-  FormField,
   NodeNameField,
   RestartPanel,
   ResultRow,
@@ -183,12 +184,12 @@ function JoinRelayFields({
       >
         <Input
           id="setup-relay-url"
+          data-testid="setup-relay-url"
           value={values.relayUrl}
           onChange={(event) => onChange({ relayUrl: event.target.value })}
           onBlur={onProbe}
           placeholder={t('nodes.setup.fields.relayUrlPlaceholder')}
           autoComplete="url"
-          className="min-h-10"
         />
       </FormField>
 
@@ -205,7 +206,7 @@ function JoinRelayFields({
           value={values.tenantId}
           onChange={(event) => onChange({ tenantId: event.target.value })}
           spellCheck={false}
-          className="min-h-10 font-mono"
+          className="font-mono"
           data-testid="setup-relay-tenant-id-input"
         />
       </FormField>
@@ -222,7 +223,6 @@ function JoinRelayFields({
           value={values.password}
           onChange={(event) => onChange({ password: event.target.value })}
           autoComplete="current-password"
-          className="min-h-10"
           data-testid="setup-relay-join-password-input"
         />
       </FormField>
@@ -235,14 +235,17 @@ function JoinRelayFields({
       />
 
       <div className="space-y-2">
-        <button
+        <Button
           type="button"
-          className="text-xs text-primary underline underline-offset-2"
+          variant="link"
+          size="xs"
+          className="px-0 underline"
+          aria-expanded={advanced}
           onClick={() => setAdvanced((previous) => !previous)}
           data-testid="setup-relay-advanced-toggle"
         >
           {t(advanced ? 'nodes.setup.joinRelay.hideAdvanced' : 'nodes.setup.joinRelay.advanced')}
-        </button>
+        </Button>
         {advanced && (
           <FormField
             id="setup-relay-ca-fingerprint"
@@ -255,7 +258,7 @@ function JoinRelayFields({
               value={values.caFingerprint}
               onChange={(event) => onChange({ caFingerprint: event.target.value })}
               spellCheck={false}
-              className="min-h-10 font-mono"
+              className="font-mono"
               data-testid="setup-relay-ca-fingerprint-input"
             />
           </FormField>

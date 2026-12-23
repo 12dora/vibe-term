@@ -16,6 +16,7 @@ import { Badge } from '@vibeterm/ui/badge';
 import { Button } from '@vibeterm/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@vibeterm/ui/card';
 import { ConfirmDialog } from '@vibeterm/ui/confirm-dialog';
+import { Notice } from '@vibeterm/ui/notice';
 import { Loader2, RotateCcw, Save } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,7 +25,7 @@ import { useRestartGateway } from '../restart/use-restart-now';
 import { AcmePanel } from './acme-panel';
 import { ExternalPanel } from './external-panel';
 import { ModeChooser } from './mode-chooser';
-import { CopyableCode, InfoRow, Notice } from './parts';
+import { CopyableCode, InfoRow } from './parts';
 import { SelfSignedPanel } from './selfsigned-panel';
 import { describeTlsError } from './tls-errors';
 import { daysUntil, defaultSans, formatTimestamp } from './tls-form';
@@ -205,23 +206,25 @@ function HttpsBody({
       <StatusHeader status={status} />
 
       {status.restartRequired && (
-        <div
-          className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-500/10 p-2 text-xs text-amber-600 dark:text-amber-400"
-          data-testid="https-restart-required"
+        <Notice
+          tone="warning"
+          testId="https-restart-required"
+          action={
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={restartWaiting}
+              onClick={onRestart}
+              data-testid="https-restart-now"
+            >
+              {restartWaiting ? <Loader2 className="animate-spin" /> : <RotateCcw />}
+              {t('nodes.https.restartNow')}
+            </Button>
+          }
         >
-          <span>{restartLabel}</span>
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            disabled={restartWaiting}
-            onClick={onRestart}
-            data-testid="https-restart-now"
-          >
-            {restartWaiting ? <Loader2 className="animate-spin" /> : <RotateCcw />}
-            {t('nodes.https.restartNow')}
-          </Button>
-        </div>
+          {restartLabel}
+        </Notice>
       )}
 
       <ModeChooser selected={mode} active={status.mode} disabled={busy} onSelect={onSelectMode} />
@@ -232,7 +235,7 @@ function HttpsBody({
           <div className="flex justify-end">
             <Button
               type="button"
-              size="sm"
+              className="w-full sm:w-auto"
               disabled={busy}
               onClick={() => onSave({ mode: 'none' })}
               data-testid="https-none-save"

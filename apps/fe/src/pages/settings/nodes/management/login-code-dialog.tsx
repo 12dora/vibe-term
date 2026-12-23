@@ -257,17 +257,14 @@ export function LoginCodeDialog({ selection, onClose, loadModule }: LoginCodeDia
   return (
     <Dialog
       open
-      // 生成中不可关；结果页命令只显示一次，点遮罩不算关闭，只能点「完成」或 Esc / ×。
-      disablePointerDismissal={busy || inResult}
+      busy={busy}
+      // 结果页命令只显示一次，点遮罩不算关闭，只能点「完成」或 Esc / ×。
+      disablePointerDismissal={inResult}
       onOpenChange={(next) => {
-        if (!next && !busy) close();
+        if (!next) close();
       }}
     >
-      <DialogContent
-        showCloseButton={!busy}
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
-        data-testid="login-code-dialog"
-      >
+      <DialogContent className="sm:max-w-md" data-testid="login-code-dialog">
         <DialogHeader>
           <DialogTitle>{t(`${NS}.title`)}</DialogTitle>
           {!inResult && <DialogDescription>{t(`${NS}.description`)}</DialogDescription>}

@@ -4,11 +4,11 @@
 
 import type { TlsStatusResponse } from '@vibeterm/api-client/local/tls-types';
 import { Button } from '@vibeterm/ui/button';
+import { Notice } from '@vibeterm/ui/notice';
 import { Switch } from '@vibeterm/ui/switch';
 import { Loader2, Save } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Notice } from './parts';
 
 export function ExternalPanel({
   status,
@@ -63,7 +63,7 @@ export function ExternalPanel({
       <div className="flex justify-end">
         <Button
           type="button"
-          size="sm"
+          className="w-full sm:w-auto"
           disabled={busy}
           onClick={() => onSave(trustProxy)}
           data-testid="https-external-save"

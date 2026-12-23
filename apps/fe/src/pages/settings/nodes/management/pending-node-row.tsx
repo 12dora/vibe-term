@@ -31,7 +31,9 @@ export function PendingNodeRow({ row, ...deps }: { row: NodeRow } & NodeActionDe
         <Checkbox checked={false} disabled aria-label={row.name} />
       </td>
       <Td>
-        <span className="truncate font-medium">{row.name}</span>
+        <span className="truncate font-medium" title={row.name}>
+          {row.name}
+        </span>
       </Td>
       <Td>
         <span
@@ -89,7 +91,9 @@ export function PendingNodeCard({ row }: { row: NodeRow }) {
     <RecordCard testId={`nodes-row-${row.id}`}>
       <div className="flex items-start gap-2">
         <Checkbox className="mt-0.5" checked={false} disabled aria-label={row.name} />
-        <span className="min-w-0 flex-1 truncate font-medium">{row.name}</span>
+        <span className="min-w-0 flex-1 truncate font-medium" title={row.name}>
+          {row.name}
+        </span>
       </div>
       <RecordCardMeta>
         <span

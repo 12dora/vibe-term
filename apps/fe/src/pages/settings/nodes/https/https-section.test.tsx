@@ -71,11 +71,11 @@ function render(props: { hostname?: string | null } = {}): string {
   );
 }
 
-/** 只看标签自身的 `disabled=""`：class 里的 `disabled:` 变体前缀不算数。 */
+/** 只看标签自身的 `disabled=""` / `data-disabled=""`：class 里的变体前缀不算数。 */
 function isDisabled(html: string, testId: string): boolean {
   const tag = new RegExp(`<[a-z]+[^>]*data-testid="${testId}"[^>]*>`).exec(html);
   if (!tag) throw new Error(`missing element: ${testId}`);
-  return / disabled=""/.test(tag[0]);
+  return / (data-)?disabled=""/.test(tag[0]);
 }
 
 beforeEach(() => {
@@ -307,7 +307,7 @@ describe('HttpsSection 变更串行化', () => {
     expect(isDisabled(html, 'https-acme-renew')).toBe(true);
     expect(isDisabled(html, 'https-acme-save')).toBe(true);
     expect(isDisabled(html, 'https-acme-domain')).toBe(true);
-    expect(isDisabled(html, 'https-mode-none-input')).toBe(true);
+    expect(isDisabled(html, 'https-mode-none')).toBe(true);
   });
 
   test('续签在途时保存按钮禁用', () => {
@@ -323,7 +323,7 @@ describe('HttpsSection 变更串行化', () => {
     const html = render();
     expect(isDisabled(html, 'https-acme-save')).toBe(false);
     expect(isDisabled(html, 'https-acme-renew')).toBe(false);
-    expect(isDisabled(html, 'https-mode-none-input')).toBe(false);
+    expect(isDisabled(html, 'https-mode-none')).toBe(false);
   });
 
   test('ACME 后台签发期间模式选择与表单全部禁用', () => {
@@ -331,7 +331,7 @@ describe('HttpsSection 变更串行化', () => {
     const html = render();
     expect(isDisabled(html, 'https-acme-save')).toBe(true);
     expect(isDisabled(html, 'https-acme-renew')).toBe(true);
-    expect(isDisabled(html, 'https-mode-selfsigned-input')).toBe(true);
+    expect(isDisabled(html, 'https-mode-selfsigned')).toBe(true);
   });
 
   test('未确认时不渲染停监听对话框', () => {

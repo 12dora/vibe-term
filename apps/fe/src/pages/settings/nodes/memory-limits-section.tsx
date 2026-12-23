@@ -9,11 +9,11 @@ import {
 } from '@vibeterm/api-client';
 import { type WindowMemorySettings, errorMessage } from '@vibeterm/shared';
 import { Button } from '@vibeterm/ui/button';
+import { Notice } from '@vibeterm/ui/notice';
 import { Loader2, Save } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { Notice } from '../components/form-primitives';
 import { MemoryLimitsFields } from './management/memory-limits-fields';
 import {
   type MemoryLimitsDraft,
@@ -132,7 +132,6 @@ export function MemoryLimitsSection({ api = defaultMemoryLimitsApi }: { api?: Me
       <div className="flex justify-end pt-1">
         <Button
           type="button"
-          variant="secondary"
           disabled={saving}
           onClick={() => void save()}
           data-testid="memory-limits-save"

@@ -14,10 +14,11 @@ import type {
   SetupRelayRole,
 } from '@vibeterm/api-client/local/types';
 import { Card, CardContent, CardHeader } from '@vibeterm/ui/card';
+import { Notice } from '@vibeterm/ui/notice';
 import { Loader2 } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Notice, NoticeAction } from './card-parts';
+import { NoticeAction } from './card-parts';
 import {
   type DirectApi,
   RemoveConfirm,
@@ -196,7 +197,7 @@ export function LocalMachineCard({
       <CardContent className="flex flex-col gap-5">
         {error && !loginRequired && (
           <Notice
-            tone="danger"
+            tone="error"
             testId="local-machine-error"
             action={
               <NoticeAction

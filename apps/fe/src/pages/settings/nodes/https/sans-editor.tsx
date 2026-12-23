@@ -1,11 +1,11 @@
 // SAN 列表编辑：证书只对列表里的名字有效，浏览器访问其它名字仍然会报证书错误。
 
 import { Button } from '@vibeterm/ui/button';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { Plus, X } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Field } from './parts';
 import { isValidSan, parseSansInput } from './tls-form';
 
 export function SansEditor({
@@ -30,7 +30,7 @@ export function SansEditor({
   }, [draft, onChange, sans]);
 
   return (
-    <Field
+    <FormField
       id="https-sans"
       label={t('nodes.https.selfsigned.sans')}
       hint={t('nodes.https.selfsigned.sansHint')}
@@ -84,7 +84,6 @@ export function SansEditor({
         />
         <Button
           type="button"
-          size="sm"
           variant="outline"
           disabled={disabled || !draft.trim()}
           onClick={add}
@@ -94,6 +93,6 @@ export function SansEditor({
           {t('nodes.https.selfsigned.sansAdd')}
         </Button>
       </div>
-    </Field>
+    </FormField>
   );
 }

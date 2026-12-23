@@ -19,10 +19,11 @@ import type {
   RelayTenantApi,
 } from '@vibeterm/api-client/relay/tenant-api';
 import { defaultRelayTenantApi } from '@vibeterm/api-client/relay/tenant-api';
+import { Notice } from '@vibeterm/ui/notice';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { Notice, NoticeAction } from '../card-parts';
+import { NoticeAction } from '../card-parts';
 import { relayErrorText } from './use-relay-actions';
 
 /** 名单里前几台的显示名；只有 node id 的取前 8 位，整串 hex 摆在提示里没人读得下去。 */

@@ -114,14 +114,16 @@ function RelayRow({
     <RelayRowShell relay={relay} host={host}>
       {selectable && !relay.attached ? (
         <span className="flex w-fit items-center gap-2">
-          <button
+          <Button
             type="button"
-            className="flex w-fit items-center gap-2 rounded-md py-0.5 text-left transition-opacity duration-(--vibeterm-motion-fast) hover:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none"
+            variant="link"
+            size="xs"
+            className="h-auto gap-2 px-0 py-0.5 font-normal text-inherit transition-opacity hover:no-underline hover:opacity-70"
             onClick={() => onSelect?.(relay)}
             data-testid={`nodes-relay-switch-${host}`}
           >
             {line}
-          </button>
+          </Button>
           {more}
         </span>
       ) : (
@@ -289,6 +291,7 @@ function RelayHost({ host, current }: { host: string; current: boolean }) {
   return (
     <span
       className={cn('min-w-0 truncate font-mono', current && 'font-medium text-foreground')}
+      title={host}
       data-testid={`nodes-relay-host-${host}`}
     >
       {host}

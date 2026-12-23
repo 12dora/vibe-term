@@ -6,6 +6,7 @@
 
 import { pickSuggestedPort } from '@vibeterm/shared/net';
 import { Input } from '@vibeterm/ui/input';
+import { RadioGroup, RadioPill } from '@vibeterm/ui/radio-group';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { readAddressPort, replaceAddressPort, splitAddress } from './address-probe';
@@ -104,41 +105,59 @@ export function PortPicker({ url, onChange, suggestedPort, idPrefix }: PortPicke
     onChange(change.url, change.error);
   }
 
+  const labelId = `${idPrefix}-port-label`;
+  const messageId = `${idPrefix}-port-message`;
   return (
     <div className="space-y-2">
-      <span className="block text-sm font-medium">{t('nodes.setup.fields.publicPort')}</span>
-      <div className="flex flex-wrap gap-2" role="radiogroup" data-testid={`${idPrefix}-port-mode`}>
+      <span id={labelId} className="block text-sm font-medium">
+        {t('nodes.setup.fields.publicPort')}
+      </span>
+      <RadioGroup<PortMode>
+        className="flex flex-wrap gap-2"
+        value={mode}
+        onValueChange={select}
+        disabled={disabled}
+        aria-labelledby={labelId}
+        data-testid={`${idPrefix}-port-mode`}
+      >
         {MODES.map((option) => (
-          <PortModeOption
+          <RadioPill
             key={option}
-            idPrefix={idPrefix}
-            option={option}
-            selected={mode === option}
-            disabled={disabled}
-            label={modeLabel(t, option, suggested)}
-            onSelect={() => select(option)}
-          />
+            value={option}
+            data-testid={`${idPrefix}-port-${option}`}
+            data-selected={mode === option ? 'true' : 'false'}
+          >
+            {modeLabel(t, option, suggested)}
+          </RadioPill>
         ))}
-      </div>
+      </RadioGroup>
       {mode === 'custom' && (
         <Input
           id={`${idPrefix}-port-custom`}
           data-testid={`${idPrefix}-port-custom`}
           inputMode="numeric"
           aria-label={t('nodes.setup.fields.publicPortValue')}
+          aria-invalid={draftError && !disabled ? true : undefined}
+          aria-describedby={messageId}
           value={draft}
           disabled={disabled}
           placeholder="1-65535"
-          className="min-h-10 max-w-40"
+          className="max-w-40"
           onChange={(event) => setCustom(event.target.value)}
         />
       )}
       {draftError && !disabled ? (
-        <p className="text-xs text-destructive" data-testid={`${idPrefix}-port-error`}>
+        <p
+          id={messageId}
+          className="text-xs text-destructive"
+          data-testid={`${idPrefix}-port-error`}
+        >
           {t(draftError)}
         </p>
       ) : (
-        <p className="text-xs text-muted-foreground">{t('nodes.setup.fields.publicPortHint')}</p>
+        <p id={messageId} className="text-xs text-muted-foreground">
+          {t('nodes.setup.fields.publicPortHint')}
+        </p>
       )}
     </div>
   );
@@ -154,40 +173,4 @@ function modeLabel(
     return t('nodes.setup.fields.publicPortSuggested', { port: suggested });
   }
   return t('nodes.setup.fields.publicPortCustom');
-}
-
-function PortModeOption({
-  idPrefix,
-  option,
-  selected,
-  disabled,
-  label,
-  onSelect,
-}: {
-  idPrefix: string;
-  option: PortMode;
-  selected: boolean;
-  disabled: boolean;
-  label: string;
-  onSelect: () => void;
-}) {
-  return (
-    <label
-      data-testid={`${idPrefix}-port-${option}`}
-      data-selected={selected ? 'true' : 'false'}
-      className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs ring-1 transition-colors ${
-        selected ? 'bg-primary/5 ring-primary' : 'bg-card ring-foreground/10 hover:bg-muted/50'
-      } ${disabled ? 'pointer-events-none opacity-50' : ''}`}
-    >
-      <input
-        type="radio"
-        name={`${idPrefix}-port-mode`}
-        className="sr-only"
-        checked={selected}
-        disabled={disabled}
-        onChange={onSelect}
-      />
-      {label}
-    </label>
-  );
 }

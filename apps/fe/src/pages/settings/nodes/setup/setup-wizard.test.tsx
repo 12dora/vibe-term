@@ -10,7 +10,6 @@ const { renderToStaticMarkup } = await import('react-dom/server');
 const { SetupWizard } = await import('./setup-wizard');
 const { BecomeRelayForm } = await import('./become-relay-form');
 const { JoinRelayForm } = await import('./join-relay-form');
-const { FormField } = await import('./form-parts');
 
 function status(overrides: Partial<LocalStatusResponse> = {}): LocalStatusResponse {
   return {
@@ -72,7 +71,7 @@ describe('SetupWizard', () => {
     );
     expect(html).toContain('data-testid="setup-become-relay-form"');
     expect(html).toContain('data-testid="setup-path-become-relay" data-selected="true"');
-    expect(html).toContain('id="setup-relay-username"');
+    expect(html).toContain('data-testid="setup-relay-username"');
     expect(html).not.toContain('data-testid="setup-relay-pure-notice"');
   });
 
@@ -86,19 +85,19 @@ describe('SetupWizard', () => {
       />
     );
     expect(html).toContain('data-testid="setup-relay-pure-notice"');
-    expect(html).not.toContain('id="setup-relay-username"');
+    expect(html).not.toContain('data-testid="setup-relay-username"');
   });
 });
 
 describe('BecomeRelayForm', () => {
   test('默认中继兼节点：口令字段带生成按钮，账号三件与直连开关都在', () => {
     const html = renderToStaticMarkup(<BecomeRelayForm localStatus={status()} origin={null} />);
-    expect(html).toContain('id="setup-relay-public-url"');
+    expect(html).toContain('data-testid="setup-relay-public-url"');
     expect(html).toContain('data-testid="setup-relay-password-generate"');
     expect(html).toContain('data-testid="setup-relay-also-node"');
-    expect(html).toContain('id="setup-relay-username"');
+    expect(html).toContain('data-testid="setup-relay-username"');
     expect(html).toContain('data-testid="setup-relay-account-password-generate"');
-    expect(html).toContain('id="setup-relay-confirm-password"');
+    expect(html).toContain('data-testid="setup-relay-confirm-password"');
     expect(html).toContain('data-testid="setup-relay-direct-enable"');
     expect(html).toContain('data-testid="setup-become-relay-submit"');
     expect(html).not.toContain('data-testid="setup-relay-pure-notice"');
@@ -110,8 +109,8 @@ describe('BecomeRelayForm', () => {
     );
     expect(html).toContain('data-testid="setup-relay-pure-notice"');
     expect(html).toContain('nodes.setup.becomeRelay.pureNotice');
-    expect(html).not.toContain('id="setup-relay-username"');
-    expect(html).not.toContain('id="setup-relay-confirm-password"');
+    expect(html).not.toContain('data-testid="setup-relay-username"');
+    expect(html).not.toContain('data-testid="setup-relay-confirm-password"');
   });
 
   test('纯中继的确认框默认关着，提交时才弹', () => {
@@ -144,7 +143,7 @@ describe('JoinRelayForm', () => {
   test('四个必填字段与提交按钮；CA 指纹收在高级里，默认不渲染', () => {
     const html = renderToStaticMarkup(<JoinRelayForm localStatus={status()} hostname="studio" />);
     expect(html).toContain('data-testid="setup-join-relay-form"');
-    expect(html).toContain('id="setup-relay-url"');
+    expect(html).toContain('data-testid="setup-relay-url"');
     expect(html).toContain('data-testid="setup-relay-tenant-id-input"');
     expect(html).toContain('data-testid="setup-relay-join-password-input"');
     expect(html).toContain('value="studio"');
@@ -157,33 +156,5 @@ describe('JoinRelayForm', () => {
   test('直连提示用中继版文案', () => {
     const html = renderToStaticMarkup(<JoinRelayForm localStatus={status()} hostname="studio" />);
     expect(html).toContain('nodes.setup.fields.directEnableRelayHint');
-  });
-});
-
-describe('FormField', () => {
-  test('有错误时渲染错误行并隐藏提示', () => {
-    const html = renderToStaticMarkup(
-      <FormField
-        id="setup-username"
-        label="label"
-        hint="hint text"
-        error="nodes.setup.errors.invalid_username"
-      >
-        <input id="setup-username" />
-      </FormField>
-    );
-    expect(html).toContain('data-testid="setup-username-error"');
-    expect(html).toContain('nodes.setup.errors.invalid_username');
-    expect(html).not.toContain('hint text');
-  });
-
-  test('无错误时只渲染提示', () => {
-    const html = renderToStaticMarkup(
-      <FormField id="setup-username" label="label" hint="hint text">
-        <input id="setup-username" />
-      </FormField>
-    );
-    expect(html).toContain('hint text');
-    expect(html).not.toContain('data-testid="setup-username-error"');
   });
 });

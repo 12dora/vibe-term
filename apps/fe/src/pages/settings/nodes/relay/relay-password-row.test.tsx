@@ -172,8 +172,9 @@ describe('RelayPasswordRow', () => {
       />
     );
     expect(html).toContain('data-testid="nodes-relay-enroll-password-relay"');
+    // 选项列表在弹层里，静态渲染只有触发器上的当前值。
     expect(html).toContain('sh.example.com:8443');
-    expect(html).toContain('tokyo.example.com:8443');
+    expect(html).not.toContain('tokyo.example.com:8443');
     expect(html).toContain(ENROLL_PASSWORD_MASK);
   });
 });

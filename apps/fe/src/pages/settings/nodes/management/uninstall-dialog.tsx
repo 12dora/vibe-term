@@ -40,7 +40,7 @@ export function UninstallDialog({ uninstall }: { uninstall: NodeUninstallControl
     <ConfirmDialog
       open
       onOpenChange={(next) => {
-        if (!next && !running) uninstall.dismiss();
+        if (!next) uninstall.dismiss();
       }}
       title={t('nodes.uninstall.confirmTitle')}
       cancelLabel={t('nodes.uninstall.cancel')}

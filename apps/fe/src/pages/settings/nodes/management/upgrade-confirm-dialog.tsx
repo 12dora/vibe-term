@@ -72,7 +72,11 @@ export function UpgradeConfirmDialog({ upgrade }: { upgrade: NodeUpgradeControll
           data-testid="nodes-upgrade-confirm-targets"
         >
           {copy.targets.map((target) => (
-            <span key={target.id} className="block truncate font-medium text-foreground">
+            <span
+              key={target.id}
+              className="block truncate font-medium text-foreground"
+              title={target.name}
+            >
               {target.name}
             </span>
           ))}

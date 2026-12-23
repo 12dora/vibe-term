@@ -5,7 +5,6 @@
 // 逐条链路仍按延迟自己挑路——文案因此另走一套，不能再说「改为经此中继连接」。
 
 import { ConfirmDialog } from '@vibeterm/ui/confirm-dialog';
-import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { relayLabel } from './relay-rows';
 import type { RelaySwitchController } from './use-relay-switch';
@@ -56,22 +55,15 @@ export function RelaySwitchDialog({
     <ConfirmDialog
       open
       onOpenChange={(next: boolean) => {
-        // 在途期间 `dismiss` 自己会拒；这里同样不放行，Esc / 点外面都关不掉。
         if (!next) controller.dismiss();
       }}
       onCancel={controller.dismiss}
       onConfirm={() => void controller.confirm()}
       variant="default"
-      cancelDisabled={controller.busy}
-      confirmDisabled={controller.busy}
+      confirmPending={controller.busy}
       title={t(copy.titleKey, copy.params)}
       cancelLabel={t('common.cancel')}
-      confirmLabel={
-        <>
-          {controller.busy && <Loader2 className="animate-spin motion-reduce:animate-none" />}
-          {t(copy.confirmKey)}
-        </>
-      }
+      confirmLabel={t(copy.confirmKey)}
       testId="nodes-relay-switch-dialog"
       cancelTestId="nodes-relay-switch-cancel"
       confirmTestId="nodes-relay-switch-ok"

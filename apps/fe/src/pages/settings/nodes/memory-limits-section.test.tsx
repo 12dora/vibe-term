@@ -73,9 +73,9 @@ describe('MemoryLimitsFields', () => {
     );
     expect(html).toContain('role="radiogroup"');
     expect(html).toContain('aria-label="settings.nodes.memory.modeLabel"');
-    expect(html).toContain('data-testid="memory-mode-unlimited-input"');
-    expect(html).toContain('data-testid="memory-mode-custom-input"');
-    expect(html).toContain('id="memory-memoryHighMb"');
+    expect(html).toContain('data-testid="memory-mode-unlimited"');
+    expect(html).toContain('data-testid="memory-mode-custom"');
+    expect(html).toContain('data-testid="memory-memoryHighMb"');
   });
 
   test('额度字段的提示写明「0 只取消这一项」', () => {

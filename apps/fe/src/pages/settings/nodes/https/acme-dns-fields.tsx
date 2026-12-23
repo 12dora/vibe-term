@@ -1,8 +1,8 @@
 import type { TlsDnsProviderId } from '@vibeterm/api-client/local/tls-types';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 import { useTranslation } from 'react-i18next';
-import { Field } from './parts';
 import { type AcmeDraft, type AcmeDraftErrors, TLS_DNS_PROVIDERS } from './tls-form';
 
 const PROVIDER_LABEL: Record<TlsDnsProviderId, string> = {
@@ -27,17 +27,12 @@ export function AcmeDnsFields({
   const { t } = useTranslation();
   return (
     <div className="space-y-3" data-testid="https-acme-dns">
-      <Field id="https-acme-dns-provider" label={t('nodes.https.acme.dnsProvider')}>
+      <FormField id="https-acme-dns-provider" label={t('nodes.https.acme.dnsProvider')}>
         <Select
           value={draft.dnsProvider}
           onValueChange={(next) => next && patch({ dnsProvider: next as TlsDnsProviderId })}
         >
-          <SelectTrigger
-            size="sm"
-            className="w-48"
-            disabled={busy}
-            data-testid="https-acme-dns-provider"
-          >
+          <SelectTrigger className="w-48" disabled={busy} data-testid="https-acme-dns-provider">
             <SelectValue>{t(PROVIDER_LABEL[draft.dnsProvider])}</SelectValue>
           </SelectTrigger>
           <SelectContent>
@@ -52,10 +47,10 @@ export function AcmeDnsFields({
             ))}
           </SelectContent>
         </Select>
-      </Field>
+      </FormField>
 
       {draft.dnsProvider === 'cloudflare' ? (
-        <Field
+        <FormField
           id="https-acme-token"
           label={t('nodes.https.acme.dnsToken')}
           hint={
@@ -74,10 +69,10 @@ export function AcmeDnsFields({
             disabled={busy}
             onChange={(event) => patch({ cloudflareToken: event.target.value })}
           />
-        </Field>
+        </FormField>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field
+          <FormField
             id="https-acme-dnspod-id"
             label={t('nodes.https.acme.dnspodId')}
             hint={stored ? t('nodes.https.acme.credentialsStored') : undefined}
@@ -91,8 +86,8 @@ export function AcmeDnsFields({
               disabled={busy}
               onChange={(event) => patch({ dnspodId: event.target.value })}
             />
-          </Field>
-          <Field
+          </FormField>
+          <FormField
             id="https-acme-dnspod-token"
             label={t('nodes.https.acme.dnspodToken')}
             hint={t('nodes.https.acme.dnspodHint')}
@@ -107,7 +102,7 @@ export function AcmeDnsFields({
               disabled={busy}
               onChange={(event) => patch({ dnspodToken: event.target.value })}
             />
-          </Field>
+          </FormField>
         </div>
       )}
     </div>

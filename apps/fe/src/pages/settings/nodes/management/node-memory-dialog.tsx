@@ -18,11 +18,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@vibeterm/ui/dialog';
+import { Notice } from '@vibeterm/ui/notice';
 import { Loader2, Save } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { Notice } from '../../components/form-primitives';
 import {
   type MemoryLimitsDraft,
   type MemoryLimitsErrors,
@@ -215,22 +215,12 @@ export function NodeMemoryDialog({
     useNodeMemoryLimits(row, io, close);
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        // 写入在途时 Esc / 遮罩 / 关闭键一律不关：框一卸载，PUT 仍会落地，用户却以为取消了。
-        if (!next && saving) return;
-        onOpenChange(next);
-      }}
-    >
-      <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
-        showCloseButton={!saving}
-        data-testid={`nodes-memory-dialog-${row.id}`}
-      >
+    // 写入在途时不可关：框一卸载，PUT 仍会落地，用户却以为取消了。
+    <Dialog open={open} busy={saving} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md" data-testid={`nodes-memory-dialog-${row.id}`}>
         <DialogHeader>
           <DialogTitle>{t('settings.nodes.memory.title')}</DialogTitle>
-          <DialogDescription className="truncate">
+          <DialogDescription className="truncate" title={row.name}>
             {t('nodes.memory.target', { name: row.name })}
           </DialogDescription>
         </DialogHeader>
@@ -252,7 +242,6 @@ export function NodeMemoryDialog({
             {t('common.cancel')}
           </Button>
           <Button
-            variant="secondary"
             disabled={saving || !draft}
             onClick={() => void save()}
             data-testid={`nodes-memory-save-${row.id}`}

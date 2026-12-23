@@ -34,6 +34,7 @@ export function PlanRows<Reason extends string>({
               <li
                 key={row.id}
                 className="truncate font-medium"
+                title={row.name}
                 data-testid={`${testIdPrefix}-target-${row.id}`}
               >
                 {row.name}
@@ -54,7 +55,12 @@ export function PlanRows<Reason extends string>({
           </p>
           <ul className="flex flex-col gap-0.5 text-muted-foreground">
             {plan.skipped.map(({ row, reason }) => (
-              <li key={row.id} className="truncate" data-testid={`${testIdPrefix}-skip-${row.id}`}>
+              <li
+                key={row.id}
+                className="truncate"
+                title={`${row.name}｜${t(skipKey[reason])}`}
+                data-testid={`${testIdPrefix}-skip-${row.id}`}
+              >
                 {row.name}｜{t(skipKey[reason])}
               </li>
             ))}

@@ -4,8 +4,9 @@
 import type { DomainAccessPolicy } from '@vibeterm/api-client';
 import type { LocalDirectAction, LocalDirectStatus } from '@vibeterm/api-client/local/types';
 import type { PortSpec } from '@vibeterm/shared/net';
+import { Notice } from '@vibeterm/ui/notice';
 import { useTranslation } from 'react-i18next';
-import { Notice, NoticeAction } from './card-parts';
+import { NoticeAction } from './card-parts';
 import { DirectSection } from './direct-section';
 import { type DomainAccessApi, DomainAccessRow } from './domain-access-row';
 import type { MeshPortReach } from './port-reach';
@@ -74,7 +75,7 @@ function RestartNotice({ restart, busy }: { restart: RestartGateway; busy: boole
   const { t } = useTranslation();
   return (
     <Notice
-      tone="muted"
+      tone="info"
       testId="local-machine-restart-required"
       spinner={restart.waiting}
       action={

@@ -38,7 +38,10 @@ export function RelayTurnRow({ turn }: { turn: RelayTurnStatus }) {
     items.push({
       key: 'external-ip',
       node: (
-        <span className="min-w-0 truncate">
+        <span
+          className="min-w-0 truncate"
+          title={t('relay.admin.turn.externalIp', { ip: view.externalIp })}
+        >
           {t('relay.admin.turn.externalIp', { ip: view.externalIp })}
         </span>
       ),

@@ -10,8 +10,8 @@ import { formatRelative } from '@/lib/format-relative';
 import { isWindowMemorySampleStale } from '@/node/window-memory-staleness';
 import type { SessionsMemoryResponse, SessionsMemoryWindow } from '@vibeterm/api-client';
 import type { WindowMemorySettings } from '@vibeterm/shared';
+import { Notice } from '@vibeterm/ui/notice';
 import { useTranslation } from 'react-i18next';
-import { Notice } from '../components/form-primitives';
 import { isUnlimitedSettings } from './memory-limits-form';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;

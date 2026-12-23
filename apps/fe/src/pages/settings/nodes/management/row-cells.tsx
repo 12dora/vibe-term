@@ -2,6 +2,7 @@
 
 import { getMeshRelayState, subscribeMeshRelay } from '@/node/mesh-relay';
 import { cn } from '@vibeterm/ui';
+import { Button } from '@vibeterm/ui/button';
 import { InfoTip } from '@vibeterm/ui/popover';
 import { TriangleAlert } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
@@ -78,7 +79,7 @@ export function MetaKeyLagTag({ nodeId }: { nodeId: string }) {
   if (!lagging) return null;
   return (
     <span
-      className="rounded border border-amber-500/40 px-1 py-px text-[10px] text-amber-700 dark:text-amber-400"
+      className="rounded border border-warning/40 px-1 py-px text-[10px] text-warning"
       title={t('relay.tenant.metaKey.lagging.rowHint')}
       data-testid={`nodes-meta-lag-${nodeId}`}
     >
@@ -106,14 +107,16 @@ export function PortsWarning({
   const label = `${t('nodes.ports.label')} ${t('nodes.ports.status.blocked')}`;
   return (
     <InfoTip content={text}>
-      <button
+      <Button
         type="button"
-        className="inline-flex shrink-0 items-center text-amber-600 dark:text-amber-400"
+        variant="ghost"
+        size="icon-xs"
+        className="-my-1 text-warning hover:text-warning"
         aria-label={label}
         data-testid={`nodes-ports-warning-${nodeId}`}
       >
         <TriangleAlert className="size-3.5" aria-hidden="true" />
-      </button>
+      </Button>
     </InfoTip>
   );
 }

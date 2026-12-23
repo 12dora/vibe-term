@@ -30,6 +30,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@vibeterm/ui/dialog';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { Switch } from '@vibeterm/ui/switch';
 import { Bell, Loader2, Save } from 'lucide-react';
@@ -135,23 +136,19 @@ export function NodeDetailBody({
         />
       )}
 
-      <div className="space-y-1.5">
-        <label className="block text-xs font-medium" htmlFor={`nodes-detail-name-${row.id}`}>
-          {t('nodes.detail.name')}
-        </label>
+      <FormField
+        label={t('nodes.detail.name')}
+        hint={renameAvailable ? undefined : t('nodes.detail.renameUnavailable')}
+      >
         <Input
           id={`nodes-detail-name-${row.id}`}
           value={name}
           disabled={!renameAvailable}
           placeholder={t('nodes.detail.namePlaceholder')}
           onChange={(event) => onNameChange(event.target.value)}
-          className="h-9"
           data-testid={`nodes-detail-name-input-${row.id}`}
         />
-        {!renameAvailable && (
-          <p className="text-[11px] text-muted-foreground">{t('nodes.detail.renameUnavailable')}</p>
-        )}
-      </div>
+      </FormField>
 
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
@@ -242,13 +239,12 @@ export function NodeDetailDialog({
   });
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
-        data-testid={`nodes-detail-dialog-${row.id}`}
-      >
+    <Dialog open={open} busy={state.saving} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md" data-testid={`nodes-detail-dialog-${row.id}`}>
         <DialogHeader>
-          <DialogTitle className="truncate">{row.name}</DialogTitle>
+          <DialogTitle className="truncate" title={row.name}>
+            {row.name}
+          </DialogTitle>
           <DialogDescription>{t('nodes.detail.description')}</DialogDescription>
         </DialogHeader>
 
@@ -279,7 +275,6 @@ export function NodeDetailDialog({
             {t('common.cancel')}
           </Button>
           <Button
-            variant="secondary"
             disabled={state.saving || !hasNodeDetailChanges(plan)}
             onClick={() => void save()}
             data-testid={`nodes-detail-save-${row.id}`}

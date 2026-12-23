@@ -176,7 +176,7 @@ describe('表单接线', () => {
 
   test('加入中继表单初始不显示探测提示', () => {
     const relay = renderToStaticMarkup(<JoinRelayForm localStatus={status()} hostname="studio" />);
-    expect(relay).toContain('id="setup-relay-url"');
+    expect(relay).toContain('data-testid="setup-relay-url"');
     expect(relay).not.toContain('setup-join-relay-probe');
   });
 });

@@ -2,9 +2,9 @@
 // 限额写得进设置，却落不到任何 cgroup 上。表单本身照常可用，这里只把「写了也不生效」说清楚。
 
 import { type SessionsMemoryResponse, devicesWithoutMemoryLimits } from '@vibeterm/api-client';
+import { Notice } from '@vibeterm/ui/notice';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Notice } from '../components/form-primitives';
 
 export type SessionsMemoryLoader = () => Promise<SessionsMemoryResponse>;
 

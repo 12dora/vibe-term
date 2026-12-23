@@ -66,7 +66,12 @@ export function BulkMemoryDialogBody({
           <ul className="flex flex-col gap-0.5 text-destructive">
             {/* key 用 id 而不是名字：节点重名时同一个 key 会把两条失败合成一条，旧文案还会留在 DOM 上。 */}
             {memoryLimitsFailureLabels(t, failures).map((item) => (
-              <li key={item.id} className="truncate" data-testid={`nodes-memory-failed-${item.id}`}>
+              <li
+                key={item.id}
+                className="truncate"
+                title={`${item.label}｜${item.message}`}
+                data-testid={`nodes-memory-failed-${item.id}`}
+              >
                 {item.label}｜{item.message}
               </li>
             ))}
@@ -96,14 +101,12 @@ export function BulkMemoryDialog({ controller }: { controller: MemoryLimitsBatch
   return (
     <Dialog
       open
+      busy={running}
       onOpenChange={(next) => {
-        if (!next && !running) controller.dismiss();
+        if (!next) controller.dismiss();
       }}
     >
-      <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
-        data-testid="nodes-memory-bulk-dialog"
-      >
+      <DialogContent className="sm:max-w-md" data-testid="nodes-memory-bulk-dialog">
         <DialogHeader>
           <DialogTitle>{t('nodes.memory.bulkTitle')}</DialogTitle>
           <DialogDescription>{t('nodes.memory.bulkDescription')}</DialogDescription>
@@ -139,7 +142,6 @@ export function BulkMemoryDialog({ controller }: { controller: MemoryLimitsBatch
             {t('common.cancel')}
           </Button>
           <Button
-            variant="secondary"
             disabled={running || mode === null || plan.targets.length === 0}
             onClick={apply}
             data-testid="nodes-memory-bulk-apply"

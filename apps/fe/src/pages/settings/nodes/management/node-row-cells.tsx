@@ -21,7 +21,9 @@ export function NodeNameTags({ row }: NodeNameTagsProps) {
   const { t } = useTranslation();
   return (
     <>
-      <span className="truncate font-medium">{row.name}</span>
+      <span className="truncate font-medium" title={row.name}>
+        {row.name}
+      </span>
       <PortsWarning nodeId={row.id} ports={resolveNodePorts(row)} />
       {row.isSelf && <Tag>{t('nodes.self')}</Tag>}
       <MetaKeyLagTag nodeId={row.id} />
@@ -66,7 +68,7 @@ export function StatusCell({
   if (uninstalling) {
     return (
       <span
-        className="flex items-center gap-1 text-amber-600 dark:text-amber-400"
+        className="flex items-center gap-1 text-warning"
         data-testid={`nodes-uninstall-state-${row.id}`}
         data-uninstall-phase={row.operation?.phase ?? 'requested'}
       >

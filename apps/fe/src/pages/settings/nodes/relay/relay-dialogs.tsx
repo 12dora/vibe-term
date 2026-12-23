@@ -23,7 +23,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@vibeterm/ui/dialog';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
+import { Notice } from '@vibeterm/ui/notice';
 import { Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -76,6 +78,7 @@ export function RelayEnrollDialog({ actions }: { actions: RelayActionsController
   return open ? (
     <Dialog
       open
+      busy={actions.busy}
       onOpenChange={(next: boolean) => {
         if (!next) actions.closeEnroll();
       }}
@@ -103,9 +106,8 @@ function RelayEnrollForm({ actions }: { actions: RelayActionsController }) {
         <DialogDescription>{t(ENROLL_NOTICES[open.intent])}</DialogDescription>
       </DialogHeader>
 
-      <div className="flex flex-col gap-2 text-xs">
-        <label className="flex flex-col gap-1" htmlFor="nodes-relay-url">
-          {t('relay.tenant.dialog.url')}
+      <div className="flex flex-col gap-3">
+        <FormField label={t('relay.tenant.dialog.url')}>
           <Input
             id="nodes-relay-url"
             value={url}
@@ -114,9 +116,11 @@ function RelayEnrollForm({ actions }: { actions: RelayActionsController }) {
             data-testid="nodes-relay-url"
             onChange={(event) => setUrl(event.target.value)}
           />
-        </label>
-        <label className="flex flex-col gap-1" htmlFor="nodes-relay-password">
-          {t('relay.tenant.dialog.password')}
+        </FormField>
+        <FormField
+          label={t('relay.tenant.dialog.password')}
+          hint={t('relay.tenant.dialog.passwordHint')}
+        >
           <Input
             id="nodes-relay-password"
             type="password"
@@ -126,10 +130,11 @@ function RelayEnrollForm({ actions }: { actions: RelayActionsController }) {
             data-testid="nodes-relay-password"
             onChange={(event) => setPassword(event.target.value)}
           />
-          <span className="text-muted-foreground">{t('relay.tenant.dialog.passwordHint')}</span>
-        </label>
-        <label className="flex flex-col gap-1" htmlFor="nodes-relay-root-password">
-          {t('relay.tenant.dialog.rootPassword')}
+        </FormField>
+        <FormField
+          label={t('relay.tenant.dialog.rootPassword')}
+          hint={t('relay.tenant.dialog.rootPasswordHint')}
+        >
           <Input
             id="nodes-relay-root-password"
             type="password"
@@ -139,20 +144,18 @@ function RelayEnrollForm({ actions }: { actions: RelayActionsController }) {
             data-testid="nodes-relay-root-password"
             onChange={(event) => setRootPassword(event.target.value)}
           />
-          <span className="text-muted-foreground">{t('relay.tenant.dialog.rootPasswordHint')}</span>
-        </label>
+        </FormField>
         {actions.error && (
-          <p className="text-destructive" data-testid="nodes-relay-enroll-error">
+          <Notice tone="error" testId="nodes-relay-enroll-error">
             {actions.error}
-          </p>
+          </Notice>
         )}
       </div>
 
       <DialogFooter>
         <Button
           type="button"
-          variant="ghost"
-          size="sm"
+          variant="outline"
           disabled={actions.busy}
           onClick={actions.closeEnroll}
           data-testid="nodes-relay-enroll-cancel"
@@ -161,7 +164,6 @@ function RelayEnrollForm({ actions }: { actions: RelayActionsController }) {
         </Button>
         <Button
           type="button"
-          size="sm"
           disabled={actions.busy || !canSubmitRelayEnroll({ url, rootPassword })}
           onClick={() => void actions.submitEnroll({ url, password, rootPassword })}
           data-testid="nodes-relay-enroll-submit"
@@ -186,6 +188,7 @@ export function RelayConfirmDialog({ actions }: { actions: RelayActionsControlle
   return (
     <AlertDialog
       open
+      busy={actions.busy}
       onOpenChange={(next: boolean) => {
         if (!next) actions.dismissConfirm();
       }}

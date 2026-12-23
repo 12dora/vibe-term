@@ -6,9 +6,10 @@
 import type { NodeRow } from '@/node/mesh-nodes';
 import { Button } from '@vibeterm/ui/button';
 import { ConfirmDialog } from '@vibeterm/ui/confirm-dialog';
+import { Notice } from '@vibeterm/ui/notice';
 import { Download, Loader2, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Notice, NoticeAction } from '../card-parts';
+import { NoticeAction } from '../card-parts';
 import { directRemoveConfirmDescriptionKey } from '../direct-section';
 import {
   type DirectPluginAction,
@@ -65,7 +66,7 @@ export function NodeDirectBody({ row, ui, onAction, onRestart }: NodeDirectSecti
 
       {notice && (
         <Notice
-          tone="muted"
+          tone="info"
           spinner={!notice.restartable}
           testId={`nodes-detail-direct-notice-${row.id}`}
           action={

@@ -12,9 +12,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@vibeterm/ui/dialog';
+import { SegmentedControl } from '@vibeterm/ui/segmented-control';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 import { Switch } from '@vibeterm/ui/switch';
-import { Tabs, TabsList, TabsTrigger } from '@vibeterm/ui/tabs';
 import { toast } from '@vibeterm/ui/toast';
 import { Loader2, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -122,7 +122,7 @@ export function LoginHistoryDialog({ open, onOpenChange, io }: LoginHistoryDialo
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-3 overflow-hidden sm:max-w-5xl"
+        className="flex flex-col gap-3 overflow-hidden sm:max-w-5xl"
         data-testid="login-history-dialog"
       >
         <DialogHeader>
@@ -282,19 +282,19 @@ export function LoginHistoryToolbar(props: LoginHistoryToolbarProps) {
       className="flex flex-wrap items-center gap-x-4 gap-y-2"
       data-testid="login-history-toolbar"
     >
-      <Tabs
+      <SegmentedControl<LoginHistoryOutcome>
         value={props.outcome}
-        onValueChange={(value) => props.onOutcomeChange(value as LoginHistoryOutcome)}
-      >
-        <TabsList>
-          <TabsTrigger value="success" data-testid="login-history-tab-success">
-            {t(`${NS}.tabs.success`)}
-          </TabsTrigger>
-          <TabsTrigger value="failed" data-testid="login-history-tab-failed">
-            {t(`${NS}.tabs.failed`)}
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
+        onValueChange={props.onOutcomeChange}
+        aria-label={t(`${NS}.title`)}
+        items={[
+          {
+            value: 'success',
+            label: t(`${NS}.tabs.success`),
+            testId: 'login-history-tab-success',
+          },
+          { value: 'failed', label: t(`${NS}.tabs.failed`), testId: 'login-history-tab-failed' },
+        ]}
+      />
       {props.outcome === 'success' && (
         <label
           className="flex items-center gap-2 text-xs"

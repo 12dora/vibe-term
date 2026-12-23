@@ -1,12 +1,12 @@
 // 设置 → 多节点互联：枚举型节点设置的通用卡片（延迟优化、节点连接代理共用）。
-// 乐观更新失败回滚并 toast；选项卡由 ChoiceCard 渲染，文案键为 `${i18nPrefix}.${value}.{title,description}`。
+// 乐观更新失败回滚并 toast；选项卡的文案键为 `${i18nPrefix}.${value}.{title,description}`。
 
 import { Card, CardContent, CardHeader, CardTitle } from '@vibeterm/ui/card';
+import { RadioCard, RadioGroup } from '@vibeterm/ui/radio-group';
 import { Skeleton } from '@vibeterm/ui/skeleton';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { ChoiceCard } from '../remote-access/choice-card';
 
 export interface MeshSettingApi<T extends string> {
   get(): Promise<T>;
@@ -34,7 +34,7 @@ export async function applyMeshSettingSelection<T extends string>(opts: {
 }
 
 export interface MeshSettingSpec<T extends string> {
-  /** testid 前缀：`${testId}-card` / `-chooser` / `-skeleton` / `-${value}`，同时作为单选组名。 */
+  /** testid 前缀：`${testId}-card` / `-chooser` / `-skeleton` / `-${value}`。 */
   testId: string;
   i18nPrefix: string;
   values: readonly T[];
@@ -59,26 +59,26 @@ export function MeshSettingChooser<T extends string>({
 }) {
   const { t } = useTranslation();
   return (
-    <div
-      className={`grid gap-3 ${GRID_COLUMNS[spec.columns]}`}
-      role="radiogroup"
+    <RadioGroup<T>
+      className={`gap-3 ${GRID_COLUMNS[spec.columns]}`}
+      value={value}
+      onValueChange={onSelect}
+      disabled={disabled}
       aria-label={t(`${spec.i18nPrefix}.title`)}
       data-testid={`${spec.testId}-chooser`}
     >
       {spec.values.map((item) => (
-        <ChoiceCard
+        <RadioCard
           key={item}
-          group={spec.testId}
           value={item}
+          data-testid={`${spec.testId}-${item}`}
+          data-selected={value === item ? 'true' : 'false'}
           icon={spec.icons[item]}
-          selected={value === item}
-          disabled={disabled}
-          onSelect={onSelect}
-          testidPrefix={spec.testId}
-          i18nPrefix={spec.i18nPrefix}
+          title={t(`${spec.i18nPrefix}.${item}.title`)}
+          description={t(`${spec.i18nPrefix}.${item}.description`)}
         />
       ))}
-    </div>
+    </RadioGroup>
   );
 }
 

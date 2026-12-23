@@ -11,7 +11,9 @@ import type {
   SetupRelayRole,
 } from '@vibeterm/api-client/local/types';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@vibeterm/ui/card';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
+import { Notice } from '@vibeterm/ui/notice';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { pureRelaySubmitPlan, usePureRelayGate } from './become-relay-gate';
@@ -19,10 +21,8 @@ import { currentOrigin, navigateToLogin } from './browser-location';
 import {
   AccountCredentialFields,
   DirectEnableSwitch,
-  FormField,
   RestartPanel,
   ResultRow,
-  SetupNotice,
   SetupSubmitRow,
   SwitchRow,
 } from './form-parts';
@@ -158,9 +158,9 @@ export function BecomeRelayForm({
               onChange={update}
             />
           ) : (
-            <SetupNotice tone="warning" testId="setup-relay-pure-notice">
+            <Notice tone="warning" testId="setup-relay-pure-notice">
               {t('nodes.setup.becomeRelay.pureNotice')}
-            </SetupNotice>
+            </Notice>
           )}
 
           <SetupSubmitRow
@@ -207,11 +207,11 @@ function RelayServiceFields({
       >
         <Input
           id="setup-relay-public-url"
+          data-testid="setup-relay-public-url"
           value={values.relayPublicUrl}
           onChange={(event) => onChange({ relayPublicUrl: event.target.value })}
           placeholder={t('nodes.setup.fields.urlPlaceholder')}
           autoComplete="url"
-          className="min-h-10"
         />
       </FormField>
 
@@ -317,10 +317,10 @@ function BecomeRelayResult({
           <ResultRow label={t('nodes.setup.result.fingerprint')} value={result.fingerprint} />
         )}
         {pure ? (
-          <SetupNotice tone="warning" testId="setup-relay-web-gone">
+          <Notice tone="warning" testId="setup-relay-web-gone">
             <p>{t('nodes.setup.result.relayWebGone')}</p>
             <p className="font-mono">vibeterm relay status</p>
-          </SetupNotice>
+          </Notice>
         ) : (
           <RestartPanel waiter={waiter} />
         )}

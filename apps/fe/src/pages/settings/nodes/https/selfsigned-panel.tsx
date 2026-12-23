@@ -4,12 +4,13 @@
 // 否则用户只会看到一个证书错误页。
 
 import type { TlsStatusResponse } from '@vibeterm/api-client/local/tls-types';
-import { Button } from '@vibeterm/ui/button';
+import { Button, buttonVariants } from '@vibeterm/ui/button';
+import { Notice } from '@vibeterm/ui/notice';
 import { Download, Loader2, RefreshCw, Save } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CaInstallGuide } from './ca-install-guide';
-import { CopyableCode, ListenerFields, Notice } from './parts';
+import { CopyableCode, ListenerFields } from './parts';
 import { SansEditor } from './sans-editor';
 import { validateBindHost, validatePort, validateSans } from './tls-form';
 
@@ -98,7 +99,7 @@ export function SelfSignedPanel({
       <div className="flex justify-end">
         <Button
           type="button"
-          size="sm"
+          className="w-full sm:w-auto"
           disabled={busy}
           onClick={submit}
           data-testid="https-selfsigned-save"
@@ -123,10 +124,10 @@ export function SelfSignedPanel({
             <a
               href={caUrl}
               download="vibeterm-ca.crt"
-              className="inline-flex h-7 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-[0.8rem] font-medium hover:bg-muted"
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}
               data-testid="https-ca-download"
             >
-              <Download className="size-3.5" />
+              <Download />
               {t('nodes.https.selfsigned.downloadCa')}
             </a>
             <Button

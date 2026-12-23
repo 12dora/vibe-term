@@ -1,18 +1,16 @@
-// 四条设置路径共用的展示件：通用原语取自 settings/components。
+// 四条设置路径共用的展示件。
 
 import { PasswordFieldWithGenerate } from '@/components/forms/password-field-with-generate';
 import { Button } from '@vibeterm/ui/button';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
+import { Notice } from '@vibeterm/ui/notice';
 import { Switch } from '@vibeterm/ui/switch';
 import { Loader2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FormField, Notice } from '../../components/form-primitives';
 import type { AddressProbeState } from './address-probe';
 import type { RestartWaiter } from './use-restart-waiter';
-
-export { FormField, type NoticeTone } from '../../components/form-primitives';
-export { Notice as SetupNotice } from '../../components/form-primitives';
 
 const DIRECT_ENABLE_HINT = {
   supported: 'nodes.setup.fields.directEnableRelayHint',
@@ -106,9 +104,9 @@ export function NodeNameField({
     >
       <Input
         id={id}
+        data-testid={id}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="min-h-10"
       />
     </FormField>
   );
@@ -141,10 +139,10 @@ export function AccountCredentialFields({
       >
         <Input
           id={ids.username}
+          data-testid={ids.username}
           value={values.username}
           onChange={(event) => onChange({ username: event.target.value })}
           autoComplete="username"
-          className="min-h-10"
         />
       </FormField>
 
@@ -168,11 +166,11 @@ export function AccountCredentialFields({
       >
         <Input
           id={ids.confirm}
+          data-testid={ids.confirm}
           type="password"
           value={values.confirmPassword}
           onChange={(event) => onChange({ confirmPassword: event.target.value })}
           autoComplete="new-password"
-          className="min-h-10"
         />
       </FormField>
     </>
@@ -268,13 +266,9 @@ export function RestartPanel({ waiter }: { waiter: RestartWaiter }) {
 
   if (waiter.state === 'waiting') {
     return (
-      <div
-        className="flex items-center gap-1.5 rounded-lg bg-muted/60 p-2 text-xs text-muted-foreground"
-        data-testid="setup-restart-waiting"
-      >
-        <Loader2 className="size-3.5 shrink-0 animate-spin" />
+      <Notice tone="info" spinner testId="setup-restart-waiting">
         {t('nodes.setup.restart.waiting', { seconds: Math.round(waiter.elapsedMs / 1000) })}
-      </div>
+      </Notice>
     );
   }
 

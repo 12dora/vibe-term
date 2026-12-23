@@ -62,7 +62,9 @@ function NodeRowView({ row }: { row: ResultRow }) {
       className="flex items-center justify-between gap-3 py-1.5 text-sm"
       data-testid={`login-code-node-${row.meshId}`}
     >
-      <span className="min-w-0 truncate">{row.name}</span>
+      <span className="min-w-0 truncate" title={row.name}>
+        {row.name}
+      </span>
       {row.kind === 'state' ? (
         <StateBadge state={row.state} />
       ) : (

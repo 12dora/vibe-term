@@ -96,7 +96,9 @@ export function LoginHistoryWideTable({
               <Td title={absoluteTimeText(row.at)}>{relativeTimeText(t, row.at, now)}</Td>
               <Td className="max-w-56">
                 <span className="flex flex-col">
-                  <span className="truncate">{row.node.name}</span>
+                  <span className="truncate" title={row.node.name}>
+                    {row.node.name}
+                  </span>
                   <EntryHint row={row} nodeNames={nodeNames} />
                 </span>
               </Td>
@@ -148,7 +150,9 @@ export function LoginHistoryCards({
             <span className="font-medium" title={absoluteTimeText(row.at)}>
               {relativeTimeText(t, row.at, now)}
             </span>
-            <span className="truncate">{row.node.name}</span>
+            <span className="truncate" title={row.node.name}>
+              {row.node.name}
+            </span>
             {row.kind === 'background' && (
               <Badge variant="outline">{t('settings.loginHistory.background')}</Badge>
             )}

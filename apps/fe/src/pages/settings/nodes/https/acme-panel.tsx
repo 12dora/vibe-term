@@ -10,13 +10,16 @@ import type {
 } from '@vibeterm/api-client/local/tls-types';
 import { Badge } from '@vibeterm/ui/badge';
 import { Button } from '@vibeterm/ui/button';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
+import { Notice } from '@vibeterm/ui/notice';
+import { RadioCard, RadioGroup } from '@vibeterm/ui/radio-group';
 import { Switch } from '@vibeterm/ui/switch';
 import { Loader2, RefreshCw, Save } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AcmeDnsFields } from './acme-dns-fields';
-import { Field, InfoRow, ListenerFields, Notice } from './parts';
+import { InfoRow, ListenerFields } from './parts';
 import {
   type AcmeDraft,
   type AcmeDraftErrors,
@@ -43,6 +46,19 @@ const STATE_VARIANT: Record<TlsAcmeStatus['status'], 'secondary' | 'outline' | '
   ok: 'secondary',
   error: 'destructive',
 };
+
+const CHALLENGES = [
+  {
+    challenge: 'http-01',
+    title: 'nodes.https.acme.challengeHttp',
+    hint: 'nodes.https.acme.challengeHttpHint',
+  },
+  {
+    challenge: 'dns-01',
+    title: 'nodes.https.acme.challengeDns',
+    hint: 'nodes.https.acme.challengeDnsHint',
+  },
+] as const;
 
 export function AcmePanel({
   status,
@@ -94,7 +110,7 @@ export function AcmePanel({
       <p className="text-xs text-muted-foreground">{t('nodes.https.acme.intro')}</p>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field
+        <FormField
           id="https-acme-domain"
           label={t('nodes.https.acme.domain')}
           hint={t('nodes.https.acme.domainHint')}
@@ -107,8 +123,8 @@ export function AcmePanel({
             disabled={busy}
             onChange={(event) => patch({ domain: event.target.value })}
           />
-        </Field>
-        <Field
+        </FormField>
+        <FormField
           id="https-acme-email"
           label={t('nodes.https.acme.email')}
           hint={t('nodes.https.acme.emailHint')}
@@ -122,48 +138,32 @@ export function AcmePanel({
             disabled={busy}
             onChange={(event) => patch({ email: event.target.value })}
           />
-        </Field>
+        </FormField>
       </div>
 
-      <fieldset className="space-y-1.5" disabled={busy}>
-        <legend className="text-sm font-medium">{t('nodes.https.acme.challenge')}</legend>
-        <div className="grid gap-2 sm:grid-cols-2" role="radiogroup">
-          {(['http-01', 'dns-01'] as const).map((challenge) => (
-            <label
+      <div className="space-y-1.5">
+        <span id="https-acme-challenge-label" className="block text-sm font-medium">
+          {t('nodes.https.acme.challenge')}
+        </span>
+        <RadioGroup<AcmeDraft['challenge']>
+          className="sm:grid-cols-2"
+          value={draft.challenge}
+          onValueChange={(challenge) => patch({ challenge })}
+          disabled={busy}
+          aria-labelledby="https-acme-challenge-label"
+        >
+          {CHALLENGES.map(({ challenge, title, hint }) => (
+            <RadioCard
               key={challenge}
+              value={challenge}
               data-testid={`https-acme-challenge-${challenge}`}
               data-selected={draft.challenge === challenge ? 'true' : 'false'}
-              className={`flex cursor-pointer flex-col gap-0.5 rounded-lg p-2 ring-1 transition-colors ${
-                draft.challenge === challenge
-                  ? 'bg-primary/5 ring-primary'
-                  : 'bg-card ring-foreground/10 hover:bg-muted/50'
-              }`}
-            >
-              <input
-                type="radio"
-                name="https-acme-challenge"
-                className="sr-only"
-                checked={draft.challenge === challenge}
-                onChange={() => patch({ challenge })}
-              />
-              <span className="text-sm font-medium">
-                {t(
-                  challenge === 'http-01'
-                    ? 'nodes.https.acme.challengeHttp'
-                    : 'nodes.https.acme.challengeDns'
-                )}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {t(
-                  challenge === 'http-01'
-                    ? 'nodes.https.acme.challengeHttpHint'
-                    : 'nodes.https.acme.challengeDnsHint'
-                )}
-              </span>
-            </label>
+              title={t(title)}
+              description={t(hint)}
+            />
           ))}
-        </div>
-      </fieldset>
+        </RadioGroup>
+      </div>
 
       {draft.challenge === 'dns-01' && (
         <AcmeDnsFields draft={draft} errors={errors} busy={busy} stored={stored} patch={patch} />
@@ -199,7 +199,7 @@ export function AcmePanel({
       <div className="flex justify-end">
         <Button
           type="button"
-          size="sm"
+          className="w-full sm:w-auto"
           disabled={busy}
           onClick={submit}
           data-testid="https-acme-save"

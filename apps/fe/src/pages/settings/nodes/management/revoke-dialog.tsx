@@ -64,7 +64,6 @@ function RevokeDialogBody({
       testId="nodes-revoke-dialog"
       cancelTestId="nodes-revoke-cancel"
       confirmTestId="nodes-revoke-ok"
-      contentClassName="max-h-[85vh] overflow-y-auto"
       input={{
         id: reasonId,
         label: t('nodes.revoke.reasonLabel'),
@@ -78,7 +77,11 @@ function RevokeDialogBody({
         // 描述区是 <p>，名字只能用行内元素铺开；台数多时这一块自己滚，不撑高对话框。
         <span className="mt-2 block max-h-32 overflow-y-auto" data-testid="nodes-revoke-targets">
           {copy.targets.map((target) => (
-            <span key={target.id} className="block truncate font-medium text-foreground">
+            <span
+              key={target.id}
+              className="block truncate font-medium text-foreground"
+              title={target.name}
+            >
               {target.name}
             </span>
           ))}

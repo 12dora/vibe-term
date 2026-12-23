@@ -1,10 +1,11 @@
 // 「登录命令」第一步：选目标、选验证方式、输入验证。纯展示，状态由对话框持有。
 
 import type { LoginCodeContext, LoginCodeSkipReason } from '@/auth/login-code-issue';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { OtpInput } from '@vibeterm/ui/otp-input';
+import { SegmentedControl } from '@vibeterm/ui/segmented-control';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
-import { Tabs, TabsList, TabsTrigger, pillTabTriggerClassName } from '@vibeterm/ui/tabs';
 import { useEffect, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type LoginCodeDraft, activeProofKind, hasProofSwitch } from './login-code-draft';
@@ -32,52 +33,13 @@ export interface LoginCodeFormProps {
   focusSeq: number;
 }
 
-function Field({ label, id, children }: { label: string; id?: string; children: React.ReactNode }) {
+/** 一组控件的小标题；单个控件用 FormField。 */
+function Group({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5 text-sm">
-      {id ? (
-        <label className="text-muted-foreground" htmlFor={id}>
-          {label}
-        </label>
-      ) : (
-        <span className="text-muted-foreground">{label}</span>
-      )}
+      <span className="text-muted-foreground">{label}</span>
       {children}
     </div>
-  );
-}
-
-function Segmented<T extends string>({
-  value,
-  items,
-  onChange,
-  disabled,
-  testId,
-  ariaLabel,
-}: {
-  value: T;
-  items: Array<{ value: T; label: string }>;
-  onChange: (next: T) => void;
-  disabled?: boolean;
-  testId: string;
-  ariaLabel: string;
-}) {
-  return (
-    <Tabs value={value} onValueChange={(next) => onChange(next as T)}>
-      <TabsList className="w-full" aria-label={ariaLabel} data-testid={testId}>
-        {items.map((item) => (
-          <TabsTrigger
-            key={item.value}
-            value={item.value}
-            disabled={disabled}
-            className={pillTabTriggerClassName}
-            data-testid={`${testId}-${item.value}`}
-          >
-            {item.label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-    </Tabs>
   );
 }
 
@@ -109,7 +71,7 @@ function NodePicker({
   return (
     <Select multiple value={value} onValueChange={(next: string[]) => onChange(next)}>
       <SelectTrigger
-        className="h-9 w-full"
+        className="w-full"
         aria-label={t(`${NS}.target.some`)}
         disabled={disabled || options.length === 0}
         data-testid="login-code-node"
@@ -117,7 +79,9 @@ function NodePicker({
         <SelectValue>
           {() =>
             summary ? (
-              <span className="truncate">{summary}</span>
+              <span className="truncate" title={summary}>
+                {summary}
+              </span>
             ) : (
               <span className="text-muted-foreground">
                 {t(options.length === 0 ? 'common.loading' : `${NS}.target.placeholder`)}
@@ -129,7 +93,9 @@ function NodePicker({
       <SelectContent alignItemWithTrigger={false}>
         {options.map((option) => (
           <SelectItem key={option.meshId} value={option.meshId} disabled={option.reason !== null}>
-            <span className="min-w-0 truncate">{option.name}</span>
+            <span className="min-w-0 truncate" title={option.name}>
+              {option.name}
+            </span>
             {option.reason ? <ReasonTag reason={option.reason} /> : null}
           </SelectItem>
         ))}
@@ -142,16 +108,17 @@ function TargetSection(props: LoginCodeFormProps) {
   const { t } = useTranslation();
   const { draft, onDraft, busy } = props;
   return (
-    <Field label={t(`${NS}.target.label`)}>
-      <Segmented
+    <Group label={t(`${NS}.target.label`)}>
+      <SegmentedControl<LoginCodeDraft['scope']>
+        className="w-full"
         value={draft.scope}
-        onChange={(scope) => onDraft({ scope })}
+        onValueChange={(scope) => onDraft({ scope })}
         disabled={busy}
-        testId="login-code-scope"
-        ariaLabel={t(`${NS}.target.label`)}
+        data-testid="login-code-scope"
+        aria-label={t(`${NS}.target.label`)}
         items={[
-          { value: 'all', label: t(`${NS}.target.all`) },
-          { value: 'some', label: t(`${NS}.target.some`) },
+          { value: 'all', label: t(`${NS}.target.all`), testId: 'login-code-scope-all' },
+          { value: 'some', label: t(`${NS}.target.some`), testId: 'login-code-scope-some' },
         ]}
       />
       {draft.scope === 'some' ? (
@@ -173,7 +140,7 @@ function TargetSection(props: LoginCodeFormProps) {
           )}
         </p>
       )}
-    </Field>
+    </Group>
   );
 }
 
@@ -229,21 +196,25 @@ function ProofSection(props: LoginCodeFormProps) {
   const { context, draft, onDraft, busy, focusSeq } = props;
   const kind = activeProofKind(context, draft);
   const otpLabelId = useId();
-  const passwordId = useId();
   const passwordOtpLabelId = useId();
 
   return (
-    <Field label={t(`${NS}.proof.label`)}>
+    <Group label={t(`${NS}.proof.label`)}>
       {hasProofSwitch(context) && (
-        <Segmented
+        <SegmentedControl<typeof kind>
+          className="w-full"
           value={kind}
-          onChange={(proofKind) => onDraft({ proofKind })}
+          onValueChange={(proofKind) => onDraft({ proofKind })}
           disabled={busy}
-          testId="login-code-proof"
-          ariaLabel={t(`${NS}.proof.label`)}
+          data-testid="login-code-proof"
+          aria-label={t(`${NS}.proof.label`)}
           items={[
-            { value: 'totp', label: t(`${NS}.proof.totp`) },
-            { value: 'passkey', label: t(`${NS}.proof.passkey`) },
+            { value: 'totp', label: t(`${NS}.proof.totp`), testId: 'login-code-proof-totp' },
+            {
+              value: 'passkey',
+              label: t(`${NS}.proof.passkey`),
+              testId: 'login-code-proof-passkey',
+            },
           ]}
         />
       )}
@@ -267,12 +238,8 @@ function ProofSection(props: LoginCodeFormProps) {
       )}
       {kind === 'password' && (
         <>
-          <div className="flex flex-col gap-1.5">
-            <label className="text-muted-foreground" htmlFor={passwordId}>
-              {t(`${NS}.proof.password`)}
-            </label>
+          <FormField label={t(`${NS}.proof.password`)}>
             <Input
-              id={passwordId}
               type="password"
               value={draft.password}
               autoComplete="current-password"
@@ -281,7 +248,7 @@ function ProofSection(props: LoginCodeFormProps) {
               onChange={(event) => onDraft({ password: event.target.value })}
               data-testid="login-code-password"
             />
-          </div>
+          </FormField>
           {context.totpEnabled && (
             <OtpField
               label={t(`${NS}.proof.totp`)}
@@ -295,7 +262,7 @@ function ProofSection(props: LoginCodeFormProps) {
           )}
         </>
       )}
-    </Field>
+    </Group>
   );
 }
 

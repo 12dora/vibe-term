@@ -15,8 +15,8 @@ export const MESH_PROXY_SPEC: MeshSettingSpec<MeshProxyMode> = {
   i18nPrefix: 'settings.nodes.meshProxy',
   values: MESH_PROXY_MODES,
   icons: {
-    direct: <Cable className="size-4" />,
-    system: <Network className="size-4" />,
+    direct: <Cable />,
+    system: <Network />,
   },
   defaultValue: DEFAULT_MESH_PROXY_MODE,
   columns: 2,

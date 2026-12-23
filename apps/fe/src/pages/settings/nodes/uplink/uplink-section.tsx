@@ -4,9 +4,10 @@
 import type { UseMeshRelayResult } from '@/node/mesh-relay';
 import type { LocalStatusResponse, SetupRelayRole } from '@vibeterm/api-client/local/types';
 import { Button } from '@vibeterm/ui/button';
+import { Notice } from '@vibeterm/ui/notice';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Notice, NoticeAction } from '../card-parts';
+import { NoticeAction } from '../card-parts';
 import { ConnectionDetails } from '../connection-details';
 import type { SetupIntent } from '../membership/intent';
 import { isRelayRole } from '../membership/role-transition';
@@ -148,7 +149,7 @@ export function SelfRelayEntry({
   if (relay.unsupported) return null;
   return (
     <Notice
-      tone={highlight ? 'primary' : 'muted'}
+      tone={highlight ? 'success' : 'info'}
       testId="nodes-relay-self-entry"
       action={
         <NoticeAction

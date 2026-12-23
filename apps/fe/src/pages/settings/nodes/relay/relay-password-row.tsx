@@ -11,6 +11,7 @@ import {
   defaultRelayTenantApi,
 } from '@vibeterm/api-client/relay/tenant-api';
 import { Button } from '@vibeterm/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@vibeterm/ui/select';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -202,19 +203,23 @@ function RelaySelect({
   const { t } = useTranslation();
   if (targets.length <= 1) return null;
   return (
-    <select
-      className="max-w-40 truncate rounded border border-border bg-background px-1.5 py-0.5 text-[11px]"
-      value={url}
-      aria-label={t('relay.tenant.enrollPassword.select')}
-      data-testid="nodes-relay-enroll-password-relay"
-      onChange={(event) => onChange(event.target.value)}
-    >
-      {targets.map((row) => (
-        <option key={row.url} value={row.url}>
-          {relayLabel(row.url)}
-        </option>
-      ))}
-    </select>
+    <Select value={url} onValueChange={(next) => next && onChange(next)}>
+      <SelectTrigger
+        size="sm"
+        className="max-w-40 text-[11px]"
+        aria-label={t('relay.tenant.enrollPassword.select')}
+        data-testid="nodes-relay-enroll-password-relay"
+      >
+        <SelectValue>{relayLabel(url)}</SelectValue>
+      </SelectTrigger>
+      <SelectContent alignItemWithTrigger={false}>
+        {targets.map((row) => (
+          <SelectItem key={row.url} value={row.url}>
+            {relayLabel(row.url)}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 

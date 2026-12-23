@@ -210,8 +210,8 @@ describe('接入本机中继的入口', () => {
   });
 
   test('本身是一条提醒：刚设置完时高亮，平时是灰底', () => {
-    expect(entry({ highlight: true })).toContain('bg-primary/10');
-    expect(entry()).toContain('bg-muted/60');
+    expect(entry({ highlight: true })).toContain('data-tone="success"');
+    expect(entry()).toContain('data-tone="info"');
   });
 
   test('旧节点没有这族路由时整块不出现', () => {

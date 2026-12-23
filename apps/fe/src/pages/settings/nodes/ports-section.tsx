@@ -118,7 +118,10 @@ function PortItem({ spec, ports }: { spec: PortSpec; ports: MeshPortReach[] | un
     >
       <PortIndicator purpose={spec.purpose} reach={reach} status={status} />
       <code className="whitespace-nowrap font-mono">{formatPortSpec(spec)}</code>
-      <span className="min-w-0 truncate text-muted-foreground">
+      <span
+        className="min-w-0 truncate text-muted-foreground"
+        title={t(`ports.purpose.${spec.purpose}`)}
+      >
         {t(`ports.purpose.${spec.purpose}`)}
       </span>
       {/* 只有出问题的那一档配一句可见文字：红点本身对色觉障碍与触屏用户是读不出来的。 */}

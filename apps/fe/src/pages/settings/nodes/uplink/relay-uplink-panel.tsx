@@ -8,8 +8,9 @@
 // 「设为主中继」会把那条固定住，取消固定（恢复自动优选）是链路行下面那一行的事。
 
 import type { UseMeshRelayResult } from '@/node/mesh-relay';
+import { Notice } from '@vibeterm/ui/notice';
 import { useTranslation } from 'react-i18next';
-import { Notice, NoticeAction } from '../card-parts';
+import { NoticeAction } from '../card-parts';
 import { Row } from '../copy-feedback';
 import { RelayAutoSelectLine } from '../relay/relay-auto-select';
 import { relayNotices } from '../relay/relay-notices';

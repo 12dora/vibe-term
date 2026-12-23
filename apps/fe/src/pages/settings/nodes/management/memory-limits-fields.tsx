@@ -2,7 +2,7 @@
 // `memory-limits-form.ts`，这里只管排版。
 //
 // 本机卡与节点表在同一页上同时渲染，写死的 `id` / `data-testid` 会在 DOM 里撞车
-// （label htmlFor 只认得第一个），因此字段 id 与单选组名都带前缀。
+// （label htmlFor 只认得第一个），因此字段 id 与 testid 都带前缀。
 //
 // 最上面是「不限制 / 自定义限额」二选一：「不限制」是一个动作，而不是把三个数字挨个改成 0。
 // 选「不限制」时额度输入框收起，只留采样周期（批量框连采样周期也收起，见 `intervalWhenUnlimited`）。
@@ -12,12 +12,12 @@ import {
   WINDOW_MEMORY_INTERVAL_MIN_SEC,
   WINDOW_MEMORY_MB_MAX,
 } from '@vibeterm/shared';
+import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
+import { RadioCard, RadioGroup } from '@vibeterm/ui/radio-group';
 import { InfinityIcon, SlidersHorizontal } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FormField } from '../../components/form-primitives';
-import { ChoiceCard } from '../../remote-access/choice-card';
 import {
   type MemoryLimitsDraft,
   type MemoryLimitsErrors,
@@ -29,8 +29,8 @@ import {
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 const MODES: readonly { mode: MemoryLimitsMode; icon: ReactNode }[] = [
-  { mode: 'unlimited', icon: <InfinityIcon className="size-4" /> },
-  { mode: 'custom', icon: <SlidersHorizontal className="size-4" /> },
+  { mode: 'unlimited', icon: <InfinityIcon /> },
+  { mode: 'custom', icon: <SlidersHorizontal /> },
 ];
 
 const INTERVAL_FIELD = {
@@ -100,26 +100,26 @@ export function MemoryLimitsModeChooser({
 }) {
   const { t } = useTranslation();
   return (
-    <div
-      className="grid gap-3 sm:grid-cols-2"
-      role="radiogroup"
+    <RadioGroup<MemoryLimitsMode>
+      className="gap-3 sm:grid-cols-2"
+      value={mode}
+      onValueChange={onSelect}
+      disabled={disabled}
       aria-label={t('settings.nodes.memory.modeLabel')}
       data-testid={`${idPrefix}-mode`}
     >
       {MODES.map((item) => (
-        <ChoiceCard
+        <RadioCard
           key={item.mode}
-          group={`${idPrefix}-mode`}
           value={item.mode}
+          data-testid={`${idPrefix}-mode-${item.mode}`}
+          data-selected={mode === item.mode ? 'true' : 'false'}
           icon={item.icon}
-          selected={mode === item.mode}
-          disabled={disabled === true}
-          onSelect={onSelect}
-          testidPrefix={`${idPrefix}-mode`}
-          i18nPrefix="settings.nodes.memory.mode"
+          title={t(`settings.nodes.memory.mode.${item.mode}.title`)}
+          description={t(`settings.nodes.memory.mode.${item.mode}.description`)}
         />
       ))}
-    </div>
+    </RadioGroup>
   );
 }
 
@@ -171,7 +171,6 @@ export function MemoryLimitsFields({
             label={t(item.labelKey)}
             hint={fieldHint(t, item.field, item.hintKey)}
             error={fieldError(t, errors, item.field)}
-            spacing="tight"
           >
             <Input
               id={`${idPrefix}-${item.field}`}

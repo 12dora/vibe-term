@@ -3,7 +3,7 @@
 // 拆成纯函数是为了能直接断言「哪种状态出哪几条、什么次序」：以前这段是三个组件里散落的
 // 条件渲染，改一处就得靠整卡静态渲染去猜。
 
-import type { NoticeTone } from '../card-parts';
+import type { NoticeTone } from '@vibeterm/ui/notice';
 
 export type RelayNoticeKind = 'kicked' | 'readmit' | 'metaPending' | 'packPending' | 'notAttached';
 
@@ -31,7 +31,7 @@ export function relayNotices(input: RelayNoticeInput): RelayNoticeSpec[] {
   if (input.kicked) {
     notices.push({
       kind: 'kicked',
-      tone: 'danger',
+      tone: 'error',
       testId: 'nodes-relay-reauth',
       key: 'relay.tenant.reauth.notice',
       action: { key: 'relay.tenant.reauth.action', testId: 'nodes-relay-reauth-action' },
@@ -70,7 +70,7 @@ export function relayNotices(input: RelayNoticeInput): RelayNoticeSpec[] {
   if (!input.writable && !input.kicked) {
     notices.push({
       kind: 'notAttached',
-      tone: 'muted',
+      tone: 'info',
       testId: 'nodes-relay-detached',
       key: 'relay.tenant.notAttached',
     });

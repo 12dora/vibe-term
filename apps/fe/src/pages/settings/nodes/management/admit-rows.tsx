@@ -91,7 +91,9 @@ export function AdmitOutcome({
           {phase === 'done' && <Check className="size-3.5 shrink-0" />}
           <span>{outcomeText(t, progress, doneText)}</span>
           {progress.name && (
-            <span className="truncate font-mono text-muted-foreground">{progress.name}</span>
+            <span className="truncate font-mono text-muted-foreground" title={progress.name}>
+              {progress.name}
+            </span>
           )}
         </output>
         {keyError && (

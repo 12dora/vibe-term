@@ -26,9 +26,9 @@ const SPEC: MeshSettingSpec<MeshRouteMode> = {
   i18nPrefix: 'settings.nodes.routeMode',
   values: MESH_ROUTE_MODES,
   icons: {
-    auto: <Gauge className="size-4" />,
-    direct: <Cable className="size-4" />,
-    relay: <Waypoints className="size-4" />,
+    auto: <Gauge />,
+    direct: <Cable />,
+    relay: <Waypoints />,
   },
   defaultValue: DEFAULT_MESH_ROUTE_MODE,
   columns: 3,
