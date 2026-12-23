@@ -215,7 +215,7 @@ CLI 的退出码映射见 [CLI 使用手册](../operations/cli-usage.md)：远�
 设备页的节点概览，远端节点经 `/n/<nodeId>/api/system/overview` 访问；鉴权与 `GET /api/system/info` 相同，访问令牌不可调用。字段见契约 `packages/shared/src/contracts/system-overview.ts`：CPU 占用、内存、主目录所在卷，以及每个已配置设备的窗口列表。
 
 - 整份结果单飞并缓存 5 秒；单条 tmux 命令超时 1.5 秒。某一项取不到时该项为 `null`（设备列表读取失败时为空数组），不返回 500。
-- CPU 占用是相隔约 200 ms 的两次 `os.cpus()` 采样之差；内存已用量为总量减 `availableBytes`（取不到时减 `freeBytes`）。
+- CPU 占用在 Linux 取相隔约 200 ms 的两次 `/proc/stat` 之差，macOS 用 `ps` 汇总各进程占用后按核数折算（Bun 会缓存 `os.cpus()` 的时间，不能用来求差）；内存已用量为总量减 `availableBytes`（取不到时减 `freeBytes`）。
 - 窗口优先取网关现有快照。没有快照的本机设备只读查询一次 tmux（不建会话与窗口、不 attach），会话不存在返回空列表；没有快照的 SSH 设备为 `null`，不为此建立连接。
 - 窗口名优先用网关内的自定义名，护盾窗口不出现。
 - 没有该接口的旧版本节点返回 404。
