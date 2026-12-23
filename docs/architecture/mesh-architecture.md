@@ -171,7 +171,7 @@ mesh_secrets        PK(kind, epoch), kind CHECK in ('log','meta'), key_enc, crea
 
 **做法**：浏览器支持 WebCrypto 的 Ed25519（`crypto.subtle.generateKey({name:'Ed25519'}, false, ['sign','verify'])` 能成功，Safari 17+ / Chrome 137+ / Firefox 130+）时，`sk_sess` 直接生成为**不可导出**（`extractable:false`）的 `CryptoKey`，登录签名走 `crypto.subtle.sign('Ed25519', …)`；输出仍是标准 64 字节 Ed25519 签名，**node 侧验签一个字都不用改**。会话记录 `{info, privateKey(CryptoKey), sess_pk, delegation, delegation_sig}` 存进 IndexedDB（库 `vibeterm-auth`，单表单记录）——structured clone 保留 non-extractable，私钥字节从头到尾没进过 JS。不支持 Ed25519 的环境回退到 `@noble` 的原始私钥并**不持久化**，行为与改造前完全一致。
 
-**不写盘的东西**：`k_totp` 与一次性 TOTP 码永远只在内存，因此开了 TOTP 的密码会话整条记录都不落盘——冷启动后仍旧回登录页当场输码。
+**不写盘的东西**：`k_totp` 与一次性 TOTP 码永远只在内存，因此开了 TOTP 的密码会话整条记录都不落盘——冷启动后仍旧回登录页重新登录并输码。
 
 **清理**：记录的有效期就是 `delegation.exp`（18 小时），恢复时校验一次，过期即删；登出、改密（`rotate-root` 会撤销所有会话）、entry 公钥核对失败等任何调用 `clearSessionKey()` 的路径都同步删掉这条记录。IndexedDB 不可用（隐私模式、配额、被其它 tab 阻塞）时所有操作静默降级成纯内存，不向 UI 抛错。
 
@@ -346,7 +346,7 @@ bulk（与现有 REST 分块协议独立）：上传 REST `init`（经 entry 转
 
 ### 身份与入口
 
-- 登录页（用户名 + 密码/TOTP；passkey 按钮；「注册本入口的 passkey」入口）所有 node 共用，由 `GET /api/auth/mode → {mode:'none'|'mesh', nodeId, username, kdfParams, passkeysForThisOrigin: bool, passkeyAvailable: bool}` 驱动；standalone 不渲染。密码派生、`delegation`、登录签名在 `packages/shared/src/auth/`（浏览器与 Bun 共用，`hash-wasm` + `@noble/curves`）。`passkeyAvailable` = `isSecureContext && host 为域名或 localhost`。
+- 登录页（用户名 + 密码，开了 TOTP 时提交后在对话框里要验证码；passkey 按钮；「注册本入口的 passkey」入口）所有 node 共用，由 `GET /api/auth/mode → {mode:'none'|'mesh', nodeId, username, kdfParams, passkeysForThisOrigin: bool, passkeyAvailable: bool}` 驱动；standalone 不渲染。密码派生、`delegation`、登录签名在 `packages/shared/src/auth/`（浏览器与 Bun 共用，`hash-wasm` + `@noble/curves`）。`passkeyAvailable` = `isSecureContext && host 为域名或 localhost`。
 - 401 统一拦截：`api-client` 收到 401 → 跳 `/login?next=`；WS 关闭码 4401 同理；`NODE_LOGIN_REQUIRED` 不跳全局登录页，在该 node 行显示「登录此节点」（`sk_sess` 仍在内存时自动完成）。
 - **Nodes 管理页** `/nodes`（任意 entry 可用）：列表（状态：「在线 · 已登录 / 未登录」或「离线 · N 小时前」，REACH 为本地化组合如「局域网 · 直连」/「中继」，无独立登录列，地址列替换公钥指纹，版本、直连能力）、生成 enrollment（生成 enroll 密钥对、签授权、展示 `r3.` join 串与可复制的 `VIBETERM_RELAY_JOIN_TOKEN='r3.…' vibeterm relay join …` 命令；join 完成后确认卡亮出确认码，用户与新机器上显示的确认码比对一致后点击才签 `admit-node`，从不自动签；页面已关则显示「待确认」）、重命名（`rename-node`）、吊销（签 `revoke-node`）；行内升级显示阶段（下载中 / 推送中带字节 / 执行中），稳定错误码翻中文、通道聚合串原文；目标 `upgradeCapabilities` 含 `release-speed-probe`（速度门控自拉）与 `staged-package-ranged`（乱序推包），见 [远程升级](../operations/remote-upgrade.md)；**账号安全**区：修改密码（提示其他设备将退出登录；勾选全量重置另会清除 passkey 与 TOTP；改密撤销全部节点的会话，当前页面用内存里的新密码静默重登 entry，其余节点由既有的 401 静默重登补上，接不回就清本地会话并回登录页）、设置 TOTP、注册/移除 passkey（均生成签名记录）。未挂中继的成员显示接入中继的号召，不渲染已删除角色的文案。`GET /api/mesh/nodes` 行 DTO 为 `@vibeterm/shared` 的 `MeshNode`（`lastSeenAt` 来自 `peer_cache.last_seen_at`，毫秒；self 恒 `null`，旧入口不下发）。指纹与最近在线只在详情。列语义与「延迟优化」见 [mesh 运维「Nodes 页」](../operations/mesh-operations.md)；选路见 [路径优选](./path-selection.md)。
 

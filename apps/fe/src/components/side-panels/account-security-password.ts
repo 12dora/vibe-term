@@ -9,6 +9,7 @@ import {
   changePassword,
   settleRelayAfterPasswordChange,
 } from '@/auth/account-security-actions';
+import { holdLoginRedirect } from '@/auth/login-redirect';
 import { clearLocalDeviceCaches } from '@/auth/logout-local-caches';
 import { clearSessionKey, getSessionKey } from '@/auth/session-key-store';
 import { resumeSessionAfterPasswordChange } from '@/auth/session-login';
@@ -198,9 +199,19 @@ export interface PasswordChangeRequest {
 
 type PasswordChangeOutcome = { tone: 'error'; text: string } | PasswordChangeFeedback;
 
+/** 记录一落账服务端就断开连接，早于改密请求返回：从送出之前到会话接回或清掉，压住登录页跳转。 */
 export async function submitPasswordChange(
   input: PasswordChangeRequest
 ): Promise<PasswordChangeOutcome> {
+  const release = holdLoginRedirect();
+  try {
+    return await runPasswordChange(input);
+  } finally {
+    release();
+  }
+}
+
+async function runPasswordChange(input: PasswordChangeRequest): Promise<PasswordChangeOutcome> {
   const result = await changePassword({
     api: input.api,
     uid: input.uid,

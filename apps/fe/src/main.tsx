@@ -26,7 +26,7 @@ import {
   startupPreloadGate,
 } from '@/lib/chunk-preload';
 import { useAppMonoFont } from '@/lib/fonts/useAppMonoFont';
-import { notifyFirstTerminalPaint } from '@/node/mesh-events';
+import { notifyFirstTerminalPaint, sharedMeshEvents } from '@/node/mesh-events';
 import { MeshNodesResident } from '@/node/mesh-nodes-resident';
 import { NodeRouteGate, NodeRuntimeBoundary, useRouteNodeId } from '@/node/node-runtime-boundary';
 import { NodeRuntimeScope } from '@/node/node-runtime-scope';
@@ -352,9 +352,13 @@ installSessionInterceptor({
       void router.navigate(to);
     },
     authTransitionActive: isAuthTransitionActive,
-    // 会话替换期间被压住的那一跳最终不跳时，把 entry 那条 WS 重新拉起来：
+    // 被压住的那一跳最终不跳时，把 entry 的两条 WS 重新拉起来：
     // 触发它的 401 / 4401 可能已经把连接拆了，而会话其实一直有效。
-    onSessionKept: () => appNodeRuntimes.get(SELF_NODE_ID).connection.client.reconnect(),
+    onSessionKept: () => {
+      appNodeRuntimes.get(SELF_NODE_ID).connection.client.reconnect();
+      const events = sharedMeshEvents();
+      if (events.unauthorized) events.start();
+    },
   }),
 });
 

@@ -41,6 +41,8 @@
 
 `GET /api/auth/mode` 只对携带有效会话的请求返回 `rootPublicKey`，未登录为 `null`：根公钥加公开的 Argon2 参数等于离线爆破密码的 oracle，而登录页只需要 `kdfParams`。
 
+开了 TOTP 时，登录页派生密钥后才在对话框里要验证码。`rootPublicKey` 已知（已登录本机、再去登录另一台节点）就先在本地核对，不符直接报用户名或密码错误；未登录时无从核对，一律弹出对话框，由服务端判断，因此弹框与否不透露密码对错。派生出的 seed 只留在内存闭包里，登录成功、取消、出错或离开页面即清零，仅在验证码被拒时保留以便重输。
+
 未登录的 `/api/auth/challenge`、`/api/auth/login`、`/api/auth/passkey/login/options` 只接受 ≤256 字节的 uid，超长直接 `MALFORMED`。经入口转发到目标节点的鉴权请求，按真实客户端 IP 的限速在**入口**执行；目标节点看到的是 `peer:<入口>`，对 peer 上下文不再做按 IP 的挑战限速（uid 维度的登录失败限流仍在目标节点执行）。
 
 ## 3. 客户端 IP 解析与 bootstrap 限制

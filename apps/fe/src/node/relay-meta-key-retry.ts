@@ -121,8 +121,11 @@ export function startRelayMetaKeyRetry(options: RelayMetaKeyRetryOptions): () =>
 
   const syncPolling = () => {
     const wants = listPendingMetaKeys().length > 0;
-    if (wants && !releasePolling) releasePolling = acquire();
-    else if (!wants && releasePolling) {
+    if (wants && !releasePolling) {
+      // 取用轮询会当场刷新一次并通知 store，又回到这里：先占位，否则无限递归。
+      releasePolling = () => undefined;
+      releasePolling = acquire();
+    } else if (!wants && releasePolling) {
       releasePolling();
       releasePolling = null;
     }

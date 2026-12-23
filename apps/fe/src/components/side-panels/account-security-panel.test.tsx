@@ -14,11 +14,16 @@ const resumed = mock(async (_opts: unknown) => ({ ok: true }) as { ok: boolean; 
 mock.module('@/auth/session-key-store', () => ({
   clearSessionKey: cleared,
   getSessionKey: () => ({ entryNodeId: '0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e' }),
+  hasSessionKey: () => true,
+  isSessionReplacementPending: () => false,
+  whenSessionReplacementSettled: () => Promise.resolve(),
 }));
 mock.module('@/auth/session-login', () => ({
   resumeSessionAfterPasswordChange: resumed,
 }));
 
+const { createLoginRedirect } = await import('@/auth/login-redirect');
+const { submitPasswordChange } = await import('./account-security-password');
 const pending = await import('@/node/relay-meta-key-pending');
 const { renderToStaticMarkup } = await import('react-dom/server');
 const { MemoryRouter } = await import('react-router');
@@ -571,6 +576,57 @@ describe('finishPasswordChange：重新登录后还中继欠账', () => {
     expect(fixture.uploads).toHaveLength(0);
     expect(pending.listPendingMetaKeys()).toHaveLength(1);
     expect(pending.relayPackDebt()).toBe(true);
+  });
+});
+
+describe('submitPasswordChange：登录页跳转', () => {
+  /** 送出记录的途中连接被断开（触发一次跳转），随后改密以给定方式收场。 */
+  async function changeWith(append: () => Promise<unknown>) {
+    const events: string[] = [];
+    const redirect = createLoginRedirect({
+      navigate: () => events.push('navigate'),
+      authTransitionActive: () => false,
+      onSessionKept: () => events.push('kept'),
+    });
+    const api = {
+      keyLogHead: () =>
+        Promise.resolve({ seq: 1, hash: encodeBase64url(new Uint8Array(32)), rootEpoch: 0 }),
+      appendKeyLog: async () => {
+        redirect('/login');
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        expect(events).toEqual([]);
+        return append();
+      },
+    } as unknown as AuthApi;
+    const outcome = await submitPasswordChange({
+      api,
+      relayApi: { status: () => Promise.resolve({ mode: 'none' }) } as unknown as RelayTenantApi,
+      uid: 'user-1',
+      nodeId: MESH_MODE.nodeId,
+      kdfParams: { salt: 'AAAAAAAAAAAAAAAAAAAAAA', memory_kib: 64, iterations: 1, parallelism: 1 },
+      oldPassword: 'old-secret',
+      newPassword: 'new-secret',
+      fullReset: false,
+      totpEnabled: false,
+      totpCode: '',
+      t,
+    }).catch((err: Error) => err);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return { outcome, events };
+  }
+
+  test('服务端拒绝：压住跳转，结束后会话还在就只重连', async () => {
+    const { outcome, events } = await changeWith(() =>
+      Promise.resolve({ ok: false, code: 'KEY_LOG_FORK' })
+    );
+    expect(outcome).toMatchObject({ tone: 'error' });
+    expect(events).toEqual(['kept']);
+  });
+
+  test('请求抛异常：同样放开，不会把跳转一直压着', async () => {
+    const { outcome, events } = await changeWith(() => Promise.reject(new Error('offline')));
+    expect(outcome).toBeDefined();
+    expect(events).toEqual(['kept']);
   });
 });
 

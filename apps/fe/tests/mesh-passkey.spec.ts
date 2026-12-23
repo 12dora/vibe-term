@@ -1,4 +1,5 @@
 import { type Browser, type BrowserContext, type Page, expect, test } from '@playwright/test';
+import { decodeBase32, totpCode, verifyTotpCode } from '../../../packages/shared/src/auth/index.ts';
 import {
   type MeshState,
   type VirtualAuthenticator,
@@ -15,6 +16,7 @@ import {
 const INVALID_CREDENTIALS_COPY = /Incorrect username or password\.|用户名或密码错误。/;
 const PASSKEY_ABORTED_COPY = /Passkey sign-in was cancelled\.|通行密钥授权已取消。/;
 const PASSKEY_CHECK_COPY = /Complete the passkey check|请完成通行密钥验证/;
+const TOTP_INVALID_COPY = /That code is incorrect\.|验证码不正确。/;
 const PASSKEY_NOT_HERE_COPY = /No passkey is registered for this address|此地址未注册通行密钥/;
 
 /**
@@ -342,6 +344,112 @@ test('mesh: a routine password change keeps the passkey and silently re-signs in
     if (rotated) await restorePassword(nextPassword, state.password);
   }
 });
+
+/**
+ * 两步验证：登录页只要用户名和密码，验证码在点「登录」之后由对话框另问。
+ *
+ * 全程走 loopback 来源（入口豁免通行密钥），这样每一步都只剩验证码这一个因子；结尾关掉两步验证，
+ * 后面的用例照常只凭密码登录。
+ */
+test('mesh: the authenticator code is asked in a dialog after the password', async ({
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const local = await browser.newContext();
+  const localPage = await local.newPage();
+  let secret: Uint8Array | null = null;
+  try {
+    await loginWithPassword(localPage, state);
+    secret = await enableTotp(localPage);
+    await logout(localPage);
+    await gotoLogin(localPage);
+    const dialog = localPage.getByTestId('login-totp-dialog');
+    await expect(localPage.getByTestId('login-totp')).toHaveCount(0);
+
+    await fillCredentials(localPage, state.password);
+    await localPage.getByTestId('login-submit').click();
+    await expect(dialog).toBeVisible({ timeout: 30_000 });
+    await expect(localPage.getByTestId('login-totp-0')).toBeFocused();
+
+    // 取消：回到登录页，用户名与密码都还在。
+    await localPage.getByTestId('login-totp-cancel').click();
+    await expect(dialog).toHaveCount(0);
+    await expect(localPage.getByTestId('login-username')).toHaveValue(state.username);
+    await expect(localPage.getByTestId('login-password')).toHaveValue(state.password);
+    expect(await meshNodesStatus(localPage)).not.toBe(200);
+
+    // 没输满就回车：留在框内提示，不发请求。
+    await localPage.getByTestId('login-submit').click();
+    await expect(localPage.getByTestId('login-totp-0')).toBeFocused({ timeout: 30_000 });
+    await localPage.keyboard.type('12');
+    await localPage.keyboard.press('Enter');
+    await expect(localPage.getByTestId('login-totp-error')).toBeVisible();
+
+    // 补满成一个不对的码：对话框不关，清空并重新聚焦。
+    await localPage.keyboard.type(wrongCode(secret, '12').slice(2));
+    await expect(localPage.getByTestId('login-totp-error')).toHaveText(TOTP_INVALID_COPY, {
+      timeout: 30_000,
+    });
+    await expect(localPage.getByTestId('login-totp-0')).toBeFocused();
+    await expect(localPage.getByTestId('login-totp-0')).toHaveValue('');
+    expect(await meshNodesStatus(localPage)).not.toBe(200);
+
+    // 直接接着敲正确的码：第六位落下就登录，不必点按钮，也不必重输密码。
+    await localPage.keyboard.type(currentCode(secret));
+    await expect(localPage.getByTestId('sidebar')).toBeVisible({ timeout: 90_000 });
+    expect(await meshNodesStatus(localPage)).toBe(200);
+  } finally {
+    if (secret) await disableTotp(localPage, secret);
+    await local.close();
+  }
+});
+
+function currentCode(secret: Uint8Array): string {
+  return totpCode(secret, Math.floor(Date.now() / 1000));
+}
+
+/** 以 `prefix` 开头、此刻必定不会被接受的六位数。 */
+function wrongCode(secret: Uint8Array, prefix: string): string {
+  const now = Math.floor(Date.now() / 1000);
+  for (const tail of ['3456', '9876', '5555', '0000']) {
+    if (!verifyTotpCode(secret, prefix + tail, now)) return prefix + tail;
+  }
+  throw new Error('no rejected code found');
+}
+
+/** 在账号安全面板里启用两步验证，返回共享密钥。 */
+async function enableTotp(target: Page): Promise<Uint8Array> {
+  await target.goto(meshUrl(state, '/?panel=security'), { waitUntil: 'domcontentloaded' });
+  await target.getByTestId('security-totp-set').click();
+  const uri = await target.getByTestId('security-totp-uri').locator('code').innerText();
+  const secret = decodeBase32(new URL(uri).searchParams.get('secret') ?? '');
+  await target.getByTestId('security-totp-password').fill(state.password);
+  await target.getByTestId('security-totp-code-0').click();
+  await target.keyboard.type(currentCode(secret));
+  await target.getByTestId('security-totp-confirm').click();
+  await expect(target.getByTestId('security-totp-clear')).toBeVisible({ timeout: 60_000 });
+  return secret;
+}
+
+/** 关掉两步验证；登录没成的话先凭密码 + 验证码登进去。 */
+async function disableTotp(target: Page, secret: Uint8Array): Promise<void> {
+  if ((await meshNodesStatus(target)) !== 200) {
+    await gotoLogin(target);
+    await fillCredentials(target, state.password);
+    await target.getByTestId('login-submit').click();
+    await target.getByTestId('login-totp-0').click({ timeout: 30_000 });
+    // 刚才可能已经用掉这个码，同一个码不能用两次：等下一个 30 秒窗口。
+    const used = currentCode(secret);
+    await expect.poll(() => currentCode(secret), { timeout: 40_000 }).not.toBe(used);
+    await target.keyboard.type(currentCode(secret));
+    await expect(target.getByTestId('sidebar')).toBeVisible({ timeout: 90_000 });
+  }
+  await target.goto(meshUrl(state, '/?panel=security'), { waitUntil: 'domcontentloaded' });
+  await target.getByTestId('security-totp-clear').click();
+  await target.getByTestId('credential-prompt-password').fill(state.password);
+  await target.getByTestId('credential-prompt-submit').click();
+  await expect(target.getByTestId('security-totp-clear')).toHaveCount(0, { timeout: 60_000 });
+}
 
 /**
  * 删掉本文件注册的通行密钥：它会复制到远端 node，而远端对所有来源都要二次验证，留着的话

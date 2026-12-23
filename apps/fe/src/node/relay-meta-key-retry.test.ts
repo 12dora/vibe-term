@@ -150,6 +150,28 @@ describe('startRelayMetaKeyRetry', () => {
     stop();
   });
 
+  test('取用轮询当场就通知 store 时只取用一次', () => {
+    let acquired = 0;
+    let released = 0;
+    remember('revoke:a', true);
+    const stop = startRelayMetaKeyRetry({
+      deps: DEPS,
+      backoffMs: [1],
+      delay: fakeDelay().delay,
+      acquirePolling: () => {
+        acquired += 1;
+        attach();
+        return () => {
+          released += 1;
+        };
+      },
+      retry: () => Promise.resolve(1),
+    });
+    expect(acquired).toBe(1);
+    stop();
+    expect(released).toBe(1);
+  });
+
   test('欠账期间取用中继轮询，清空后归还', () => {
     const timers = fakeDelay();
     let acquired = 0;

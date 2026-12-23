@@ -939,7 +939,7 @@ describe('登录记账只有一个写入点', () => {
     }
     // 升级的补登路径同样只能靠 `ensureNodeLogin` 记账（状态机与它下面的 REST 层都不许自己记）。
     for (const file of ['use-node-upgrade.ts', 'upgrade-io.ts']) {
-      const upgrade = await read(`../pages/settings/nodes/management/${file}`);
+      const upgrade = await read(`../node/upgrade/${file}`);
       expect(`${file}:noteNodeLogin=${upgrade.includes('noteNodeLogin')}`).toBe(
         `${file}:noteNodeLogin=false`
       );

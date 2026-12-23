@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createLoginRedirect } from './login-redirect';
+import { createLoginRedirect, holdLoginRedirect } from './login-redirect';
 
 interface Harness {
   navigated: string[];
@@ -25,7 +25,7 @@ function harness(init: { pending?: boolean; session?: boolean } = {}): Harness {
     authTransitionActive: () => transition,
     onSessionKept: () => kept.push(1),
     replacementPending: () => pending,
-    replacementSettled: () => settled,
+    replacementSettled: () => (pending ? settled : Promise.resolve()),
     sessionPresent: () => session,
   });
   return {
@@ -44,6 +44,9 @@ function harness(init: { pending?: boolean; session?: boolean } = {}): Harness {
     },
   };
 }
+
+/** 等所有已排队的微任务跑完。 */
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 describe('createLoginRedirect', () => {
   test('平时直接跳登录页', () => {
@@ -65,8 +68,7 @@ describe('createLoginRedirect', () => {
     expect(h.navigated).toEqual([]);
 
     h.settle();
-    await Promise.resolve();
-    await Promise.resolve();
+    await flush();
     // 新会话被接受（或旧会话原样装回）：用户手上还有会话，不该被踢去登录页，
     // 但被那次 401 / 4401 拆掉的连接要重新拉起来。
     expect(h.navigated).toEqual([]);
@@ -78,8 +80,7 @@ describe('createLoginRedirect', () => {
     h.redirect('/login?next=%2Fsettings');
     h.setSession(false);
     h.settle();
-    await Promise.resolve();
-    await Promise.resolve();
+    await flush();
     expect(h.navigated).toEqual(['/login?next=%2Fsettings']);
     expect(h.kept).toEqual([]);
   });
@@ -90,8 +91,68 @@ describe('createLoginRedirect', () => {
     h.setSession(false);
     h.setTransition(true);
     h.settle();
-    await Promise.resolve();
-    await Promise.resolve();
+    await flush();
+    expect(h.navigated).toEqual([]);
+  });
+});
+
+describe('holdLoginRedirect', () => {
+  test('占住期间不跳；释放时会话还在就留在原页并重连', async () => {
+    const h = harness();
+    const release = holdLoginRedirect();
+    h.redirect('/login');
+    await flush();
+    expect(h.navigated).toEqual([]);
+    expect(h.kept).toEqual([]);
+
+    release();
+    await flush();
+    expect(h.navigated).toEqual([]);
+    expect(h.kept).toEqual([1]);
+  });
+
+  test('占住期间会话被清掉（重新登录失败 / 登出）：释放后补跳', async () => {
+    const h = harness();
+    const release = holdLoginRedirect();
+    h.redirect('/login?next=%2Fsettings');
+    h.setSession(false);
+    release();
+    await flush();
+    expect(h.navigated).toEqual(['/login?next=%2Fsettings']);
+    expect(h.kept).toEqual([]);
+  });
+
+  test('释放之后恢复原样，后来的跳转立即执行', async () => {
+    const h = harness();
+    holdLoginRedirect()();
+    h.redirect('/login');
+    expect(h.navigated).toEqual(['/login']);
+  });
+
+  test('重叠占用要全部释放；同一个释放函数重复调用不会放掉别人的', async () => {
+    const h = harness({ session: false });
+    const first = holdLoginRedirect();
+    const second = holdLoginRedirect();
+    h.redirect('/login');
+    first();
+    first();
+    await flush();
+    expect(h.navigated).toEqual([]);
+    second();
+    await flush();
+    expect(h.navigated).toEqual(['/login']);
+  });
+
+  test('占用释放时会话替换仍在进行：等替换也落定才判定', async () => {
+    const h = harness({ pending: true });
+    const release = holdLoginRedirect();
+    h.redirect('/login');
+    release();
+    await flush();
+    expect(h.kept).toEqual([]);
+    h.settle();
+    await flush();
+    expect(h.kept).toEqual([1]);
     expect(h.navigated).toEqual([]);
   });
 });

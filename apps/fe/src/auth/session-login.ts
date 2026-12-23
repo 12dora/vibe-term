@@ -154,16 +154,18 @@ interface EstablishFromPasswordOptions extends EstablishFromSeedOptions {
   kdfParams: { salt: string; memory_kib: number; iterations: number; parallelism: number };
 }
 
+/** argon2id 派生 seed（= 根钥私钥），由调用方负责清零。 */
+export function derivePasswordSeed(
+  password: string,
+  kdfParams: EstablishFromPasswordOptions['kdfParams']
+): Promise<Uint8Array> {
+  return deriveSeed(password, { ...kdfParams, salt: decodeBase64url(kdfParams.salt) });
+}
+
 export async function establishSessionFromPassword(
   opts: EstablishFromPasswordOptions
 ): Promise<SessionKeyInfo> {
-  const seed = await deriveSeed(opts.password, {
-    salt: decodeBase64url(opts.kdfParams.salt),
-    memory_kib: opts.kdfParams.memory_kib,
-    iterations: opts.kdfParams.iterations,
-    parallelism: opts.kdfParams.parallelism,
-  });
-  return await establishSessionFromSeed(seed, opts);
+  return establishSessionFromSeed(await derivePasswordSeed(opts.password, opts.kdfParams), opts);
 }
 
 interface ResumeAfterPasswordChangeOptions extends EstablishFromPasswordOptions {

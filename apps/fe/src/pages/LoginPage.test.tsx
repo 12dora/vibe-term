@@ -47,23 +47,29 @@ const passkeyCeremony = mock(async () => {});
 mock.module('@/auth/session-login', () => ({
   establishSessionFromPasskey: passkeyCeremony,
   establishSessionFromPassword: mock(async () => {}),
+  establishSessionFromSeed: mock(async () => {}),
+  derivePasswordSeed: mock(async () => new Uint8Array(32)),
   loginSelf: mock(async () => ({ ok: true })),
 }));
 
 const { renderToStaticMarkup } = await import('react-dom/server');
 const { MemoryRouter } = await import('react-router');
+const { Dialog } = await import('@vibeterm/ui/dialog');
 const {
   default: LoginPage,
+  passkeyAffordance,
+  passkeyOtherOriginHint,
+} = await import('./LoginPage');
+const {
   attemptPasskeyLogin,
   loginPreflight,
   missingRequiredCredentials,
-  passkeyAffordance,
   passkeyBlockReason,
-  passkeyOtherOriginHint,
   resolveLoginUid,
   runPasskeyLogin,
-} = await import('./LoginPage');
-type Phase = Parameters<Parameters<typeof runPasskeyLogin>[0]['setPhase']>[0];
+} = await import('./login/login-rules');
+const { TotpLoginFields } = await import('./login/totp-login-dialog');
+type Phase = import('./login/login-rules').Phase;
 
 const KDF_PARAMS = {
   salt: 'AAAAAAAAAAAAAAAAAAAAAA',
@@ -116,37 +122,9 @@ describe('LoginPage', () => {
     expect(render(BASE)).not.toContain('value="alice"');
   });
 
-  test('未开 TOTP 时不渲染验证码输入框，开了才渲染六个格子', () => {
-    expect(render(BASE)).not.toContain('data-testid="login-totp"');
-    const html = render({ ...BASE, totpEnabled: true });
-    expect(html).toContain('data-testid="login-totp"');
-    for (let i = 0; i < 6; i += 1) {
-      expect(html).toContain(`data-testid="login-totp-${i}"`);
-    }
-    expect(html).not.toContain('data-testid="login-totp-6"');
-    expect(html).toContain('autoComplete="one-time-code"');
-  });
-
-  test('两种因子都配齐时，验证码下面说明它可以代替通行密钥', () => {
-    const html = render({
-      ...BASE,
-      totpEnabled: true,
-      passkeySecondFactor: true,
-      secondFactorPolicy: 'either',
-    });
-    expect(html).toContain('data-testid="login-totp-hint"');
-    expect(html).toContain('auth.login.totpInsteadOfPasskey');
-  });
-
-  test('只有一种因子（含旧节点不下发 policy）时不给这行说明', () => {
-    const modes: AuthModeResponse[] = [
-      { ...BASE, totpEnabled: true },
-      { ...BASE, totpEnabled: true, passkeySecondFactor: true },
-      { ...BASE, totpEnabled: true, secondFactorPolicy: 'totp' },
-      { ...BASE, totpEnabled: true, passkeySecondFactor: true, secondFactorPolicy: 'passkey' },
-    ];
-    for (const mode of modes) {
-      expect(render(mode)).not.toContain('data-testid="login-totp-hint"');
+  test('开没开 TOTP 登录页都只有用户名与密码，验证码由对话框另问', () => {
+    for (const mode of [BASE, { ...BASE, totpEnabled: true }]) {
+      expect(render(mode)).not.toContain('data-testid="login-totp');
     }
   });
 
@@ -186,6 +164,59 @@ describe('LoginPage', () => {
     const html = render(BASE);
     expect(html).not.toContain('data-testid="login-targets"');
     expect(html).not.toContain('data-testid="login-progress"');
+  });
+});
+
+describe('TotpLoginFields', () => {
+  function renderFields(overrides: Partial<Parameters<typeof TotpLoginFields>[0]> = {}): string {
+    return renderToStaticMarkup(
+      <Dialog>
+        <TotpLoginFields
+          open
+          busy={false}
+          submitLabel="auth.login.submit"
+          rejection={null}
+          hintKey={null}
+          onSubmit={() => undefined}
+          onCancel={() => undefined}
+          otpRef={{ current: null }}
+          {...overrides}
+        />
+      </Dialog>
+    );
+  }
+
+  test('标题、六个格子、取消与登录按钮', () => {
+    const html = renderFields();
+    expect(html).toContain('auth.login.totpTitle');
+    expect(html).toContain('data-testid="login-totp"');
+    for (let i = 0; i < 6; i += 1) {
+      expect(html).toContain(`data-testid="login-totp-${i}"`);
+    }
+    expect(html).not.toContain('data-testid="login-totp-6"');
+    expect(html).toContain('autoComplete="one-time-code"');
+    expect(html).toContain('data-testid="login-totp-cancel"');
+    expect(html).toMatch(/<button[^>]*type="submit"[^>]*data-testid="login-totp-submit"/);
+    expect(html).not.toContain('data-testid="login-totp-error"');
+    expect(html).not.toContain('data-testid="login-totp-hint"');
+  });
+
+  test('验证码被拒的原因显示在对话框里', () => {
+    const html = renderFields({ rejection: { text: '验证码不正确。' } });
+    expect(html).toContain('data-testid="login-totp-error"');
+    expect(html).toContain('验证码不正确。');
+  });
+
+  test('两种因子都配齐时，说明验证码可以代替通行密钥', () => {
+    const html = renderFields({ hintKey: 'auth.login.totpInsteadOfPasskey' });
+    expect(html).toContain('data-testid="login-totp-hint"');
+    expect(html).toContain('auth.login.totpInsteadOfPasskey');
+  });
+
+  test('登录中输入框与两个按钮都不可用，上一次的错误收起', () => {
+    const html = renderFields({ busy: true, rejection: { text: '验证码不正确。' } });
+    expect(html.match(/<button[^>]*disabled=""/g)).toHaveLength(2);
+    expect(html).not.toContain('data-testid="login-totp-error"');
   });
 });
 
@@ -231,7 +262,7 @@ describe('missingRequiredCredentials', () => {
 });
 
 describe('loginPreflight', () => {
-  const input = { username: '', password: 'pw', totp: '' };
+  const input = { username: '', password: 'pw' };
 
   test('用户名留空但 uid 已知时放行，并带出 KDF 参数', () => {
     const result = loginPreflight(BASE, input);
@@ -246,17 +277,6 @@ describe('loginPreflight', () => {
     expect(loginPreflight({ ...BASE, uid: null }, input)).toEqual({
       ok: false,
       errorKey: 'auth.login.credentialsRequired',
-    });
-  });
-
-  test('开了 TOTP 但验证码不满六位 → 验证码提示', () => {
-    expect(loginPreflight({ ...BASE, totpEnabled: true }, { ...input, totp: '123' })).toEqual({
-      ok: false,
-      errorKey: 'auth.login.totpRequired',
-    });
-    expect(loginPreflight({ ...BASE, totpEnabled: true }, { ...input, totp: '123456' })).toEqual({
-      ok: true,
-      kdfParams: KDF_PARAMS,
     });
   });
 
