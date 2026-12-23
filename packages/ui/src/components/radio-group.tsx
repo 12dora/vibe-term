@@ -23,14 +23,11 @@ function RadioGroup<T extends string>({ onValueChange, className, ...props }: Ra
   );
 }
 
-type RadioItemProps = Omit<
-  Radio.Root.Props<string>,
-  'children' | 'className' | 'render' | 'title'
-> & {
+type RadioItemProps = Omit<Radio.Root.Props<string>, 'children' | 'className' | 'render'> & {
   className?: string;
 };
 
-export interface RadioCardProps extends RadioItemProps {
+export interface RadioCardProps extends Omit<RadioItemProps, 'title'> {
   title: React.ReactNode;
   description?: React.ReactNode;
   icon?: React.ReactNode;
