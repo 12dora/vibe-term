@@ -99,10 +99,13 @@ export async function planInstallMigration(input: {
   installDir: string;
   platform: NodeJS.Platform;
   serviceName: string;
+  /** 开机启动的 plist 归 root 且写死了安装路径，升级改不了它，目录不能搬 */
+  keepDir?: boolean;
 }): Promise<DirMigrationPlan | null> {
   const fromDir = resolve(input.installDir);
   const toDir = resolve(newInstallDir(input.platform));
   const movable =
+    !input.keepDir &&
     fromDir === resolve(legacyInstallDir(input.platform)) &&
     fromDir !== toDir &&
     !(await pathExists(toDir));

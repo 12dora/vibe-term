@@ -253,7 +253,7 @@ export async function isPortBusy(port: number, host = '127.0.0.1'): Promise<bool
 const SERVING_PROBE_TIMEOUT_MS = 5_000;
 
 /**
- * 这个安装的端口是不是仍由 VibeTerm 占着：应答带 status 与 version 即是。
+ * 这个安装的端口是不是仍由 VibeTerm 占着：应答带 status 即是（1.1.3 及更早不带 version）。
  * 连上了却迟迟不答按「是」处理：误判成别的程序就会在活进程底下换掉数据库。
  */
 export async function gatewayStillAnswers(
@@ -264,8 +264,8 @@ export async function gatewayStillAnswers(
   if (!url) return false;
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
-    const body = (await res.json()) as { status?: unknown; version?: unknown } | null;
-    return typeof body?.status === 'string' && typeof body.version === 'string';
+    const body = (await res.json()) as { status?: unknown } | null;
+    return typeof body?.status === 'string';
   } catch (error) {
     return error instanceof Error && error.name === 'TimeoutError';
   }

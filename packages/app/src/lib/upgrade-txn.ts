@@ -198,6 +198,8 @@ async function handleTxnFailure(input: {
 }): Promise<void> {
   const { state, options, deps, ctx } = input;
   let latest = (await readJournal(state.installDir)) ?? input.journal;
+  // 已经提交，只是收尾清理出错：新版本照常运行，绝不撤销。
+  if (latest.phase === 'committed') return;
   // 迁移撤销会把 phase 改成 reverting，先按撤销前的阶段决定要不要回滚版本。
   const needsRollback = latest.phase === 'started' || latest.phase === 'switching';
   const needsResume = STOPPED_BEFORE_SWITCH.has(latest.phase);

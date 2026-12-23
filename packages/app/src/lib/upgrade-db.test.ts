@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { afterEach, describe, expect, test } from 'bun:test';
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathExists } from './fs-utils';
@@ -52,6 +52,17 @@ describe('restoreDbTrio', () => {
     expect(await readFile(destDb, 'utf8')).toBe('old-db');
     expect(await readFile(`${destDb}-wal`, 'utf8')).toBe('old-wal');
     expect(await pathExists(`${destDb}-shm`)).toBe(false);
+    expect((await readdir(live)).sort()).toEqual(['vibeterm.db', 'vibeterm.db-wal']);
+  });
+
+  test('keeps the live database when the backup has none', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'vibeterm-db-none-'));
+    tempDirs.push(root);
+    await mkdir(join(root, 'backup'), { recursive: true });
+    const destDb = join(root, 'vibeterm.db');
+    await writeFile(destDb, 'live-db');
+    await restoreDbTrio(join(root, 'backup'), destDb);
+    expect(await readFile(destDb, 'utf8')).toBe('live-db');
   });
 });
 

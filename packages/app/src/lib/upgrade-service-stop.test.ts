@@ -79,6 +79,19 @@ describe('waitForServiceRelease', () => {
     }
   });
 
+  test('recognises releases whose /healthz has no version', async () => {
+    const old = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch: () => Response.json({ status: 'ok' }),
+    });
+    try {
+      expect(await gatewayStillAnswers(await installDirWithPort(old.port ?? 0))).toBe(true);
+    } finally {
+      await old.stop(true);
+    }
+  });
+
   test('aborts when VibeTerm itself still answers on the port', async () => {
     // 由别的服务管理器拉着、pid 文件又对不上：继续下去会换掉它正用着的数据库
     const server = Bun.serve({

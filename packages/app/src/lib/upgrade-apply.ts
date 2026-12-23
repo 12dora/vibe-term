@@ -84,6 +84,7 @@ export async function applyUpgrade(
     installDir,
     platform: process.platform,
     serviceName: meta.serviceName,
+    keepDir: meta.launchdDomain === 'system',
   });
   const rebuildService: NonNullable<UpgradeApplyDeps['rebuildService']> =
     deps.rebuildService ??

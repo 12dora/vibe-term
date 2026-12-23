@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { copyFile, rm } from 'node:fs/promises';
+import { copyFile, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { chmodPrivateFile, ensureDir, fsyncDirBestEffort, fsyncPath, pathExists } from './fs-utils';
 
@@ -29,17 +29,21 @@ export async function restoreDbTrio(backupDir: string, destDb: string): Promise<
   const base = basename(destDb);
   // 没有可还原的主库就一个文件都不删
   if (!(await pathExists(join(backupDir, base)))) return;
-  for (const suffix of DB_SUFFIXES) {
-    await rm(`${destDb}${suffix}`, { force: true });
-  }
+  // 先把备份完整写到旁边再改名换上：中途断电不会留下写了一半的主库。
+  const staged: { from: string; to: string }[] = [];
   for (const suffix of DB_SUFFIXES) {
     const src = join(backupDir, `${base}${suffix}`);
     if (!(await pathExists(src))) continue;
-    const dest = `${destDb}${suffix}`;
-    await copyFile(src, dest);
-    fsyncPath(dest);
-    await chmodPrivateFile(dest);
+    const to = `${destDb}${suffix}`;
+    const from = `${to}.restoring`;
+    await copyFile(src, from);
+    fsyncPath(from);
+    await chmodPrivateFile(from);
+    staged.push({ from, to });
   }
+  await rm(`${destDb}-wal`, { force: true });
+  await rm(`${destDb}-shm`, { force: true });
+  for (const { from, to } of staged) await rename(from, to);
   fsyncDirBestEffort(dirname(destDb));
 }
 

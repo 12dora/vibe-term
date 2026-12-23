@@ -1,6 +1,6 @@
 // run.sh 的事务级备份：回滚到旧版本时必须原样还原旧 run.sh（旧 runtime 只认 TMEX_* 路径变量，
 // 新模板不再镜像旧前缀），不能用新模板重写。备份放在 backups/<txn>/ 下，随事务清理。
-import { copyFile } from 'node:fs/promises';
+import { copyFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ensureDir, pathExists } from './fs-utils';
 import { writeRunScript } from './install';
@@ -29,7 +29,10 @@ export async function restoreRunScript(
   const layout = createInstallLayout(installDir);
   const backup = runScriptBackupPath(installDir, txnId);
   if (await pathExists(backup)) {
-    await copyFile(backup, layout.runScriptPath);
+    // 改名换上：脚本可能正被执行，也不能因断电只剩半份。
+    const staged = `${layout.runScriptPath}.restoring`;
+    await copyFile(backup, staged);
+    await rename(staged, layout.runScriptPath);
     return 'restored';
   }
   await writeRunScript(layout, bunPath);
