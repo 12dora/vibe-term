@@ -15,15 +15,16 @@
 1. **版本**：body `{version}` 必须是已发布且带 CLI tarball 的 tag，否则 `400 RELEASE_NOT_FOUND`。缺省仍走 latest（查不到 `502 RELEASE_UNAVAILABLE`）。`vibeterm nodes upgrade --version <ver>` 把该字段写入 POST body。
 2. **有 `release-speed-probe`**：job 先 `POST /api/system/upgrade {version, source:'release', requireFastSource:true}`。节点探测发行资产（默认 3 s / 64 KiB Range）：`fast` 启动自拉，入口继续观察（见下）；`slow` / `unreachable` → `409 RELEASE_SLOW` / `RELEASE_UNREACHABLE` 且**不改**升级状态。
    自拉被接受后，入口每 2 s 读一次节点的 `GET /api/system/upgrade`，直到节点离开下载阶段：
-   - `executing`、idle 且无错误（已重启到新版本）、节点侧已取消、目标版本已变或 4xx → hand-off，不再推包。
-   - idle 且带错误（自拉失败）→ 进入推包，错误原文进入聚合串。
+   - `executing`、idle 且无错误（已重启到新版本）、节点侧已取消、目标版本已变或 4xx → hand-off，不再推包。idle 带错误但仍留着 `targetVersion` 表示安装进程提前退出，同样 hand-off：重推只会重复安装失败。
+   - idle 带错误且 `targetVersion` 已清空（自拉失败）→ 进入推包，错误原文进入聚合串。
    - 停在下载超过下载时限（10 min）→ 先 `DELETE /api/system/upgrade` 停掉节点的下载，成功后进入推包；节点拒绝停止或没有 `upgrade-cancel` 能力 → hand-off。
    - 节点不可达（5xx / 断链）→ 继续轮询，到时限仍不可达则 hand-off，不推包。
    - 观察期间用户取消 → 作业立即 hand-off，取消请求转发给节点，不推包。
+   - 启动 POST（自拉、强制自拉、暂存启动）在途时取消 → 先等该 POST 有结论：已被接受则 hand-off 并把取消转发给节点，否则清掉暂存包并记为已取消。
 3. **无该能力（≤ 2.3.6）**：跳过门控自拉，直接推包。
 4. **推包失败**（入口下载失败 / push timeout / `NODE_UNREACHABLE` / 启动失败，含重试用尽）→ `POST {source:'release', requireFastSource:false}` 强制节点打 GitHub。
 5. **推包已成功、启动未确认**：`POST {source:'staged'}` 非成功同样回退强制节点 GitHub，失败细节进入聚合串。例外：`409 UPGRADE_IN_PROGRESS` 视为节点已经开始装包（handed-off），不再发第二次 start；启动超时后若 `GET /api/system/upgrade` 已是 `executing` / 非 idle，同样视为 handed-off。
-6. **全失败**：`UpgradeStatus.error` 为聚合串，例如 `github(node): slow 12KB/3s; push: timeout; github(node, forced): fetch failed`。GUI `upgradeErrorText` 与 CLI 轮询均原文展示（不再依赖旧的 `^push failed:` 前缀）。
+6. **全失败**：单个通道失败不改作业状态，最后一个通道失败后才报 idle + error。`UpgradeStatus.error` 为聚合串，例如 `github(node): slow 12KB/3s; push: timeout; github(node, forced): fetch failed`。GUI `upgradeErrorText` 与 CLI 轮询均原文展示（不再依赖旧的 `^push failed:` 前缀）。
 7. **无 `staged-package` 且无 `release-speed-probe`**：仍转发 `POST {version}`，不启入口 job。
 
 进度：`progress.channel = 'node-github' | 'push' | 'node-github-forced'`。job running 时：`push` + `phase=start` → `UpgradeStatus.state=executing`，其余 `downloading`（`phase=push` 时前端仍靠 `transfer.kind==='push'` 显示推送）。旧入口不上报 `channel`。

@@ -23,9 +23,9 @@ import {
   initialUpgradePhase,
   isCancelledOrHandedOff,
   jobCapabilities,
+  pushFailure,
   runNodeGithubChannel,
   runUpgradeDelivery,
-  stepFromSnapshot,
 } from './remote-upgrade-delivery';
 import {
   abortableSleep,
@@ -323,12 +323,13 @@ async function finishStartCancel(
   req: Request,
   forward: AuthorizedUpgradeForward
 ): Promise<RemoteUpgradeCancelResult> {
+  // 先拦住后续通道，再等这次启动有结论：已被接受就交出，由调用方把取消转发给节点。
+  job.abort.abort();
   const started = await job.startPromise?.then(
     (res) => res,
     () => null
   );
   if (job.state === 'handed-off') return { handled: false };
-  if (job.state === 'cancelled') return { handled: true, snapshot: snapshotOf(job) };
   const accepted = started != null && started.status >= 200 && started.status < 300;
   if (accepted) {
     job.state = 'handed-off';
@@ -347,8 +348,8 @@ function isCancelled(job: Job): boolean {
   return job.state === 'cancelled';
 }
 
-type PhaseEnd = { done: true; snapshot: RemoteUpgradeJobSnapshot };
-type PhaseContinue<T> = { done: false; value: T };
+type StepResult = DeliveryStepResult<RemoteUpgradeJobSnapshot>;
+type PhaseNext<T> = { kind: 'next'; value: T };
 
 type JobDeps = {
   req: Request;
@@ -391,23 +392,19 @@ async function runJob(job: Job, deps: JobDeps): Promise<RemoteUpgradeJobSnapshot
   }
 }
 
-async function runPushPipeline(
-  job: Job,
-  deps: JobDeps
-): Promise<DeliveryStepResult<RemoteUpgradeJobSnapshot>> {
+async function runPushPipeline(job: Job, deps: JobDeps): Promise<StepResult> {
   job.channel = 'push';
   const downloaded = await runDownloadPhase(job, deps);
-  if (downloaded.done)
-    return stepFromSnapshot(job.state, job.channel, downloaded.snapshot, job.error);
+  if (downloaded.kind !== 'next') return downloaded;
   const pushed = await runPushPhase(job, deps, downloaded.value);
-  if (pushed.done) return stepFromSnapshot(job.state, job.channel, pushed.snapshot, job.error);
+  if (pushed.kind !== 'next') return pushed;
   return runStartPhase(job, deps, downloaded.value);
 }
 
 async function runDownloadPhase(
   job: Job,
   deps: JobDeps
-): Promise<PhaseContinue<DownloadedRelease> | PhaseEnd> {
+): Promise<PhaseNext<DownloadedRelease> | StepResult> {
   job.phase = 'download';
   try {
     const downloaded = await withTimeout(
@@ -423,27 +420,24 @@ async function runDownloadPhase(
       deps.timeouts.downloadMs,
       'download timeout'
     );
-    if (isCancelled(job)) return { done: true, snapshot: snapshotOf(job) };
+    if (isCancelled(job)) return { kind: 'done', snapshot: snapshotOf(job) };
     if (job.abort.signal.aborted) {
-      return { done: true, snapshot: markCancelled(job, deps.nowFn) };
+      return { kind: 'done', snapshot: markCancelled(job, deps.nowFn) };
     }
     // 推给别的节点的包必须是签过名的：目标离线也能自证这堆字节确实来自发布流水线。
     try {
       assertPushableRelease(job.version, downloaded);
     } catch (err) {
       const detail = err instanceof ReleaseSignatureError ? err.message : errorMessage(err);
-      return { done: true, snapshot: fail(job, `download failed: ${detail}`, deps.nowFn) };
+      return pushFailure(`download failed: ${detail}`);
     }
-    return { done: false, value: downloaded };
+    return { kind: 'next', value: downloaded };
   } catch (err) {
-    if (isCancelled(job)) return { done: true, snapshot: snapshotOf(job) };
+    if (isCancelled(job)) return { kind: 'done', snapshot: snapshotOf(job) };
     if (job.abort.signal.aborted) {
-      return { done: true, snapshot: markCancelled(job, deps.nowFn) };
+      return { kind: 'done', snapshot: markCancelled(job, deps.nowFn) };
     }
-    return {
-      done: true,
-      snapshot: fail(job, `download failed: ${errorMessage(err)}`, deps.nowFn),
-    };
+    return pushFailure(`download failed: ${errorMessage(err)}`);
   }
 }
 
@@ -455,7 +449,7 @@ async function runPushPhase(
   job: Job,
   deps: JobDeps,
   downloaded: DownloadedRelease
-): Promise<PhaseEnd | { done: false }> {
+): Promise<PhaseNext<null> | StepResult> {
   job.phase = 'push';
   job.totalBytes = downloaded.bytes;
   const manifest = await sendPackageManifest({
@@ -469,9 +463,9 @@ async function runPushPhase(
     sig: downloaded.sig,
   });
   if (!manifest.ok) {
-    if (isCancelled(job)) return { done: true, snapshot: snapshotOf(job) };
-    if (job.abort.signal.aborted) return { done: true, snapshot: await cancelPush(job, deps) };
-    return { done: true, snapshot: fail(job, manifest.error, deps.nowFn) };
+    if (isCancelled(job)) return { kind: 'done', snapshot: snapshotOf(job) };
+    if (job.abort.signal.aborted) return { kind: 'done', snapshot: await cancelPush(job, deps) };
+    return pushFailure(manifest.error);
   }
   const resume = supportsStagedResume(job);
   const { streams, maxRangeBytes, ranged } = rangedPushPlan({
@@ -504,10 +498,8 @@ async function runPushPhase(
       shouldRestartFromZero: shouldReuploadFromZero,
     });
   } catch (err) {
-    if (job.abort.signal.aborted) return { done: true, snapshot: await cancelPush(job, deps) };
-    const auth = asAuthForwardError(err);
-    if (auth) return { done: true, snapshot: fail(job, auth, deps.nowFn) };
-    return { done: true, snapshot: fail(job, `push failed: ${errorMessage(err)}`, deps.nowFn) };
+    if (job.abort.signal.aborted) return { kind: 'done', snapshot: await cancelPush(job, deps) };
+    return pushFailure(asAuthForwardError(err) ?? `push failed: ${errorMessage(err)}`);
   }
   console.log(
     `[upgrade] push node=${job.nodeId} streams=${streams} bytes=${downloaded.bytes} ms=${deps.nowFn() - startedAt}`
@@ -515,10 +507,10 @@ async function runPushPhase(
   if (result.kind === 'done') {
     job.pushed = true;
     job.pushedBytes = downloaded.bytes;
-    return { done: false };
+    return { kind: 'next', value: null };
   }
-  if (result.kind === 'cancelled') return { done: true, snapshot: await cancelPush(job, deps) };
-  return { done: true, snapshot: fail(job, result.error, deps.nowFn) };
+  if (result.kind === 'cancelled') return { kind: 'done', snapshot: await cancelPush(job, deps) };
+  return pushFailure(result.error);
 }
 
 function pushTransport(
@@ -617,7 +609,7 @@ async function runStartPhase(
   job: Job,
   deps: JobDeps,
   downloaded: DownloadedRelease
-): Promise<DeliveryStepResult<RemoteUpgradeJobSnapshot>> {
+): Promise<StepResult> {
   const { req, forward, timeouts, nowFn } = deps;
   job.phase = 'start';
   if (isCancelled(job)) return { kind: 'done', snapshot: snapshotOf(job) };
@@ -637,9 +629,7 @@ async function runStartPhase(
     },
   });
   if (isCancelled(job)) return { kind: 'done', snapshot: snapshotOf(job) };
-  if (isAuthForwardError(started.detail)) {
-    return { kind: 'done', snapshot: fail(job, started.detail, nowFn) };
-  }
+  if (isAuthForwardError(started.detail)) return pushFailure(started.detail);
   if (started.kind === 'accepted' || started.kind === 'in-progress') {
     job.state = 'handed-off';
     job.error = null;
@@ -649,14 +639,10 @@ async function runStartPhase(
     const probed = await concludeStartTimeout(job, deps);
     if (probed) return probed;
   }
-  const error = `start failed: ${started.detail}`;
-  return stepFromSnapshot(job.state, job.channel, fail(job, error, nowFn), error);
+  return pushFailure(`start failed: ${started.detail}`);
 }
 
-async function concludeStartTimeout(
-  job: Job,
-  deps: JobDeps
-): Promise<DeliveryStepResult<RemoteUpgradeJobSnapshot> | null> {
+async function concludeStartTimeout(job: Job, deps: JobDeps): Promise<StepResult | null> {
   let busy = false;
   try {
     busy = await probeNodeUpgradeStarted({
@@ -664,11 +650,10 @@ async function concludeStartTimeout(
       req: deps.req,
       nodeId: job.nodeId,
       timeoutMs: deps.timeouts.startMs,
-      signal: job.abort.signal,
     });
   } catch (err) {
     const auth = asAuthForwardError(err);
-    if (auth) return { kind: 'done', snapshot: fail(job, auth, deps.nowFn) };
+    if (auth) return pushFailure(auth);
     throw err;
   }
   if (isCancelled(job)) return { kind: 'done', snapshot: snapshotOf(job) };

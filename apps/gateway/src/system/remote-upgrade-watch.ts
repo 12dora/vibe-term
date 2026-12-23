@@ -62,16 +62,12 @@ async function sightNodeDownload(input: SelfDownloadWatch): Promise<SelfDownload
 }
 
 function classifyNodeStatus(body: Record<string, unknown>, version: string): SelfDownloadSighting {
-  // 下载失败时节点会清空 targetVersion，只有明确指向别的版本才算与本作业无关。
-  if (typeof body.targetVersion === 'string' && body.targetVersion !== version) {
-    return { kind: 'left' };
-  }
-  if (body.state === 'downloading') return { kind: 'downloading' };
-  const error = typeof body.error === 'string' ? body.error : '';
-  if (body.state === 'idle' && error && error !== UPGRADE_CANCELLED) {
-    return { kind: 'failed', error };
-  }
-  return { kind: 'left' };
+  const { state, targetVersion, error } = body;
+  if (state === 'downloading' && targetVersion === version) return { kind: 'downloading' };
+  // 下载失败时节点会清空 targetVersion；还留着说明已进入安装，重推只会重复同样的失败。
+  if (state !== 'idle' || targetVersion) return { kind: 'left' };
+  if (typeof error !== 'string' || !error || error === UPGRADE_CANCELLED) return { kind: 'left' };
+  return { kind: 'failed', error };
 }
 
 async function stopNodeDownload(input: SelfDownloadWatch): Promise<boolean> {

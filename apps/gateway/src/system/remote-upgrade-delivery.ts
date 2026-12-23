@@ -1,9 +1,4 @@
-import {
-  type RemoteUpgradeChannel,
-  combineAbortSignals,
-  errorMessage,
-  withTimeout,
-} from '@vibeterm/shared';
+import { type RemoteUpgradeChannel, errorMessage, withTimeout } from '@vibeterm/shared';
 import {
   classifyForwardAuthError,
   consumeBoundedBody,
@@ -142,28 +137,25 @@ export async function postNodeReleaseUpgrade(input: {
   nodeId: string;
   version: string;
   requireFastSource: boolean;
-  signal: AbortSignal;
   timeoutMs: number;
+  track: (pending: Promise<Response>) => void;
 }): Promise<NodeReleaseStartResult> {
   try {
-    const res = await withTimeout(
-      input.forward.forwardAuthorizedHttp(input.req, {
-        nodeId: input.nodeId,
-        method: 'POST',
-        path: '/api/system/upgrade',
-        body: {
-          version: input.version,
-          source: 'release',
-          requireFastSource: input.requireFastSource,
-        },
-        signal: combineAbortSignals(input.signal, AbortSignal.timeout(input.timeoutMs)),
-      }),
-      input.timeoutMs,
-      'start timeout'
-    );
+    const pending = input.forward.forwardAuthorizedHttp(input.req, {
+      nodeId: input.nodeId,
+      method: 'POST',
+      path: '/api/system/upgrade',
+      body: {
+        version: input.version,
+        source: 'release',
+        requireFastSource: input.requireFastSource,
+      },
+      signal: AbortSignal.timeout(input.timeoutMs),
+    });
+    input.track(pending);
+    const res = await withTimeout(pending, input.timeoutMs, 'start timeout');
     return await classifyNodeReleaseResponse(res);
   } catch (err) {
-    if (input.signal.aborted) return { kind: 'error', detail: 'cancelled' };
     const message = errorMessage(err);
     if (message.includes('start timeout') || /timeout/i.test(message)) {
       return { kind: 'error', detail: 'timeout' };
@@ -219,6 +211,7 @@ export type NodeGithubJob = {
   phase: 'download' | 'push' | 'start';
   state: string;
   error: string | null;
+  startPromise: Promise<Response> | null;
 };
 
 type NodeGithubChannelOpts<T> = {
@@ -239,17 +232,16 @@ function concludeNodeGithubChannel<T>(
   result: NodeReleaseStartResult
 ): DeliveryStepResult<T> {
   const job = opts.job;
-  if (opts.isCancelled() || result.detail === 'cancelled') {
+  if (opts.isCancelled()) return { kind: 'done', snapshot: opts.snapshot() };
+  // 先于取消判定：节点已接受就只能交出，取消由入口转发给节点。
+  if (result.kind === 'accepted') {
+    job.state = 'handed-off';
+    job.error = null;
     return { kind: 'done', snapshot: opts.snapshot() };
   }
   if (job.abort.signal.aborted) return { kind: 'done', snapshot: opts.markCancelled() };
   if (isAuthForwardError(result.detail)) {
     return { kind: 'done', snapshot: opts.fail(result.detail) };
-  }
-  if (result.kind === 'accepted') {
-    job.state = 'handed-off';
-    job.error = null;
-    return { kind: 'done', snapshot: opts.snapshot() };
   }
   if (result.kind === 'busy') {
     return { kind: 'done', snapshot: opts.fail(result.detail) };
@@ -275,9 +267,12 @@ export async function runNodeGithubChannel<T>(
     nodeId: job.nodeId,
     version: job.version,
     requireFastSource: opts.requireFastSource,
-    signal: job.abort.signal,
     timeoutMs: opts.timeoutMs,
+    track: (pending) => {
+      job.startPromise = pending;
+    },
   });
+  job.startPromise = null;
   if (result.kind === 'accepted' && opts.requireFastSource && !job.abort.signal.aborted) {
     job.phase = 'download';
     const failure = await watchNodeSelfDownload({
@@ -300,15 +295,9 @@ export function isCancelledOrHandedOff(state: string): boolean {
   return state === 'cancelled' || state === 'handed-off';
 }
 
-export function stepFromSnapshot<T>(
-  state: string,
-  channel: RemoteUpgradeChannel,
-  snapshot: T,
-  error: string | null
-): DeliveryStepResult<T> {
-  if (isCancelledOrHandedOff(state)) return { kind: 'done', snapshot };
-  if (error && isAuthForwardError(error)) return { kind: 'done', snapshot };
-  return { kind: 'fallback', detail: summarizeChannelFailure(channel, error ?? 'failed') };
+/** 通道级失败只在作业内传递；作业的 `failed` 由决策树在最后一个通道之后统一发布。 */
+export function pushFailure(error: string): { kind: 'fallback'; detail: string } {
+  return { kind: 'fallback', detail: summarizeChannelFailure('push', error) };
 }
 
 async function readJsonObject(res: Response): Promise<Record<string, unknown> | null> {

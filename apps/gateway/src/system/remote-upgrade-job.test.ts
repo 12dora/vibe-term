@@ -2304,7 +2304,7 @@ function startSelfDownload(
   nodeId: string,
   status: (poll: number) => Response,
   opts: Partial<Parameters<typeof startRemoteUpgradeJob>[0]> & {
-    respond?: (call: string) => Response | null;
+    respond?: (call: string) => Response | Promise<Response> | null;
   } = {}
 ): { calls: string[]; forward: AuthorizedUpgradeForward } {
   const { respond, ...jobOpts } = opts;
@@ -2323,7 +2323,7 @@ function startSelfDownload(
       const path = input.path.replace('/api/system/', '');
       const call = [input.method, path, mode].filter(Boolean).join(' ');
       calls.push(call);
-      const custom = respond?.(call);
+      const custom = await respond?.(call);
       if (custom) return custom;
       if (input.path.endsWith('/package/manifest')) return manifestAccepted();
       if (input.method === 'GET') return offsetResponse(0);
@@ -2398,6 +2398,77 @@ describe('RemoteUpgradeJob self download watch', () => {
       expect(calls).toEqual(['POST upgrade release']);
     }
   });
+
+  test('installer that exits before the first poll is not pushed again', async () => {
+    const nodeId = 'a1'.repeat(16);
+    const { calls } = startSelfDownload(nodeId, () =>
+      Response.json({
+        state: 'idle',
+        targetVersion: '9.9.9',
+        error: 'upgrade process exited early (code 1)',
+        startedAt: '2026-09-01T00:00:00.000Z',
+      })
+    );
+    const done = await waitForRemoteUpgradeJob(nodeId);
+    expect(done.state).toBe('handed-off');
+    expect(calls).toEqual(['POST upgrade release']);
+  });
+
+  test('push failure stays unpublished until the forced step ends', async () => {
+    const nodeId = 'a2'.repeat(16);
+    const forced = Promise.withResolvers<Response>();
+    const { calls, forward } = startSelfDownload(nodeId, () => nodeStatus('idle', socketClosed), {
+      download: async () => {
+        throw new Error('GitHub release tarball HTTP 403');
+      },
+      respond: (call) => (call.endsWith(' forced') ? forced.promise : null),
+    });
+    while (!calls.includes('POST upgrade forced')) await Bun.sleep(1);
+    expect(getRemoteUpgradeJob(nodeId)).toMatchObject({
+      state: 'running',
+      channel: 'node-github-forced',
+      error: null,
+    });
+    expect(
+      startRemoteUpgradeJob({ nodeId, version: '9.9.9', req: authed(nodeId), forward })
+    ).toEqual({ ok: false, code: 'UPGRADE_IN_PROGRESS' });
+    forced.resolve(new Response('fetch failed', { status: 502 }));
+    const done = await waitForRemoteUpgradeJob(nodeId);
+    expect(done.state).toBe('failed');
+    expect(done.error).toContain('push: fetch failed; github(node, forced): fetch failed');
+  });
+
+  for (const step of ['release', 'forced'] as const) {
+    test(`cancel during the ${step} POST waits for acceptance`, async () => {
+      for (const accepted of [true, false]) {
+        const nodeId = `${step === 'release' ? 'b' : 'c'}${accepted ? 1 : 2}`.repeat(16);
+        const reply = Promise.withResolvers<Response>();
+        const { calls, forward } = startSelfDownload(nodeId, () => nodeStatus('downloading'), {
+          upgradeCapabilities:
+            step === 'release' ? SPEED_CAPS : ['staged-package', 'upgrade-cancel'],
+          respond: (call) => {
+            if (call === `POST upgrade ${step}`) return reply.promise;
+            return call === 'POST upgrade staged' ? new Response('boom', { status: 500 }) : null;
+          },
+        });
+        while (!calls.includes(`POST upgrade ${step}`)) await Bun.sleep(1);
+        const before = calls.length;
+        const cancelling = cancelRemoteUpgradeJob({ nodeId, req: authed(nodeId), forward });
+        await Bun.sleep(2);
+        expect(getRemoteUpgradeJob(nodeId)?.state).toBe('running');
+        reply.resolve(
+          accepted
+            ? nodeStatus('downloading')
+            : Response.json({ code: 'RELEASE_SLOW', bytes: 1, elapsedMs: 3000 }, { status: 409 })
+        );
+        const cancelled = await cancelling;
+        const done = await waitForRemoteUpgradeJob(nodeId);
+        expect(cancelled.handled).toBe(!accepted);
+        expect(done.state).toBe(accepted ? 'handed-off' : 'cancelled');
+        expect(calls.slice(before)).toEqual(accepted ? [] : ['DELETE upgrade/package']);
+      }
+    });
+  }
 
   test('stalled download is stopped on the node, then pushed', async () => {
     const nodeId = 'e6'.repeat(16);
