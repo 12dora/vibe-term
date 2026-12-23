@@ -2,9 +2,6 @@ import type { ReactNode } from 'react';
 import { cn } from '../utils';
 import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip';
 
-/** 顶栏图标按钮统一的悬停延迟：扫视时不会一路乱弹，停下来又不用等。 */
-export const ICON_TOOLTIP_DELAY_MS = 400;
-
 export interface IconTooltipProps {
   /** 同时用作按钮 aria-label 的短标题 */
   label: string;
@@ -22,11 +19,7 @@ export interface IconTooltipProps {
 export function IconTooltip({ label, side = 'bottom', className, children }: IconTooltipProps) {
   return (
     <Tooltip>
-      <TooltipTrigger
-        delay={ICON_TOOLTIP_DELAY_MS}
-        className={cn('inline-flex shrink-0', className)}
-        render={<span />}
-      >
+      <TooltipTrigger className={cn('inline-flex shrink-0', className)} render={<span />}>
         {children}
       </TooltipTrigger>
       <TooltipContent side={side}>{label}</TooltipContent>

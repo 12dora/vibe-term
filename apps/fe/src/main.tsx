@@ -1,16 +1,8 @@
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { PRODUCT_NAME, formatDisplayVersion } from '@vibeterm/shared';
-import {
-  type CSSProperties,
-  type ComponentType,
-  StrictMode,
-  useEffect,
-  useMemo,
-  useState,
-} from 'react';
+import { type CSSProperties, StrictMode, useEffect, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Navigate, Outlet, RouterProvider, createBrowserRouter } from 'react-router';
-import type { ToasterProps } from 'sonner';
 import { ensureI18nRest, i18nReady } from './i18n';
 import './index.css';
 
@@ -26,6 +18,7 @@ import { MasterKeyNotice } from '@/components/master-key-notice';
 import { AppSidebar } from '@/components/page-layouts/components/app-sidebar';
 import { SidePanelHost } from '@/components/side-panels/side-panel-host';
 import { StandaloneLanding } from '@/components/standalone-landing';
+import { ThemedToaster } from '@/components/themed-toaster';
 import {
   readNetworkInformation,
   scheduleIdle,
@@ -74,7 +67,7 @@ import { whenFirstTerminalScreenPainted } from '@vibeterm/terminal-ui/components
 import { useKeyboardAvoidance } from '@vibeterm/terminal-ui/hooks/use-keyboard-avoidance';
 import { applyThemePreset, isThemePreset } from '@vibeterm/theme';
 import { SidebarInset, SidebarProvider, useSidebar } from '@vibeterm/ui/sidebar';
-import { markToasterReady } from '@vibeterm/ui/toast';
+import { TooltipProvider } from '@vibeterm/ui/tooltip';
 import { setDefaultClientVersion } from '@vibeterm/ws-client';
 
 // 宿主级 UI 偏好的裸 key。下面两个防 FOUC 的读取跑在 UIStore 建立之前，
@@ -148,75 +141,6 @@ function StatusBarSync() {
   }, [openMobile, theme, themePreset]);
 
   return null;
-}
-
-/** Toaster 加载失败的就地重试上限；再失败就放弃（吐司弹不出来，不该拖垮整页）。 */
-const MAX_TOASTER_LOAD_RETRIES = 2;
-
-/**
- * sonner 只在首帧之后才挂：Toaster 一个字节都不参与首屏渲染，首个 effect 里就发起 import，
- * 早于任何用户操作与网络回包，`toast()` 不会因为订阅者未就位而丢消息。
- */
-function useDeferredToaster(): ComponentType<ToasterProps> | null {
-  const [Toaster, setToaster] = useState<ComponentType<ToasterProps> | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    let attempt = 0;
-    const load = () => {
-      void import('sonner').then(
-        (module) => {
-          if (!cancelled) setToaster(() => module.Toaster);
-        },
-        () => {
-          attempt += 1;
-          if (!cancelled && attempt <= MAX_TOASTER_LOAD_RETRIES) load();
-        }
-      );
-    };
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return Toaster;
-}
-
-// Toaster 跟随 app 主题（默认未设 theme 时 sonner 固定浅色，暗色模式下卡片会是白底）。
-function ThemedToaster() {
-  const theme = useUIStore((state) => state.theme);
-  const Toaster = useDeferredToaster();
-
-  // Toaster 的订阅 effect 先于本 effect 跑（子先于父），此时补发积压通知才不会再丢
-  useEffect(() => {
-    if (Toaster) markToasterReady();
-  }, [Toaster]);
-
-  if (!Toaster) return null;
-  return (
-    <Toaster
-      theme={theme}
-      richColors
-      position="top-right"
-      closeButton
-      offset={{
-        top: 'calc(16px + env(safe-area-inset-top, 0px))',
-        right: '16px',
-        bottom: '16px',
-        left: '16px',
-      }}
-      mobileOffset={{
-        top: 'calc(12px + env(safe-area-inset-top, 0px))',
-        right: '12px',
-        bottom: '12px',
-        left: '12px',
-      }}
-      toastOptions={{
-        duration: 6000,
-      }}
-    />
-  );
 }
 
 // Root layout: 跨 node 常驻的外壳（sidebar + 内容区）。
@@ -441,7 +365,9 @@ function AppRoot() {
     <RuntimeProvider runtime={selfRuntime}>
       <QueryClientProvider client={nodeQueryClient(SELF_NODE_ID)}>
         <ThemePresetSync />
-        <RouterProvider router={router} />
+        <TooltipProvider>
+          <RouterProvider router={router} />
+        </TooltipProvider>
         <ThemedToaster />
       </QueryClientProvider>
     </RuntimeProvider>

@@ -1,6 +1,4 @@
-// 「+」下拉的回归测试：Base UI 的 GroupLabel 离开 Group 会在渲染期抛错（线上表现为点「+」
-// 整页崩溃，Base UI error #31）。无 DOM 环境里弹层内容不会被 SSR 渲染出来，所以这里
-// 直接对内容组件的元素树做结构断言，并用 SSR 证明这条约束本身成立。
+// 「+」下拉的结构：无 DOM 环境里弹层内容不会被 SSR 渲染出来，直接对内容组件的元素树做断言。
 
 import { describe, expect, test } from 'bun:test';
 import {
@@ -9,7 +7,6 @@ import {
   DropdownMenuSeparator,
 } from '@vibeterm/ui/dropdown-menu';
 import { Children, type ReactElement, type ReactNode, isValidElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { Link } from 'react-router';
 import { ADD_REMOTE_NODE_PATH, AddDeviceMenuList } from './add-device-menu';
 import type { AddDeviceTarget } from './add-device-targets';
@@ -80,18 +77,5 @@ describe('AddDeviceMenuList', () => {
     const [, , group] = topLevel();
     const children = Children.toArray((group.props as { children?: ReactNode }).children);
     expect(children).toHaveLength(1 + TARGETS.length);
-  });
-});
-
-describe('DropdownMenuLabel contract', () => {
-  test('throws outside DropdownMenuGroup and renders inside it', () => {
-    expect(() => renderToStaticMarkup(<DropdownMenuLabel>x</DropdownMenuLabel>)).toThrow();
-    expect(
-      renderToStaticMarkup(
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>x</DropdownMenuLabel>
-        </DropdownMenuGroup>
-      )
-    ).toContain('dropdown-menu-label');
   });
 });

@@ -8,7 +8,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ReactElement } from 'react';
 
-import { SheetContent } from './sheet-impl';
+import { SheetContent } from './sheet';
 
 type Props = Record<string, unknown>;
 

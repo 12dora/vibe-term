@@ -1,6 +1,6 @@
-// 应用壳 Service Worker 换代时的页面侧握手。放在 packages/ui：apps/fe 的 chunk 逃生通道
-// （lazy-chunk.tsx / sw/sw-reload.ts）与本包的弹层逃生通道（lazy-overlay.tsx）必须用同一份
-// 消息名，抄两遍迟早会改歪。本模块不依赖 React，SW 侧（apps/fe/src/sw/sw.ts）也直接引它。
+// 应用壳 Service Worker 换代时的页面侧握手。apps/fe 的 chunk 逃生通道（lazy-chunk.tsx /
+// sw/sw-reload.ts）、换代接管与 SW 侧（apps/fe/src/sw/sw.ts）共用这一份消息名，抄两遍迟早会
+// 改歪。本模块不依赖 React，SW 可以直接引它。
 
 /** 页面 → waiting SW：立刻接管。sw.ts 的 message 监听只认这一个 type。 */
 export const SW_SKIP_WAITING_MESSAGE = 'vibeterm:sw-skip-waiting';

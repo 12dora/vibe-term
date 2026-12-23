@@ -625,10 +625,6 @@
     "reason": "round46 收紧门禁时冻结的存量",
     "fileLines": 517
   },
-  "packages/ui/src/lazy-overlay.tsx": {
-    "reason": "round46 收紧门禁时冻结的存量",
-    "fileLines": 548
-  },
   "packages/app/src/tls/acme-service.ts": {
     "reason": "round46 收紧门禁时冻结的存量",
     "fileLines": 507

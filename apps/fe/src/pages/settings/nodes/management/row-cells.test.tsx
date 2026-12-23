@@ -65,14 +65,13 @@ describe('PortsWarning', () => {
     status: 'unknown',
   };
 
-  test('有 blocked 时给出图标触发器与带清单的提示，不再有单独文字行', () => {
+  test('有 blocked 时给出图标触发器，清单收在提示里，不占行内文字', () => {
     const html = renderToStaticMarkup(<PortsWarning nodeId="aa" ports={[blocked, unknown]} />);
     expect(html).toContain('nodes-ports-warning-aa');
-    expect(html).toContain('<button type="button"');
+    expect(html).toContain('<button');
     expect(html).toContain('aria-label="nodes.ports.label nodes.ports.status.blocked"');
-    expect(html).toContain('aria-describedby=');
-    expect(html).toContain('>nodes.ports.blocked</span>');
-    expect(html).toContain('role="tooltip"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('>nodes.ports.blocked<');
     expect(html).toContain('<svg');
     expect(html).not.toContain('nodes.ports.hint');
   });

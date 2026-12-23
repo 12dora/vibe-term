@@ -9,7 +9,7 @@
 // （退出 mesh 卡住时的「再查一次 / 刷新」），调用方不必再手写 AlertDialog*。
 
 import { Loader2 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useId } from 'react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -47,7 +47,7 @@ export interface ConfirmDialogProps {
   cancelLabel: ReactNode;
   confirmLabel: ReactNode;
   onConfirm: () => void;
-  /** 点「取消」时额外要做的事；不传就只靠 `onOpenChange` 关闭。 */
+  /** 点「取消」时额外要做的事；没传 `onOpenChange` 时，任何方式关闭都回调一次。 */
   onCancel?: () => void;
   /** 接管 open 变化（Esc / 点外面 / 取消）；不传则关闭时回调 `onCancel`。 */
   onOpenChange?: (open: boolean) => void;
@@ -67,6 +67,7 @@ export interface ConfirmDialogProps {
   input?: ConfirmDialogInput;
   contentClassName?: string;
   hideCancel?: boolean;
+  /** 确认操作进行中：按钮转圈，且弹窗不可关闭。 */
   confirmPending?: boolean;
   /** 传入则整段替换默认的取消/确认页脚。 */
   actions?: ConfirmDialogActionSpec[];
@@ -84,15 +85,16 @@ function cancelTestIdOf(props: ConfirmDialogProps): string | undefined {
 }
 
 function ConfirmDialogInputSlot({ input }: { input: ConfirmDialogInput }) {
+  const fallbackId = useId();
+  const id = input.id ?? fallbackId;
   return (
     <div className="space-y-1.5">
-      <label className="block text-xs font-medium" htmlFor={input.id}>
+      <label className="block text-xs font-medium" htmlFor={id}>
         {input.label}
       </label>
       <Input
-        id={input.id}
+        id={id}
         value={input.value}
-        className="h-9"
         onChange={(event) => input.onChange(event.target.value)}
         data-testid={input.testId}
       />
@@ -124,7 +126,8 @@ function ConfirmDialogDefaultFooter(props: ConfirmDialogProps) {
       {props.hideCancel ? null : (
         <AlertDialogCancel
           disabled={props.cancelDisabled}
-          onClick={props.onCancel}
+          // 没传 onOpenChange 时由关闭事件回调 onCancel，这里再调就是两次
+          onClick={props.onOpenChange ? props.onCancel : undefined}
           data-testid={cancelTestIdOf(props)}
         >
           {props.cancelLabel}
@@ -132,7 +135,7 @@ function ConfirmDialogDefaultFooter(props: ConfirmDialogProps) {
       )}
       <AlertDialogAction
         variant={props.variant ?? 'destructive'}
-        disabled={props.confirmDisabled}
+        disabled={props.confirmDisabled || props.confirmPending}
         onClick={props.onConfirm}
         data-testid={props.confirmTestId}
       >
@@ -147,7 +150,11 @@ function ConfirmDialogDefaultFooter(props: ConfirmDialogProps) {
 
 export function ConfirmDialog(props: ConfirmDialogProps) {
   return (
-    <AlertDialog open={props.open} onOpenChange={onConfirmOpenChange(props)}>
+    <AlertDialog
+      open={props.open}
+      busy={props.confirmPending}
+      onOpenChange={onConfirmOpenChange(props)}
+    >
       <AlertDialogContent data-testid={props.testId} className={props.contentClassName}>
         <AlertDialogHeader>
           {props.media ? (

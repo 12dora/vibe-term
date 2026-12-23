@@ -1,7 +1,8 @@
 // 节点表的通用单元格与「不可写」提示：正常行与待批准行共用，放这里避免两个行组件互相 import。
 
 import { getMeshRelayState, subscribeMeshRelay } from '@/node/mesh-relay';
-import { Tooltip, cn } from '@vibeterm/ui';
+import { cn } from '@vibeterm/ui';
+import { InfoTip } from '@vibeterm/ui/popover';
 import { TriangleAlert } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -101,10 +102,10 @@ export function PortsWarning({
   const blocked = blockedPortReaches(ports);
   if (blocked.length === 0) return null;
   const text = t('nodes.ports.blocked', { list: blocked.map(formatPortReach).join(', ') });
-  // 短标签只报「端口 不可达」；详情由 Tooltip 的 aria-describedby 承担，避免读屏重复朗读。
+  // 短标签只报「端口 不可达」；详情由 InfoTip 的 aria-describedby 承担，避免读屏重复朗读。
   const label = `${t('nodes.ports.label')} ${t('nodes.ports.status.blocked')}`;
   return (
-    <Tooltip content={text}>
+    <InfoTip content={text}>
       <button
         type="button"
         className="inline-flex shrink-0 items-center text-amber-600 dark:text-amber-400"
@@ -113,6 +114,6 @@ export function PortsWarning({
       >
         <TriangleAlert className="size-3.5" aria-hidden="true" />
       </button>
-    </Tooltip>
+    </InfoTip>
   );
 }

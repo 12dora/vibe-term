@@ -18,9 +18,14 @@ import {
   relayTurnChip,
   turnProbeKey,
 } from './relay-row-model';
-import { RelayRows } from './relay-rows';
+import { RelayMoreTipContent, RelayRows } from './relay-rows';
 
 const HOST = 'sh.example.com:8443';
+
+/** 气泡内容打开后才经 portal 挂载，静态渲染取不到，直接渲染内容组件。 */
+function renderTip(relay: RelayLinkStatus): string {
+  return renderToStaticMarkup(<RelayMoreTipContent relay={relay} host={HOST} />);
+}
 
 function row(overrides: Partial<RelayLinkStatus> = {}): RelayLinkStatus {
   return {
@@ -268,21 +273,15 @@ describe('两种形态的分叉', () => {
   });
 
   test('多挂载：每行默认只摆身份 / 延迟 / 更多，行不再是单选', () => {
+    const primary = row({
+      role: 'primary',
+      attached: true,
+      rttMs: 12,
+      peersOnline: 2,
+      turn: { url: 'turn:sh.example.com:3478?transport=udp', probeOk: true },
+    });
     const html = renderToStaticMarkup(
-      <RelayRows
-        multiAttach
-        onSelect={() => undefined}
-        relays={[
-          row({
-            role: 'primary',
-            attached: true,
-            rttMs: 12,
-            peersOnline: 2,
-            turn: { url: 'turn:sh.example.com:3478?transport=udp', probeOk: true },
-          }),
-          TOKYO,
-        ]}
-      />
+      <RelayRows multiAttach onSelect={() => undefined} relays={[primary, TOKYO]} />
     );
     expect(html).toContain(`data-testid="nodes-relay-role-${HOST}"`);
     expect(html).toContain('relay.tenant.strip.rolePrimary');
@@ -291,72 +290,62 @@ describe('两种形态的分叉', () => {
     expect(html).toContain('data-testid="nodes-relay-rtt-tokyo.example.com:8443"');
     expect(html).toContain(`data-testid="nodes-relay-more-${HOST}"`);
     expect(html).toContain('relay.tenant.strip.more');
-    expect(html).toContain(`data-testid="nodes-relay-more-tip-${HOST}"`);
-    expect(html).toContain(`data-testid="nodes-relay-peers-${HOST}"`);
-    expect(html).toContain(`data-testid="nodes-relay-turn-${HOST}"`);
-    expect(html).toContain('relay.tenant.strip.tip.turn');
     expect(html).not.toContain('data-slot="badge"');
+    const tip = renderTip(primary);
+    expect(tip).toContain(`data-testid="nodes-relay-peers-${HOST}"`);
+    expect(tip).toContain(`data-testid="nodes-relay-turn-${HOST}"`);
+    expect(tip).toContain('relay.tenant.strip.tip.turn');
   });
 
   test('多挂载：优选指数与固定态收进「更多」，不跟在延迟后面', () => {
+    const primary = row({
+      role: 'primary',
+      attached: true,
+      autoSelected: true,
+      rttMs: 12,
+      score: 18,
+    });
     const html = renderToStaticMarkup(
-      <RelayRows
-        multiAttach
-        relays={[
-          row({ role: 'primary', attached: true, autoSelected: true, rttMs: 12, score: 18 }),
-          { ...TOKYO, score: 55.6 },
-        ]}
-      />
+      <RelayRows multiAttach relays={[primary, { ...TOKYO, score: 55.6 }]} />
     );
     expect(html).toContain(`data-testid="nodes-relay-more-${HOST}"`);
-    expect(html).toContain(`data-testid="nodes-relay-pin-${HOST}"`);
-    expect(html).toContain('relay.tenant.strip.autoSelected');
-    expect(html).toContain(`data-testid="nodes-relay-score-${HOST}"`);
-    expect(html).toContain('data-testid="nodes-relay-score-tokyo.example.com:8443"');
-    expect(html).toContain('relay.tenant.strip.tip.score');
-    expect(html).not.toContain('relay.tenant.strip.scoreTitle');
+    expect(html).toContain('data-testid="nodes-relay-more-tokyo.example.com:8443"');
+    expect(html).not.toContain('nodes-relay-score-');
+    expect(html).not.toContain('nodes-relay-pin-');
+    const tip = renderTip(primary);
+    expect(tip).toContain(`data-testid="nodes-relay-pin-${HOST}"`);
+    expect(tip).toContain('relay.tenant.strip.autoSelected');
+    expect(tip).toContain(`data-testid="nodes-relay-score-${HOST}"`);
+    expect(tip).toContain('relay.tenant.strip.tip.score');
+    expect(tip).not.toContain('relay.tenant.strip.scoreTitle');
   });
 
   test('多挂载：固定的那条摆「已固定」，没有固定也没有优选时一枚都不出', () => {
-    const pinned = renderToStaticMarkup(
-      <RelayRows
-        multiAttach
-        relays={[row({ role: 'primary', attached: true, pinned: true }), TOKYO]}
-      />
-    );
+    const pinned = renderTip(row({ role: 'primary', attached: true, pinned: true }));
     expect(pinned).toContain('relay.tenant.strip.pinned');
     expect(pinned).not.toContain('relay.tenant.strip.autoSelected');
-    const plain = renderToStaticMarkup(
-      <RelayRows multiAttach relays={[row({ role: 'primary', attached: true }), TOKYO]} />
-    );
+    const plain = renderTip(row({ role: 'primary', attached: true }));
     expect(plain).not.toContain('data-testid="nodes-relay-pin-');
     expect(plain).not.toContain('data-testid="nodes-relay-score-');
   });
 
   test('多挂载：本机 TURN 失败时「更多」里展示舰队 tally 与 TUN 提示', () => {
-    const html = renderToStaticMarkup(
-      <RelayRows
-        multiAttach
-        relays={[
-          row({
-            role: 'primary',
-            attached: true,
-            turn: {
-              url: 'turn:sh.example.com:3478',
-              probeOk: false,
-              members: { ok: 4, total: 5, updatedAt: 1 },
-              localHint: 'tun',
-            },
-          }),
-          TOKYO,
-        ]}
-      />
+    const tip = renderTip(
+      row({
+        role: 'primary',
+        attached: true,
+        turn: {
+          url: 'turn:sh.example.com:3478',
+          probeOk: false,
+          members: { ok: 4, total: 5, updatedAt: 1 },
+          localHint: 'tun',
+        },
+      })
     );
-    expect(html).toContain(`data-testid="nodes-relay-more-tip-${HOST}"`);
-    expect(html).toContain('relay.tenant.strip.tip.turn');
-    expect(html).toContain('relay.tenant.strip.tip.turnMembers');
-    expect(html).toContain('relay.tenant.strip.turnTunHint');
-    expect(html).toContain('text-amber-300');
+    expect(tip).toContain('relay.tenant.strip.tip.turn');
+    expect(tip).toContain('relay.tenant.strip.tip.turnMembers');
+    expect(tip).toContain('relay.tenant.strip.turnTunHint');
+    expect(tip).toContain('text-amber-300');
   });
 
   test('多挂载：主中继那行的按钮禁用，副中继可点', () => {
@@ -398,11 +387,10 @@ describe('两种形态的分叉', () => {
   });
 
   test('单条中继：有额外事实时出「更多」，没有则不出', () => {
-    const withScore = renderToStaticMarkup(
-      <RelayRows relays={[row({ attached: true, score: 18 })]} />
-    );
+    const scored = row({ attached: true, score: 18 });
+    const withScore = renderToStaticMarkup(<RelayRows relays={[scored]} />);
     expect(withScore).toContain(`data-testid="nodes-relay-more-${HOST}"`);
-    expect(withScore).toContain('relay.tenant.strip.tip.score');
+    expect(renderTip(scored)).toContain('relay.tenant.strip.tip.score');
     const plain = renderToStaticMarkup(<RelayRows relays={[row({ attached: true })]} />);
     expect(plain).not.toContain(`data-testid="nodes-relay-more-${HOST}"`);
   });

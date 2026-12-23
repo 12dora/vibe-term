@@ -7,8 +7,9 @@
 
 import { TONE_CLASS } from '@/lib/tone';
 import type { RelayLinkStatus } from '@vibeterm/api-client/relay/tenant-api';
-import { TOOLTIP_TONE_CLASS, Tooltip, cn } from '@vibeterm/ui';
+import { cn } from '@vibeterm/ui';
 import { Button } from '@vibeterm/ui/button';
+import { INFO_TIP_TONE_CLASS, InfoTip } from '@vibeterm/ui/popover';
 import { useTranslation } from 'react-i18next';
 import { type SegmentItem, Segments } from '../copy-feedback';
 import {
@@ -204,28 +205,30 @@ function attachedSegments(
 
 function RelayMoreTip({ relay, host }: { relay: RelayLinkStatus; host: string }) {
   const { t } = useTranslation();
-  const lines = relayMoreTipLines(relay, host);
-  if (lines.length === 0) return null;
+  if (relayMoreTipLines(relay, host).length === 0) return null;
   return (
-    <Tooltip
+    <InfoTip
       side="bottom"
-      content={
-        <span
-          className="flex flex-col gap-0.5 text-left"
-          data-testid={`nodes-relay-more-tip-${host}`}
-        >
-          {lines.map((line) => (
-            <span key={line.key} className={tipLineClass(line)} data-testid={line.testId}>
-              {tipLineText(t, line)}
-            </span>
-          ))}
-        </span>
-      }
+      contentTestId={`nodes-relay-more-tip-${host}`}
+      content={<RelayMoreTipContent relay={relay} host={host} />}
     >
       <Button type="button" size="xs" variant="ghost" data-testid={`nodes-relay-more-${host}`}>
         {t('relay.tenant.strip.more')}
       </Button>
-    </Tooltip>
+    </InfoTip>
+  );
+}
+
+export function RelayMoreTipContent({ relay, host }: { relay: RelayLinkStatus; host: string }) {
+  const { t } = useTranslation();
+  return (
+    <span className="flex flex-col gap-0.5">
+      {relayMoreTipLines(relay, host).map((line) => (
+        <span key={line.key} className={tipLineClass(line)} data-testid={line.testId}>
+          {tipLineText(t, line)}
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -237,8 +240,8 @@ function tipLineText(t: ReturnType<typeof useTranslation>['t'], line: RelayTipLi
 }
 
 function tipLineClass(line: RelayTipLine): string {
-  if (line.tone === 'destructive') return TOOLTIP_TONE_CLASS.blocked;
-  if (line.tone === 'warning') return TOOLTIP_TONE_CLASS.warn;
+  if (line.tone === 'destructive') return INFO_TIP_TONE_CLASS.blocked;
+  if (line.tone === 'warning') return INFO_TIP_TONE_CLASS.warn;
   return '';
 }
 

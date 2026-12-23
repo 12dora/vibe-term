@@ -288,11 +288,7 @@ export function usePasskeys(
 // ---------------------------------------------------------------------------
 
 // 对话框本体在 ./credential-prompt-dialog：那边只管渲染，本文件只管取签名者。
-export {
-  credentialPromptCloseRequest,
-  credentialPromptContainer,
-  type CredentialPromptDialogProps,
-} from './credential-prompt-dialog';
+export type { CredentialPromptDialogProps } from './credential-prompt-dialog';
 export { CredentialPromptDialog };
 
 // ---------------------------------------------------------------------------

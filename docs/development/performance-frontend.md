@@ -61,7 +61,7 @@ iOS 主屏 PWA 在后台会被系统回收，每次回到前台都是一次冷�
 
 ### 4.2 应用壳 Service Worker
 
-源码 `apps/fe/src/sw/`：`sw.ts` 主体、`sw-routes.ts` 路由分类、`sw-policy.ts` 各项取舍的纯函数、`precache-manifest.ts` 清单口径、`register.ts` 注册策略、`sw-reload.ts` chunk 刷新逃生通道、`access-gate-recovery.ts` 访问门兜底；换代握手（消息名 + `activateWaitingWorker`）在 `packages/ui/src/sw-activation.ts`，SW、`apps/fe` 与 `packages/ui` 的弹层逃生通道共用同一份。手写，不依赖 workbox。产物由 `vite.config.ts` 的 `serviceWorkerPlugin` 在主构建落盘后单独打一遍 lib 构建，输出**不带哈希**的 `dist/sw.js`（约 11.5 KB），并把预缓存清单与构建 id（`<monorepo 版本>-<清单 sha256 前 12 位>`）`define` 进去。
+源码 `apps/fe/src/sw/`：`sw.ts` 主体、`sw-routes.ts` 路由分类、`sw-policy.ts` 各项取舍的纯函数、`precache-manifest.ts` 清单口径、`register.ts` 注册策略、`sw-reload.ts` chunk 刷新逃生通道、`access-gate-recovery.ts` 访问门兜底；换代握手（消息名 + `activateWaitingWorker`）在 `packages/ui/src/sw-activation.ts`，SW 与 `apps/fe` 共用同一份。手写，不依赖 workbox。产物由 `vite.config.ts` 的 `serviceWorkerPlugin` 在主构建落盘后单独打一遍 lib 构建，输出**不带哈希**的 `dist/sw.js`（约 11.5 KB），并把预缓存清单与构建 id（`<monorepo 版本>-<清单 sha256 前 12 位>`）`define` 进去。
 
 预缓存分三档，一次构建一代：
 
@@ -100,7 +100,7 @@ SW 自身仍**没有 `skipWaiting`、没有 `clients.claim`**：新版本发布�
 
 「等旧客户端退出」本身必须有逃生通道，否则节点升级换掉 `resources/fe-dist` 之后会卡死在旧代（旧壳指向的 chunk 已 404，而新 SW 一直停在 `waiting`）。三条同时生效：
 
-1. **页面侧握手**：`lazy-chunk.tsx` 的 `retryChunkLoad` 与 `packages/ui/src/lazy-overlay.tsx` 的 `recoverFromOverlayLoadFailure` 在整页刷新前，先给 `registration.waiting` 发 `{type:'vibeterm:sw-skip-waiting'}`，等一次 `controllerchange`（上限 2 s，等不到照常刷新）。两处都有 sessionStorage 的每会话一次守卫（新版本也 404 时无限刷新比停在重试卡片上糟得多），握手期间重试按钮禁用。
+1. **页面侧握手**：`lazy-chunk.tsx` 的 `retryChunkLoad` 在整页刷新前，先给 `registration.waiting` 发 `{type:'vibeterm:sw-skip-waiting'}`，等一次 `controllerchange`（上限 2 s，等不到照常刷新）。它有 sessionStorage 的每会话一次守卫（新版本也 404 时无限刷新比停在重试卡片上糟得多），握手期间重试按钮禁用。
 2. **SW 自毁**：`cacheFirst` 里某个**本代预缓存清单里收录过**的 `/assets/**` 缓存未命中且网络回 404，说明这一代指向的产物在服务端已经没了 → `caches.delete(CACHE_NAME)` + `registration.unregister()`，并置 `destructed` 让本实例余下的请求全部直通网络（否则 `caches.open` 会把刚删掉的那一代又建回来）。清单外的 404（例如强制门户返回的 404）不触发自毁。
 3. **缺口降级**：lazy/fonts 失败的会整体重试一轮；重试后仍缺**任一字体**或超过 3 个 chunk 才判定这一代不可靠，把缺口清单写进 `/__vibeterm-sw__/partial-generation`。该代的导航预算放宽到 4 s（不是无限等，弱网离线不能因此白屏）；之后任何一次运行时 cache-first 写回补上清单里的条目就把它划掉，清空即删除标记、恢复 600 ms 预算。
 

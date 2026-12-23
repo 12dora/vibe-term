@@ -10,13 +10,11 @@ import {
   rootKeyFromSeed,
 } from '@vibeterm/shared/auth';
 import type { RootKey } from '@vibeterm/shared/auth';
+import { Dialog } from '@vibeterm/ui/dialog';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  CredentialPromptDialog,
   WrongPasswordError,
   credentialErrorText,
-  credentialPromptCloseRequest,
-  credentialPromptContainer,
   decodeRootPublicKey,
   forgetSigner,
   isRetryableCredentialError,
@@ -28,6 +26,10 @@ import {
   takeRememberedSigner,
   usablePasskeys,
 } from './credential-prompt';
+import {
+  type CredentialPromptDialogProps,
+  CredentialPromptFields,
+} from './credential-prompt-dialog';
 import { type PendingPrompt, type PromptSink, submitPrompt } from './credential-prompt-submit';
 
 // 单测用便宜的 argon2 参数（真实参数 64 MiB / t=3 太慢）。
@@ -99,32 +101,26 @@ describe('usablePasskeys', () => {
 });
 
 describe('对话框', () => {
-  function render(passkeys: PasskeySummary[]): string {
+  // 弹窗内容经 portal 挂载，静态渲染取不到；表单本体放进 Dialog Root 单独渲染。
+  function renderFields(props: Partial<CredentialPromptDialogProps>): string {
     return renderToStaticMarkup(
-      <CredentialPromptDialog
-        purpose="revoke"
-        passkeys={passkeys}
-        busy={false}
-        error={null}
-        onSubmit={() => undefined}
-        onCancel={() => undefined}
-      />
+      <Dialog open>
+        <CredentialPromptFields
+          purpose="revoke"
+          passkeys={[]}
+          busy={false}
+          error={null}
+          onSubmit={() => undefined}
+          onCancel={() => undefined}
+          {...props}
+        />
+      </Dialog>
     );
   }
 
-  function renderAdmit(passkeys: PasskeySummary[], passkeyCeremonies?: number): string {
-    return renderToStaticMarkup(
-      <CredentialPromptDialog
-        purpose="admit"
-        passkeys={passkeys}
-        passkeyCeremonies={passkeyCeremonies}
-        busy={false}
-        error={null}
-        onSubmit={() => undefined}
-        onCancel={() => undefined}
-      />
-    );
-  }
+  const render = (passkeys: PasskeySummary[]) => renderFields({ passkeys });
+  const renderAdmit = (passkeys: PasskeySummary[], passkeyCeremonies?: number) =>
+    renderFields({ purpose: 'admit', passkeys, passkeyCeremonies });
 
   test('要签两条记录且能用 passkey：事先说明要验证两次', () => {
     expect(renderAdmit([ORIGIN_PASSKEY], 2)).toContain(
@@ -159,39 +155,21 @@ describe('对话框', () => {
     expect(many).toContain('data-testid="credential-prompt-passkey-select"');
   });
 
-  // 浏览器里走 base-ui 的嵌套对话框（焦点环、Escape、关闭后焦点归位都归它管）；
-  // 静态渲染没有 DOM，base-ui 什么都不输出，只能退回内联遮罩——本文件的断言正是靠它。
-  test('有 DOM 才走 base-ui 对话框，没有 document 时内联渲染', () => {
-    expect(credentialPromptContainer()).toBeNull();
-    const body = {} as HTMLElement;
-    (globalThis as { document?: unknown }).document = { body };
-    try {
-      expect(credentialPromptContainer()).toBe(body);
-    } finally {
-      Reflect.deleteProperty(globalThis, 'document');
-    }
-  });
-
-  test('内联兜底仍盖在其余遮罩之上（z-60），并保留各 testid', () => {
-    const html = render([]);
-    expect(html).toContain('z-[60]');
-    expect(html).toContain('data-testid="credential-prompt"');
-    expect(html).toContain('data-testid="credential-prompt-cancel"');
+  test('页脚顺序：取消在前，主操作（密码）在最后', () => {
+    const html = render([ORIGIN_PASSKEY]);
+    const order = ['cancel', 'passkey', 'submit'].map((name) =>
+      html.indexOf(`data-testid="credential-prompt-${name}"`)
+    );
+    expect(order.every((index) => index > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
   test('仅密码：即便有可用 passkey 也不渲染 passkey 控件，并换成中继说明', () => {
-    const html = renderToStaticMarkup(
-      <CredentialPromptDialog
-        purpose="revoke"
-        passkeys={[ORIGIN_PASSKEY, passkey({ credential_id: 'c' })]}
-        passkeyCeremonies={2}
-        passwordOnly
-        busy={false}
-        error={null}
-        onSubmit={() => undefined}
-        onCancel={() => undefined}
-      />
-    );
+    const html = renderFields({
+      passkeys: [ORIGIN_PASSKEY, passkey({ credential_id: 'c' })],
+      passkeyCeremonies: 2,
+      passwordOnly: true,
+    });
     expect(html).toContain('data-testid="credential-prompt-password"');
     expect(html).not.toContain('data-testid="credential-prompt-passkey"');
     expect(html).not.toContain('data-testid="credential-prompt-passkey-select"');
@@ -201,16 +179,7 @@ describe('对话框', () => {
   });
 
   test('错误文案渲染在框里，用户可以直接改密码重试', () => {
-    const html = renderToStaticMarkup(
-      <CredentialPromptDialog
-        purpose="enroll"
-        passkeys={[]}
-        busy={false}
-        error="auth.errors.ROOT_KEY_MISMATCH"
-        onSubmit={() => undefined}
-        onCancel={() => undefined}
-      />
-    );
+    const html = renderFields({ purpose: 'enroll', error: 'auth.errors.ROOT_KEY_MISMATCH' });
     expect(html).toContain('data-testid="credential-prompt-error"');
   });
 });
@@ -265,21 +234,6 @@ describe('submitPrompt 的关框时机', () => {
     await submitPrompt(pending, CHOICE, sink);
     expect(log).not.toContain('closed');
     expect(log).toEqual(['busy', 'clear', 'error:auth.errors.ROOT_KEY_MISMATCH', 'idle']);
-  });
-});
-
-// Escape / 点遮罩都由 base-ui 转成一次关闭请求，这里只定这条请求算不算「取消」。
-describe('credentialPromptCloseRequest', () => {
-  test('Escape 请求关闭即取消', () => {
-    expect(credentialPromptCloseRequest(false, false)).toBe(true);
-  });
-
-  test('忙碌中不接受关闭：与「取消」按钮的禁用态一致', () => {
-    expect(credentialPromptCloseRequest(false, true)).toBe(false);
-  });
-
-  test('开着的状态不会被当成取消', () => {
-    expect(credentialPromptCloseRequest(true, false)).toBe(false);
   });
 });
 
