@@ -1,7 +1,7 @@
 // 设备页的升级状态：控制器 → 显示状态的映射、逐台发布、卡片控件的静态渲染。
 
 import { describe, expect, test } from 'bun:test';
-import type { NodeRow } from '@/node/mesh-nodes';
+import type { MeshNodesState, NodeRow } from '@/node/mesh-nodes';
 import {
   IDLE_UPGRADE_BATCH,
   IDLE_UPGRADE_ENTRY,
@@ -9,8 +9,18 @@ import {
 } from '@/node/upgrade/types';
 import { eligibleUpgradeRows } from '@/node/upgrade/upgrade-batch';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { NodeUpgradeMenu, NodeUpgradeTag, UpgradeAllButton } from './node-upgrade-controls';
-import { type UpgradeState, nodeUpgradeSnapshot, upgradableRows } from './node-upgrade-model';
+import {
+  NodeUpgradeGate,
+  NodeUpgradeMenu,
+  NodeUpgradeTag,
+  UpgradeAllButton,
+} from './node-upgrade-controls';
+import {
+  type UpgradeState,
+  nodeUpgradeSnapshot,
+  upgradableRows,
+  upgradeAnnouncements,
+} from './node-upgrade-model';
 import {
   EMPTY_UPGRADE_SNAPSHOT,
   NodeUpgradeContext,
@@ -180,8 +190,8 @@ function render(state: UpgradeState): string {
   publish(store, state);
   return renderToStaticMarkup(
     <NodeUpgradeContext value={store}>
-      <NodeUpgradeTag nodeId="a" />
-      <NodeUpgradeMenu nodeId="a" />
+      <NodeUpgradeTag nodeId="a" name="build-farm" />
+      <NodeUpgradeMenu nodeId="a" name="build-farm" />
       <UpgradeAllButton />
     </NodeUpgradeContext>
   );
@@ -211,5 +221,54 @@ describe('卡片与工具栏的控件', () => {
 
   test('没有可升级的机器时什么都不出', () => {
     expect(render(upgradeState({}, { latest: null, eligibleCount: () => 0 }))).toBe('');
+  });
+});
+
+describe('无障碍', () => {
+  test('按钮的名称写明是哪一台', () => {
+    const html = render(upgradeState());
+    expect(html).toContain('aria-label="build-farm devices.overview.outdated"');
+    expect(html).toContain('aria-label="build-farm devices.menu.more"');
+    expect(render(upgradeState({ a: { phase: 'failed', error: 'x' } }))).toContain(
+      'aria-label="build-farm nodes.upgrade.failedTag"'
+    );
+  });
+
+  test('只在阶段变化时换播报内容，百分比变化不换', () => {
+    const say = (entry: Partial<NodeUpgradeEntry>) =>
+      upgradeAnnouncements([row('a', { name: 'build-farm' })], upgradeState({ a: entry }), t);
+    const downloading = say({ phase: 'downloading', transfer: transfer(1) });
+    expect(downloading).toEqual([{ id: 'a', text: 'build-farm nodes.upgrade.stateDownloading' }]);
+    expect(say({ phase: 'downloading', transfer: transfer(80) })).toEqual(downloading);
+    expect(say({ phase: 'restarting' })[0].text).toBe('build-farm nodes.upgrade.stateRestarting');
+    expect(say({ phase: 'failed', error: 'x' })[0].text).toBe('build-farm nodes.upgrade.failedTag');
+    expect(say({ phase: 'idle' })).toEqual([]);
+  });
+});
+
+describe('NodeUpgradeGate', () => {
+  const store = createNodeUpgradeStore();
+  const gate = (over: Partial<MeshNodesState> = {}) =>
+    NodeUpgradeGate({
+      store,
+      mesh: {
+        mode: { mode: 'mesh' } as MeshNodesState['mode'],
+        entryNodeId: 'entry-1',
+        loadedAt: 1,
+        ...over,
+      },
+    });
+
+  test('入口身份或节点列表还只有本地缓存时不挂控制器', () => {
+    expect(gate({ mode: null })).toBeNull();
+    expect(gate({ loadedAt: null })).toBeNull();
+    expect(gate({ entryNodeId: null })).toBeNull();
+    expect(gate({ mode: { mode: 'none' } as MeshNodesState['mode'] })).toBeNull();
+    expect(gate()).not.toBeNull();
+  });
+
+  test('换了入口就重建控制器', () => {
+    expect(gate()?.key).toBe('entry-1');
+    expect(gate({ entryNodeId: 'entry-2' })?.key).toBe('entry-2');
   });
 });

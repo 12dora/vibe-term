@@ -88,6 +88,7 @@ export function OverviewMenuLead({
       {root?.enabled && runtime.features.filesUi && (
         <DropdownMenuItem
           data-testid={`device-card-explorer-${device.id}`}
+          disabled={offline}
           onClick={() => openExplorerAt(runtime, root.id, root.path)}
         >
           <FolderOpen className="h-4 w-4" />

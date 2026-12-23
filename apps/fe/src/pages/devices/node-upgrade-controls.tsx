@@ -1,5 +1,6 @@
 // 设备页的升级控件：卡片标签、「更多」菜单项、工具栏的「全部升级」。各自只订阅自己那一份状态。
 
+import type { MeshNodesState } from '@/node/mesh-nodes';
 import { cn } from '@vibeterm/ui';
 import { Button } from '@vibeterm/ui/button';
 import {
@@ -20,8 +21,20 @@ import {
   useNodeUpgradeView,
 } from './node-upgrade-store';
 
+type EntryState = Pick<MeshNodesState, 'mode' | 'entryNodeId' | 'loadedAt'>;
+
+/**
+ * 入口身份与节点列表都由服务端给出之后才挂控制器：它会续跑上次的批量，不能照着本地缓存动手。
+ * 按入口 id 重建，换了入口就从头来过。
+ */
+export function NodeUpgradeGate({ store, mesh }: { store: NodeUpgradeStore; mesh: EntryState }) {
+  const { mode, entryNodeId, loadedAt } = mesh;
+  if (mode?.mode !== 'mesh' || !entryNodeId || loadedAt === null) return null;
+  return <NodeUpgradeLoader key={entryNodeId} store={store} />;
+}
+
 /** 控制器随页面之后加载；加载失败时页面照常可用，只是没有升级入口，下次进入再试。 */
-export function NodeUpgradeLoader({ store }: { store: NodeUpgradeStore }) {
+function NodeUpgradeLoader({ store }: { store: NodeUpgradeStore }) {
   const [Host, setHost] = useState<ComponentType<NodeUpgradeHostProps> | null>(null);
   useEffect(() => {
     let active = true;
@@ -40,7 +53,13 @@ export function NodeUpgradeLoader({ store }: { store: NodeUpgradeStore }) {
 const TAG_CLASS = 'h-5 rounded-md px-1 text-[11px] font-normal';
 const WIDE_TAG_CLASS = 'max-w-28 shrink-0 justify-start';
 
-export function NodeUpgradeTag({ nodeId }: { nodeId: string }) {
+interface NodeUpgradeControlProps {
+  nodeId: string;
+  /** 每台机器都有同样的按钮：无障碍名称要写明是哪一台 */
+  name: string;
+}
+
+export function NodeUpgradeTag({ nodeId, name }: NodeUpgradeControlProps) {
   const { t } = useTranslation();
   const store = use(NodeUpgradeContext);
   const view = useNodeUpgradeView(nodeId);
@@ -69,6 +88,7 @@ export function NodeUpgradeTag({ nodeId }: { nodeId: string }) {
           size="xs"
           data-wide-tag=""
           data-testid={`devices-node-upgrade-failed-${nodeId}`}
+          aria-label={`${name} ${t('nodes.upgrade.failedTag')}`}
           className={cn(TAG_CLASS, WIDE_TAG_CLASS)}
         >
           <span className="truncate">{t('nodes.upgrade.failedTag')}</span>
@@ -83,6 +103,7 @@ export function NodeUpgradeTag({ nodeId }: { nodeId: string }) {
       disabled={view.disabled}
       title={view.hint}
       data-testid={`devices-node-outdated-${nodeId}`}
+      aria-label={`${name} ${t('devices.overview.outdated')}`}
       className={cn(
         TAG_CLASS,
         'bg-warning-soft text-warning hover:bg-warning-soft hover:text-warning hover:underline dark:hover:bg-warning-soft'
@@ -135,7 +156,7 @@ export function NodeUpgradeMenuItem({ nodeId }: { nodeId: string }) {
 }
 
 /** 没有主设备的卡片没有「更多」菜单：有升级动作时补一个。 */
-export function NodeUpgradeMenu({ nodeId }: { nodeId: string }) {
+export function NodeUpgradeMenu({ nodeId, name }: NodeUpgradeControlProps) {
   const { t } = useTranslation();
   const view = useNodeUpgradeView(nodeId);
   if (!view || (view.kind === 'running' && !view.cancel)) return null;
@@ -148,7 +169,7 @@ export function NodeUpgradeMenu({ nodeId }: { nodeId: string }) {
             size="icon-xs"
             className="-mx-1"
             data-testid={`devices-node-actions-${nodeId}`}
-            aria-label={t('devices.menu.more')}
+            aria-label={`${name} ${t('devices.menu.more')}`}
             title={t('devices.menu.more')}
           />
         }

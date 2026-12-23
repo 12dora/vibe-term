@@ -219,12 +219,15 @@ export interface DeviceCardMenuProps
     'device' | 'nodeId' | 'hasRoots' | 'onEdit' | 'onDelete' | 'onOpenFiles' | 'lead'
   > {
   offline?: boolean;
+  /** 按钮的无障碍名称里写谁：缺省是设备，代表整台机器时是节点 */
+  ownerName?: string;
   size?: 'icon-sm' | 'icon-xs';
 }
 
 export function DeviceCardMenu({
   size = 'icon-sm',
   offline = false,
+  ownerName,
   ...props
 }: DeviceCardMenuProps) {
   const { t } = useTranslation();
@@ -251,7 +254,7 @@ export function DeviceCardMenu({
             size={size}
             className="shrink-0"
             data-testid={`device-card-actions-${device.id}`}
-            aria-label={t('devices.menu.more')}
+            aria-label={`${ownerName ?? device.name} ${t('devices.menu.more')}`}
             title={t('devices.menu.more')}
           />
         }
@@ -291,9 +294,11 @@ function DeviceVisibilityItem({ device, nodeId }: { device: Device; nodeId: stri
 /** 离线节点的「更多」：只剩本浏览器的侧栏显示偏好可改，每台已知设备一项。 */
 export function OfflineNodeMenu({
   nodeId,
+  name,
   devices,
 }: {
   nodeId: string;
+  name: string;
   devices: readonly Device[];
 }) {
   const { t } = useTranslation();
@@ -305,7 +310,7 @@ export function OfflineNodeMenu({
             variant="ghost"
             size="icon-xs"
             data-testid={`devices-offline-actions-${nodeId}`}
-            aria-label={t('devices.menu.more')}
+            aria-label={`${name} ${t('devices.menu.more')}`}
             title={t('devices.menu.more')}
           />
         }

@@ -98,13 +98,14 @@ interface PrimaryDeviceProps {
 
 function PrimaryActions({
   device,
+  title,
   facts,
   connection,
   system,
   roots,
   dialogs,
   launch,
-}: Omit<PrimaryDeviceProps, 'title' | 'children'> & { launch: DeviceLaunch }) {
+}: Omit<PrimaryDeviceProps, 'children'> & { launch: DeviceLaunch }) {
   const { t } = useTranslation();
   const { overview } = system;
   const uptime = overview && uptimeDuration(overview.uptimeSec);
@@ -136,6 +137,7 @@ function PrimaryActions({
       <DeviceCardMenu
         device={device}
         nodeId={facts.nodeId}
+        ownerName={title}
         size="icon-xs"
         offline={facts.offline}
         hasRoots={root !== undefined}
@@ -177,7 +179,7 @@ function PrimaryDeviceCard({ title, children, ...props }: PrimaryDeviceProps) {
         name={title}
         tone={troubled ? 'warn' : 'ok'}
         nameLink={{ ...launch.deviceLink, testId: `device-card-open-${device.id}` }}
-        actions={<PrimaryActions {...props} launch={launch} />}
+        actions={<PrimaryActions {...props} title={title} launch={launch} />}
       />
       <NodeMeters overview={system.overview} loading={system.loading} />
       <DeviceWindowChips
@@ -185,6 +187,7 @@ function PrimaryDeviceCard({ title, children, ...props }: PrimaryDeviceProps) {
         connection={connection}
         overview={overviewWindows(system.overview, device.id)}
         loading={system.loading}
+        offline={facts.offline}
         launch={launch}
       />
       {children}
@@ -216,9 +219,11 @@ function BareCard({
 
 function DeviceListNotice({
   list,
+  offline,
   onAdd,
 }: {
   list: ReturnType<typeof useDeviceList>;
+  offline: boolean;
   onAdd: () => void;
 }) {
   const { t } = useTranslation();
@@ -241,7 +246,13 @@ function DeviceListNotice({
   return (
     <NodeCardNotice
       action={
-        <Button variant="outline" size="xs" data-testid="devices-add-empty" onClick={onAdd}>
+        <Button
+          variant="outline"
+          size="xs"
+          data-testid="devices-add-empty"
+          disabled={offline}
+          onClick={onAdd}
+        >
           {t('device.addDevice')}
         </Button>
       }
@@ -272,11 +283,12 @@ export function NodeOverviewCard({
   const { primary, others } = useMemo(() => splitPrimaryDevice(list.devices), [list.devices]);
   const add = useAddDeviceDialog({
     ref,
-    listen: listenOpenAddDeviceEvent,
+    listen: listenOpenAddDeviceEvent && !offline,
+    offline,
     nodeContext,
     queryKey: devicesQueryKey,
   });
-  const { dialogs, element } = useDeviceDialogs(nodeContext, devicesQueryKey);
+  const { dialogs, element } = useDeviceDialogs(nodeContext, devicesQueryKey, offline);
 
   const facts = { nodeId, slots, link, offline };
   const title = titleFromDevice && primary ? primary.name : nodeContext.name;
@@ -287,6 +299,7 @@ export function NodeOverviewCard({
       connection={connection}
       roots={roots}
       dialogs={dialogs}
+      offline={offline}
     />
   );
 
@@ -307,7 +320,9 @@ export function NodeOverviewCard({
         </PrimaryDeviceCard>
       ) : (
         <BareCard title={title} facts={facts} system={system}>
-          {chips || <DeviceListNotice list={list} onAdd={() => add.openAddDevice()} />}
+          {chips || (
+            <DeviceListNotice list={list} offline={offline} onAdd={() => add.openAddDevice()} />
+          )}
         </BareCard>
       )}
       {list.devices.map((device) => (

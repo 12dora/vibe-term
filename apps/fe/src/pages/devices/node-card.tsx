@@ -99,9 +99,9 @@ function ReadyNodeCard({
       nodeContext={nodeContext}
       connection={connection}
       slots={{
-        tag: <NodeUpgradeTag nodeId={id} />,
+        tag: <NodeUpgradeTag nodeId={id} name={name} />,
         menuItems: <NodeUpgradeMenuItem nodeId={id} />,
-        menu: <NodeUpgradeMenu nodeId={id} />,
+        menu: <NodeUpgradeMenu nodeId={id} name={name} />,
       }}
       offline={offline}
       link={mesh ? link : null}
@@ -149,9 +149,9 @@ export const NodeCard = memo(function NodeCard({ node, mesh, hidden, onReport }:
             nodeId={runtimeNodeId}
             name={node.name}
             tone={state === 'signedOut' ? 'warn' : 'error'}
-            tag={<NodeUpgradeTag nodeId={node.id} />}
+            tag={<NodeUpgradeTag nodeId={node.id} name={node.name} />}
             link={link}
-            actions={<NodeUpgradeMenu nodeId={node.id} />}
+            actions={<NodeUpgradeMenu nodeId={node.id} name={node.name} />}
           />
           <NodeAccessNotice node={node} gate={gate} state={state} />
         </NodeCardFrame>
@@ -197,6 +197,7 @@ export const OfflineNodeRow = memo(function OfflineNodeRow({
       >
         {node.name}
       </span>
+      <NodeUpgradeTag nodeId={node.id} name={node.name} />
       <span
         className="ml-auto shrink-0 text-xs"
         title={node.lastSeenAt ? new Date(node.lastSeenAt).toLocaleString() : undefined}
@@ -204,7 +205,7 @@ export const OfflineNodeRow = memo(function OfflineNodeRow({
         {seen ? t('devices.overview.lastSeen', { time: seen }) : t('devices.nodes.status.offline')}
       </span>
       {devices.length > 0 ? (
-        <OfflineNodeMenu nodeId={runtimeNodeId} devices={devices} />
+        <OfflineNodeMenu nodeId={runtimeNodeId} name={node.name} devices={devices} />
       ) : (
         <span aria-hidden="true" className="w-6 shrink-0" />
       )}

@@ -102,9 +102,11 @@ export function WindowList({
 function UnknownWindows({
   deviceId,
   connection,
+  offline,
 }: {
   deviceId: string;
   connection: DeviceConnectionAdapter;
+  offline: boolean;
 }) {
   const { t } = useTranslation();
   const troubled = useTmuxStore((state) =>
@@ -117,7 +119,13 @@ function UnknownWindows({
       ) : (
         <span>{t('devices.overview.notConnected')}</span>
       )}
-      <DeviceCardConnectToggle deviceId={deviceId} connection={connection} size="xs" />
+      <DeviceCardConnectToggle
+        deviceId={deviceId}
+        connection={connection}
+        offline={offline}
+        disabled={offline}
+        size="xs"
+      />
     </div>
   );
 }
@@ -127,6 +135,7 @@ export function DeviceWindowChips({
   connection,
   overview,
   loading,
+  offline,
   launch,
 }: {
   device: Device;
@@ -134,6 +143,8 @@ export function DeviceWindowChips({
   overview: readonly SystemOverviewWindow[] | null;
   /** 概览接口的第一份回答还没到 */
   loading: boolean;
+  /** 节点正在重启：连接按钮禁用 */
+  offline: boolean;
   launch: DeviceLaunch;
 }) {
   const { t } = useTranslation();
@@ -143,7 +154,7 @@ export function DeviceWindowChips({
     return loading ? (
       <ChipRowSkeleton />
     ) : (
-      <UnknownWindows deviceId={device.id} connection={connection} />
+      <UnknownWindows deviceId={device.id} connection={connection} offline={offline} />
     );
   }
   if (rows.length === 0) {

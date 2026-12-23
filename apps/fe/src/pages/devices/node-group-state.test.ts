@@ -3,11 +3,13 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { nodeLoginFailureTextKey } from '@/auth/login-failure-text';
 import { clearSessionKey } from '@/auth/session-key-store';
+import type { MeshNode } from '@vibeterm/api-client/auth/index';
 import {
   type NodeDeviceGroupEntry,
   markRestarting,
   nodeDeviceGroupState,
   sameNodeEntry,
+  toNodeDeviceGroups,
 } from './node-group-state';
 
 afterEach(() => clearSessionKey());
@@ -73,6 +75,37 @@ describe('sameNodeEntry', () => {
     expect(sameNodeEntry(entry(), entry())).toBe(true);
     expect(sameNodeEntry(entry(), entry({ rttMs: 3 }))).toBe(false);
     expect(sameNodeEntry(entry(), entry({ pending: true }))).toBe(false);
+  });
+});
+
+describe('列表刷新后内容没变', () => {
+  const listed = (over: Partial<MeshNode>) =>
+    toNodeDeviceGroups(
+      [
+        {
+          id: 'n1',
+          name: 'n1',
+          publicKey: '',
+          online: true,
+          reach: 'lan',
+          version: null,
+          direct_capable: false,
+          loggedIn: true,
+          inventory: { devices: [{ id: 'd1', name: 'office' }] },
+          lastSeenAt: 1,
+          ...over,
+        },
+      ],
+      null
+    )[0];
+
+  test('在线节点只有「最近在线」时间变了：视为没变', () => {
+    expect(sameNodeEntry(listed({}), listed({ lastSeenAt: 2 }))).toBe(true);
+    expect(listed({ online: false, lastSeenAt: 2 }).lastSeenAt).toBe(2);
+  });
+
+  test('inventory 按内容比较', () => {
+    expect(sameNodeEntry(listed({}), listed({ inventory: { devices: [] } }))).toBe(false);
   });
 });
 

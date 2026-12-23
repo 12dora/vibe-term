@@ -87,6 +87,10 @@ const DevicesPageModule = await import('./DevicesPage');
 const DevicesPage = DevicesPageModule.default;
 const { PageActions, devicesBodyReady } = DevicesPageModule;
 const { nodeDeviceGroupState, toNodeDeviceGroups } = await import('./devices/node-group-state');
+const { OfflineNodeRow } = await import('./devices/node-card');
+const { EMPTY_UPGRADE_SNAPSHOT, NodeUpgradeContext, createNodeUpgradeStore } = await import(
+  './devices/node-upgrade-store'
+);
 const { missingPendingCount } = await import('./devices/pending-node-groups');
 const { registerDevicesPageCommands, resetDevicesPageCommandsForTest } = await import(
   './devices/page-commands'
@@ -539,4 +543,29 @@ describe('PageActions（全页唯一的 +）', () => {
     expect(html).toContain('data-testid="devices-add"');
     expect(html).not.toContain('data-testid="device-actions"');
   });
+});
+
+test('升级失败后仍离线的节点：离线那一行保留失败标签', () => {
+  const [node] = toNodeDeviceGroups(
+    [meshNode({ id: OFFLINE_ID, name: 'attic', online: false })],
+    ENTRY_ID
+  );
+  const store = createNodeUpgradeStore();
+  const html = () =>
+    renderToStaticMarkup(
+      <NodeUpgradeContext value={store}>
+        <OfflineNodeRow node={node} mesh hidden={false} onReport={() => undefined} />
+      </NodeUpgradeContext>
+    );
+  const tag = `data-testid="devices-node-upgrade-failed-${OFFLINE_ID}"`;
+  expect(html()).not.toContain(tag);
+  store.publish(
+    {
+      ...EMPTY_UPGRADE_SNAPSHOT,
+      views: new Map([[OFFLINE_ID, { kind: 'failed', error: 'timeout', retryable: false }]]),
+    },
+    null
+  );
+  expect(html()).toContain('data-state="offline"');
+  expect(html()).toContain(tag);
 });

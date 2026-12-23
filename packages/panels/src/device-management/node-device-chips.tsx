@@ -12,7 +12,7 @@ import { type DeviceConnectionAdapter, useDeviceConnectionStatus } from '../devi
 import { DeviceStatusBadge } from '../device-status-badge';
 import { deviceStatusDotClass } from '../device-tree/device-connection-control';
 import { sshTarget } from './device-card';
-import { DeviceCardConnectToggle } from './device-card-connect-toggle';
+import { DeviceCardConnectToggle, displayedConnectionStatus } from './device-card-connect-toggle';
 import { DeviceCardMenu } from './device-card-menu';
 import { chipCount } from './device-overview-model';
 import {
@@ -32,17 +32,20 @@ export interface NodeDeviceChipsProps {
   connection: DeviceConnectionAdapter;
   roots: ReadonlyMap<string, FileRootDto>;
   dialogs: DeviceDialogs;
+  /** 节点正在重启：需要连接的动作禁用，与主设备一致 */
+  offline: boolean;
 }
 
 type SharedProps = Omit<NodeDeviceChipsProps, 'devices'>;
 
-function DevicePopoverRow({
+export function DevicePopoverRow({
   device,
   onLeave,
   nodeId,
   connection,
   roots,
   dialogs,
+  offline,
 }: SharedProps & {
   device: Device;
   /** 要打开对话框时先收起浮层 */
@@ -78,17 +81,29 @@ function DevicePopoverRow({
         <DeviceCardMenu
           device={device}
           nodeId={nodeId}
+          offline={offline}
           hasRoots={root !== undefined}
           onEdit={leaveThen(dialogs.edit)}
           onDelete={leaveThen(dialogs.remove)}
           onOpenFiles={dialogs.files && leaveThen(dialogs.files)}
           lead={
-            <OverviewMenuLead device={device} connection={connection} launch={launch} root={root} />
+            <OverviewMenuLead
+              device={device}
+              connection={connection}
+              launch={launch}
+              root={root}
+              offline={offline}
+            />
           }
         />
       </div>
       <div className="flex min-w-0 items-center gap-1.5 px-2">
-        <DeviceCardConnectToggle deviceId={device.id} connection={connection} />
+        <DeviceCardConnectToggle
+          deviceId={device.id}
+          connection={connection}
+          offline={offline}
+          disabled={offline}
+        />
         <Link
           {...launch.deviceLink}
           data-testid={`device-card-open-${device.id}`}
@@ -106,8 +121,10 @@ function DevicePopoverRow({
 function StatusDot({
   deviceId,
   connection,
-}: Pick<SharedProps, 'connection'> & { deviceId: string }) {
-  const status = useDeviceConnectionStatus(connection, deviceId) ?? 'disconnected';
+  offline,
+}: Pick<SharedProps, 'connection' | 'offline'> & { deviceId: string }) {
+  const live = useDeviceConnectionStatus(connection, deviceId) ?? 'disconnected';
+  const status = displayedConnectionStatus(live, offline);
   return (
     <span
       aria-hidden="true"
@@ -132,7 +149,7 @@ function DeviceChip({ device, ...shared }: SharedProps & { device: Device }) {
           />
         }
       >
-        <StatusDot deviceId={device.id} connection={shared.connection} />
+        <StatusDot deviceId={device.id} connection={shared.connection} offline={shared.offline} />
         <span className="truncate">{device.name}</span>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 px-1.5 py-2.5">

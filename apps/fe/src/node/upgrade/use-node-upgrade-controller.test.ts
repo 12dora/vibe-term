@@ -16,7 +16,7 @@ import { installWindowStorage } from '@vibeterm/stores/test-utils';
 import * as ReactRuntime from 'react';
 import * as ReactI18nRuntime from 'react-i18next';
 import type { NodeUpgradeController } from './types';
-import type { UpgradeIo } from './use-node-upgrade';
+import type { UpgradeIo, UpgradePollOutcome } from './use-node-upgrade';
 
 installWindowStorage();
 
@@ -442,6 +442,53 @@ describe('行内升级的确认框', () => {
 
     expect(controller.pending).toBeNull();
     expect(starts).toEqual([NODE_ID]);
+
+    harness.unmount();
+  });
+
+  test('轮询结果没有变化：不换状态对象；进度变了才换', async () => {
+    let answer: ((value: UpgradePollOutcome) => void) | null = null;
+    const starts: string[] = [];
+    const { harness, rows } = mountIdle(starts, (nodeId) =>
+      starts.length === 0 || nodeId !== NODE_ID
+        ? Promise.resolve({ kind: 'status', status: status() })
+        : new Promise((resolve) => {
+            answer = resolve;
+          })
+    );
+    const poll = async (downloadedBytes: number) => {
+      answer?.({
+        kind: 'status',
+        status: status({
+          state: 'downloading',
+          targetVersion: LATEST,
+          progress: {
+            phase: 'download',
+            pushedBytes: 0,
+            totalBytes: 0,
+            downloadedBytes,
+            downloadTotalBytes: 100,
+            attempt: 1,
+          },
+        }),
+      });
+      await settle();
+      return harness.act();
+    };
+    await settle();
+    harness.act();
+    await settle();
+    harness.act().start(rows[1]);
+    harness.act().confirmPending();
+    await settle();
+    harness.act();
+
+    const first = await poll(10);
+    expect(first.entryOf(NODE_ID).transfer?.transferredBytes).toBe(10);
+    const second = await poll(10);
+    expect(second.entryOf).toBe(first.entryOf);
+    const third = await poll(20);
+    expect(third.entryOf(NODE_ID).transfer?.transferredBytes).toBe(20);
 
     harness.unmount();
   });

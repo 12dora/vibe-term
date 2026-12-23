@@ -12,7 +12,7 @@ import { UpgradeConfirmDialog } from '@/node/upgrade/upgrade-confirm-dialog';
 import { useNodeUpgrade } from '@/node/upgrade/use-node-upgrade-controller';
 import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { nodeUpgradeSnapshot, upgradableRows } from './node-upgrade-model';
+import { nodeUpgradeSnapshot, upgradableRows, upgradeAnnouncements } from './node-upgrade-model';
 import { EMPTY_UPGRADE_SNAPSHOT, type NodeUpgradeStore } from './node-upgrade-store';
 
 export interface NodeUpgradeHostProps {
@@ -48,5 +48,14 @@ export function NodeUpgradeHost({ store }: NodeUpgradeHostProps) {
   });
   useEffect(() => () => store.publish(EMPTY_UPGRADE_SNAPSHOT, null), [store]);
 
-  return <UpgradeConfirmDialog upgrade={upgrade} />;
+  return (
+    <>
+      <UpgradeConfirmDialog upgrade={upgrade} />
+      <output className="sr-only" aria-live="polite" aria-atomic="false">
+        {upgradeAnnouncements(upgradableRows(rows), upgrade, t).map(({ id, text }) => (
+          <span key={id}>{text}</span>
+        ))}
+      </output>
+    </>
+  );
 }

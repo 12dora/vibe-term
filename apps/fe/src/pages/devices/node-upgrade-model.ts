@@ -63,6 +63,23 @@ export function nodeUpgradeView(
   };
 }
 
+/**
+ * 念给读屏软件的每台一句：只写到阶段，进度数字变化不重念。成功由提示条播报。
+ */
+export function upgradeAnnouncements(
+  rows: NodeRow[],
+  upgrade: UpgradeState,
+  t: Translate
+): { id: string; text: string }[] {
+  return rows.flatMap(({ id, name, version }) => {
+    const { phase } = upgrade.entryOf(id);
+    const failed =
+      phase === 'failed' && !isAtLatest(version, upgrade.latest?.latestVersion ?? null);
+    const text = failed ? t('nodes.upgrade.failedTag') : upgradePhaseText(t, phase);
+    return text ? [{ id, text: `${name} ${text}` }] : [];
+  });
+}
+
 function upgradeSummary(rows: NodeRow[], upgrade: UpgradeState, t: Translate): NodeUpgradeSummary {
   const blocked = upgrade.anyRunning
     ? t('nodes.upgrade.allBusy')

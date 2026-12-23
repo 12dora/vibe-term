@@ -50,6 +50,8 @@ interface DeviceCardConnectToggleProps {
   deviceId: string;
   connection: DeviceConnectionAdapter;
   offline?: boolean;
+  /** 此刻连接不会成功（节点正在重启）：不给点 */
+  disabled?: boolean;
   size?: 'sm' | 'xs';
 }
 
@@ -57,6 +59,7 @@ export function DeviceCardConnectToggle({
   deviceId,
   connection,
   offline = false,
+  disabled = false,
   size = 'sm',
 }: DeviceCardConnectToggleProps) {
   const { t } = useTranslation();
@@ -86,7 +89,7 @@ export function DeviceCardConnectToggle({
       data-testid={`device-card-connect-${deviceId}`}
       data-state={status}
       data-action={action}
-      disabled={action === 'pending'}
+      disabled={disabled || action === 'pending'}
       title={label}
       onClick={() => {
         if (action === 'disconnect') {

@@ -5,6 +5,7 @@ import type { NodeRow } from '@/node/mesh-nodes';
 import type { UpgradeStatus } from '@vibeterm/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { shallow } from 'zustand/vanilla/shallow';
 import {
   IDLE_UPGRADE_ENTRY,
   type NodeUpgradeEntry,
@@ -263,10 +264,12 @@ export function useUpgradeRuntime(
   const patch = useCallback<Patch>(
     (nodeId, entry) => {
       if (!alive()) return;
-      setEntries((prev) => ({
-        ...prev,
-        [nodeId]: { ...(prev[nodeId] ?? IDLE_UPGRADE_ENTRY), ...entry },
-      }));
+      // 每次轮询都会写回当前阶段：没有变化就保留原状态，界面不重渲染
+      setEntries((prev) => {
+        const current = prev[nodeId] ?? IDLE_UPGRADE_ENTRY;
+        const next = { ...current, ...entry };
+        return shallow(current, next) ? prev : { ...prev, [nodeId]: next };
+      });
     },
     [alive]
   );

@@ -23,7 +23,7 @@ import { DeviceFoldersView } from './devices/device-folders-view';
 import { pruneDeviceSnapshots } from './devices/device-snapshot-store';
 import { DevicesActionsMenu } from './devices/devices-actions-menu';
 import { type NodeDeviceGroupEntry, toNodeDeviceGroups } from './devices/node-group-state';
-import { NodeUpgradeLoader } from './devices/node-upgrade-controls';
+import { NodeUpgradeGate } from './devices/node-upgrade-controls';
 import { NodeUpgradeContext, createNodeUpgradeStore } from './devices/node-upgrade-store';
 import {
   setDevicesOrganizing,
@@ -69,7 +69,8 @@ function DevicesBody({
 }) {
   const { t } = useTranslation();
   // standalone 下一个 `/api/mesh/*` 请求都不发
-  const { nodes, pendingMemberIds } = useMeshNodes({ enabled: meshEnabled });
+  const mesh = useMeshNodes({ enabled: meshEnabled });
+  const { nodes, pendingMemberIds } = mesh;
   const readiness = useInventoryReadiness();
   const [upgrades] = useState(createNodeUpgradeStore);
   // 待同步成员多半已经在成员集里（成员集由证书驱动）：这些行就地画占位，不再另补匿名分组。
@@ -109,7 +110,7 @@ function DevicesBody({
     <NodeUpgradeContext value={upgrades}>
       <DeviceFoldersView groups={groups} mesh={meshGroups.length > 0 || readiness.loading} />
       {readiness.loading && <PendingNodeGroups count={missingPending} />}
-      {meshEnabled && <NodeUpgradeLoader store={upgrades} />}
+      <NodeUpgradeGate store={upgrades} mesh={mesh} />
     </NodeUpgradeContext>
   );
 }

@@ -9,10 +9,12 @@ import { createAppRuntime } from '@vibeterm/stores';
 import { RuntimeProvider } from '@vibeterm/stores/react';
 import { installWindowStorage } from '@vibeterm/stores/test-utils';
 import i18next from 'i18next';
+import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router';
 import type { DeviceConnectionAdapter } from '../device-connection';
+import { DevicePopoverRow } from './node-device-chips';
 import { NodeOverviewCard, type NodeOverviewCardProps } from './node-overview-card';
 import { fetchSystemOverview, systemOverviewQueryKey } from './use-system-overview';
 
@@ -82,6 +84,24 @@ function render(
   overview?: SystemOverview | null,
   props?: Partial<NodeOverviewCardProps>
 ): string {
+  return renderNode(
+    devices,
+    overview,
+    <NodeOverviewCard
+      nodeContext={{ runtimeNodeId: 'n1', name: 'build-farm', isSelf: false }}
+      connection={CONNECTION}
+      link={{ label: '局域网', rttMs: 2 }}
+      onDeviceSummary={() => undefined}
+      {...props}
+    />
+  );
+}
+
+function renderNode(
+  devices: Device[],
+  overview: SystemOverview | null | undefined,
+  children: ReactNode
+): string {
   const queryClient = new QueryClient();
   queryClient.setQueryData(devicesQueryKey, { devices });
   if (overview !== undefined) queryClient.setQueryData(systemOverviewQueryKey, overview);
@@ -90,15 +110,7 @@ function render(
     <MemoryRouter>
       <I18nextProvider i18n={i18n}>
         <QueryClientProvider client={queryClient}>
-          <RuntimeProvider runtime={runtime}>
-            <NodeOverviewCard
-              nodeContext={{ runtimeNodeId: 'n1', name: 'build-farm', isSelf: false }}
-              connection={CONNECTION}
-              link={{ label: '局域网', rttMs: 2 }}
-              onDeviceSummary={() => undefined}
-              {...props}
-            />
-          </RuntimeProvider>
+          <RuntimeProvider runtime={runtime}>{children}</RuntimeProvider>
         </QueryClientProvider>
       </I18nextProvider>
     </MemoryRouter>
@@ -178,6 +190,35 @@ describe('NodeOverviewCard', () => {
       /<button[^>]*disabled=""[^>]*data-testid="device-card-new-window-local-1"/
     );
     expect(render([LOCAL], undefined, { offline: true })).not.toContain('data-slot="skeleton"');
+  });
+
+  test('暂时连不上：连接按钮与空卡片的添加按钮禁用', () => {
+    const disabled = (html: string, testId: string) =>
+      new RegExp(`<button[^>]*disabled=""[^>]*data-testid="${testId}"`).test(html);
+    for (const offline of [true, false]) {
+      expect(disabled(render([], overviewOf([]), { offline }), 'devices-add-empty')).toBe(offline);
+      expect(disabled(render([LOCAL], null, { offline }), 'device-card-connect-local-1')).toBe(
+        offline
+      );
+      const row = renderNode(
+        [SSH],
+        null,
+        <DevicePopoverRow
+          device={SSH}
+          onLeave={() => undefined}
+          nodeId="n1"
+          connection={{ ...CONNECTION, status: () => 'connected', isConnected: () => true }}
+          roots={new Map()}
+          dialogs={{ edit: () => undefined, remove: () => undefined }}
+          offline={offline}
+        />
+      );
+      expect(disabled(row, 'device-card-connect-ssh-1')).toBe(offline);
+    }
+  });
+
+  test('「更多」按钮的名称写明是哪一台机器', () => {
+    expect(render([LOCAL], overviewOf([]))).toContain('aria-label="build-farm 更多"');
   });
 
   test('没有设备时给添加入口', () => {

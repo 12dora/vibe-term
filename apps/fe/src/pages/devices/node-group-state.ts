@@ -92,7 +92,8 @@ export function toNodeDeviceGroups(
         inventory: node.inventory ?? null,
         reach: node.reach,
         rttMs: finiteRtt(node.rttMs ?? null),
-        lastSeenAt: node.lastSeenAt ?? null,
+        // 只给离线行显示；在线时它随每次刷新变化，不能带动卡片重渲染
+        lastSeenAt: node.online ? null : (node.lastSeenAt ?? null),
         pending: !isSelf && pendingIds?.has(node.id) === true,
       } satisfies NodeDeviceGroupEntry;
     });
@@ -102,11 +103,18 @@ export function toNodeDeviceGroups(
   });
 }
 
-/** NODE_EVENT 每来一次就换掉整份条目；逐字段比较才不会让没变的卡片跟着重渲染。 */
+/** REST 每刷新一次就换一份内容相同的 inventory 对象。 */
+function sameInventory(a: unknown, b: unknown): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** 列表每刷新一次就换掉整份条目；逐字段比较才不会让没变的卡片跟着重渲染。 */
 export function sameNodeEntry(a: NodeDeviceGroupEntry, b: NodeDeviceGroupEntry): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof NodeDeviceGroupEntry>;
-  for (const key of keys) if (a[key] !== b[key]) return false;
-  return true;
+  for (const key of keys) {
+    if (key !== 'inventory' && a[key] !== b[key]) return false;
+  }
+  return sameInventory(a.inventory, b.inventory);
 }
 
 /**

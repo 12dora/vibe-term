@@ -18,7 +18,8 @@ export interface DeviceDialogs {
 
 export function useDeviceDialogs(
   nodeContext: DeviceNodeContext,
-  queryKey: readonly unknown[]
+  queryKey: readonly unknown[],
+  offline: boolean
 ): { dialogs: DeviceDialogs; element: ReactNode } {
   const { filesUi } = useRuntime().features;
   const [editing, setEditing] = useState<Device | null>(null);
@@ -48,6 +49,7 @@ export function useDeviceDialogs(
           device={editing}
           nodeContext={nodeContext}
           queryKey={queryKey}
+          offline={offline}
           onClose={() => setEditing(null)}
         />
       )}
