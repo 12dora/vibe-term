@@ -12,6 +12,7 @@ import { readJsonFile } from '../lib/json-file';
 import { promptConfirm } from '../lib/prompt';
 import { uninstallService } from '../lib/service';
 import { recordedManagerDeps } from '../lib/service-manager-meta';
+import { installStillServing } from '../lib/upgrade-process';
 import { asBoolean, asString } from '../lib/validate';
 import type { InstallMeta, ParsedArgs } from '../types';
 
@@ -22,6 +23,7 @@ export type UninstallCommandDeps = {
   uninstallService?: (
     opts: { serviceName: string; installDir: string } & RecordedManager
   ) => Promise<void>;
+  stillServing?: (installDir: string) => Promise<boolean>;
   removeShims?: (opts: { installDir: string }) => Promise<void>;
   sleep?: (ms: number) => Promise<void>;
   argv1?: string;
@@ -171,6 +173,9 @@ async function uninstallServiceStep(plan: UninstallPlan): Promise<void> {
     });
   } catch (err) {
     plan.log(`service failed: ${errorMessage(err)}`);
+    // 进程还在跑就删程序和数据库，会让它带着被删掉的文件继续写。
+    const stillServing = plan.deps.stillServing ?? installStillServing;
+    if (await stillServing(plan.installDir)) throw err;
   }
 }
 

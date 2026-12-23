@@ -8,6 +8,7 @@ import { processCommandLine } from '../../../shared/src/process/process-identity
 import { t } from '../i18n';
 import { readEnvFile } from './env-file';
 import { writeTextAtomic } from './fs-utils';
+import { liveHealthUrl } from './upgrade-health';
 import { isPidAlive, processStartIdentity } from './upgrade-lock';
 
 export { isPidAlive, processCommandLine };
@@ -248,24 +249,31 @@ export async function isPortBusy(port: number, host = '127.0.0.1'): Promise<bool
   });
 }
 
-/** `/healthz` 应答带 status 与 version 即认为是 VibeTerm。 */
-export async function portServesVibeterm(port: number, host = '127.0.0.1'): Promise<boolean> {
-  const address = host === '0.0.0.0' ? '127.0.0.1' : host === '::' ? '[::1]' : host;
+/** 网关忙时 `/healthz` 要先后等两次 tmux 探测，给足时间再下结论 */
+const SERVING_PROBE_TIMEOUT_MS = 5_000;
+
+/**
+ * 这个安装的端口是不是仍由 VibeTerm 占着：应答带 status 与 version 即是。
+ * 连上了却迟迟不答按「是」处理：误判成别的程序就会在活进程底下换掉数据库。
+ */
+export async function gatewayStillAnswers(
+  installDir: string,
+  timeoutMs = SERVING_PROBE_TIMEOUT_MS
+): Promise<boolean> {
+  const url = (await readListenAddress(installDir)) && (await liveHealthUrl(installDir));
+  if (!url) return false;
   try {
-    const res = await fetch(`http://${address}:${port}/healthz`, {
-      signal: AbortSignal.timeout(2_000),
-    });
-    const body = (await res.json()) as { status?: unknown; version?: unknown };
-    return typeof body.status === 'string' && typeof body.version === 'string';
-  } catch {
-    return false;
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    const body = (await res.json()) as { status?: unknown; version?: unknown } | null;
+    return typeof body?.status === 'string' && typeof body.version === 'string';
+  } catch (error) {
+    return error instanceof Error && error.name === 'TimeoutError';
   }
 }
 
 export type ServiceReleaseProbes = {
   portBusy?: (port: number, host: string) => Promise<boolean>;
-  /** 占着端口的是不是一个 VibeTerm 网关 */
-  portServesVibeterm?: (port: number, host: string) => Promise<boolean>;
+  stillAnswers?: (installDir: string) => Promise<boolean>;
   ownedAlive?: (installDir: string) => boolean;
 };
 
@@ -280,9 +288,7 @@ async function readListenAddress(
 
 /** 这个安装的网关是否还活着：pid 对得上，或它的端口仍由 VibeTerm 应答。 */
 export async function installStillServing(installDir: string): Promise<boolean> {
-  if (hasOwnedLivePidFile(installDir)) return true;
-  const listen = await readListenAddress(installDir);
-  return listen !== null && (await portServesVibeterm(listen.port, listen.host));
+  return hasOwnedLivePidFile(installDir) || (await gatewayStillAnswers(installDir));
 }
 
 /** 端口迟迟不放开时最多再等这么久，然后只警告不失败 */
@@ -317,8 +323,8 @@ export async function waitForServiceRelease(opts: {
   } catch {
     // pid 文件丢了或对不上时，还在应答的网关就是没停下的自己（例如由别的服务管理器拉着）：
     // 这时动数据库会把它正用着的文件换掉，必须在此中止。
-    const servesVibeterm = opts.probes?.portServesVibeterm ?? portServesVibeterm;
-    if (await servesVibeterm(port, host)) {
+    const stillAnswers = opts.probes?.stillAnswers ?? gatewayStillAnswers;
+    if (await stillAnswers(opts.installDir)) {
       throw new Error(t('upgrade.serviceStillServing', { port }));
     }
     (opts.log ?? console.warn)(
@@ -374,6 +380,8 @@ export function createDirectProcessControl(opts: {
       if (record && isPidAlive(record.pid)) {
         throw new Error(t('upgrade.serviceDidNotStop', { timeout: STOP_TIMEOUT_MS }));
       }
+      // pid 文件可能早就丢了：端口还在应答就是没停下。
+      await waitForServiceRelease({ installDir: opts.installDir, timeoutMs: STOP_TIMEOUT_MS });
       await rm(opts.pidPath, { force: true }).catch(() => null);
     },
     async start() {

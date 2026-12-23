@@ -134,7 +134,11 @@ async function switchTo(
   if (!url) throw new Error(t('upgrade.healthFailed', { status: 'missing-env' }));
   // 外来 job 不需要密码就能判定，先于 sudo 报出来。
   await assertNoForeignJobs(options, deps.service, replace);
-  if (domain === 'system' || (await detectLaunchdDomain(options, deps.service)) === 'system') {
+  const touchesSystem =
+    domain === 'system' ||
+    foreign.some((job) => job.domain === 'system') ||
+    (await detectLaunchdDomain(options, deps.service)) === 'system';
+  if (touchesSystem) {
     const password = await readSudoPassword(parsed.flags, deps);
     const command = terminalCommand(parsed, domain === 'system' ? 'boot' : 'login');
     await authorizeBootSetup(password, command, deps.service);

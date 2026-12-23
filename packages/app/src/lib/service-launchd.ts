@@ -104,12 +104,12 @@ function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** 等到给定 label 都不在 launchd 域里；超时返回 false，由调用方决定是否报错。 */
+/** bootout 是异步的：等到给定 label 都不在 launchd 域里才算停下，超时报错。 */
 export async function waitForLaunchdUnloaded(
   labels: readonly string[],
   timeoutMs = UNLOAD_TIMEOUT_MS,
   deps?: ServiceDeps
-): Promise<boolean> {
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     let loaded = false;
@@ -119,8 +119,10 @@ export async function waitForLaunchdUnloaded(
         break;
       }
     }
-    if (!loaded) return true;
-    if (Date.now() >= deadline) return false;
+    if (!loaded) return;
+    if (Date.now() >= deadline) {
+      throw new Error(t('upgrade.serviceDidNotStop', { timeout: timeoutMs }));
+    }
     await sleepMs(UNLOAD_POLL_MS);
   }
 }
@@ -267,6 +269,11 @@ export async function stopLaunchdService(
   installDir?: string,
   opts?: ServiceIdentityOptions & { timeoutMs?: number }
 ): Promise<void> {
+  if (installDir && launchdDomainOf(opts?.deps) === 'system') {
+    // 升级重写不了归 root 的 plist：没有它，停下之后新旧版本都起不来。
+    const plist = await readOwnedDaemonPlist({ serviceName, installDir }, opts?.deps);
+    if (plist === null) throw new Error(t('service.launchd.daemonMissing'));
+  }
   const labels: string[] = [];
   for (const name of uniqueNames(serviceName, opts?.legacyServiceName)) {
     for (const label of labelsFor(name, launchdDomainOf(opts?.deps))) {
@@ -317,6 +324,7 @@ export async function restartLaunchdService(
     throw new Error(t('service.launchd.bootstrapFailed', { detail: kick.stderr || kick.stdout }));
   }
   await bootoutLaunchdJob(label, [targetPath], deps);
+  await waitForLaunchdUnloaded([label], UNLOAD_TIMEOUT_MS, deps);
   await bootstrapLaunchd(targetPath, deps);
 }
 

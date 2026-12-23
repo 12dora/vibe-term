@@ -5,13 +5,11 @@ import { join } from 'node:path';
 import { t } from '../i18n';
 import type { InstallMeta } from '../types';
 import type { ShimDirs } from './cli-shim';
-import { readEnvFile } from './env-file';
 import { errorMessage } from './error-message';
 import { pathExists } from './fs-utils';
 import { writeInstallMeta } from './install';
 import { createInstallLayout } from './install-layout';
 import { readJsonFile } from './json-file';
-import { restoreDbTrio } from './upgrade-db';
 import {
   type DirMigrationPlan,
   type DirMigrationRecord,
@@ -77,25 +75,6 @@ async function assertServiceStopped(service: UpgradeServiceControl, dir: string)
     fail(errorMessage(error));
   }
   if (await service.isRunning()) fail(t('upgrade.serviceStillRunning'));
-}
-
-/**
- * `reverting` 中断后的数据库续做：撤销目录之后、`rollbackToOld()` 还原库之前断电，
- * 旧版本就会跑在被新版本改过的库上，而随后的清理还会把唯一一份备份删掉。
- * 先确认服务真的停了（进程还持着库就动文件只会把库改坏），再按事务备份整体还原。
- */
-export async function restoreDbAfterInterruptedRevert(
-  installDir: string,
-  journal: UpgradeJournal,
-  service: UpgradeServiceControl
-): Promise<void> {
-  await assertServiceStopped(service, installDir);
-  if (!journal.dbBackup) return;
-  const backupDir = join(installDir, 'backups', journal.txnId);
-  if (!(await pathExists(backupDir))) return;
-  const env = await readEnvFile(join(installDir, 'app.env')).catch(() => null);
-  if (!env?.DATABASE_URL) return;
-  await restoreDbTrio(backupDir, env.DATABASE_URL);
 }
 
 /** 目录搬回去之后，install-meta.json 里的安装目录与服务名也要跟着回到旧值。 */

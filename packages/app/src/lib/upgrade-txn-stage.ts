@@ -152,6 +152,7 @@ export async function abortUntouched(
   await writeJournal(installDir, {
     ...journal,
     phase: 'aborted',
+    dirMigration: undefined,
     updatedAt: new Date().toISOString(),
     error: message,
   });

@@ -795,7 +795,7 @@ describe('an interrupted migration undo', () => {
     expect(await readCurrentVersion(fromDir)).toBe('1.1.40');
     expect(await readFile(join(fromDir, 'data', 'tmex.db'), 'utf8')).toBe('db-bytes');
     const journal = await readJournal(fromDir);
-    expect(journal?.phase).toBe('aborted');
+    expect(journal?.phase).toBe('rolled_back');
     expect(journal?.dirMigration).toBeUndefined();
   });
 
@@ -858,7 +858,7 @@ describe('an interrupted migration undo', () => {
       serviceName: 'tmex',
     });
     expect(service.starts).toBe(1);
-    expect((await readJournal(fromDir))?.phase).toBe('aborted');
+    expect((await readJournal(fromDir))?.phase).toBe('rolled_back');
   });
 });
 
@@ -943,7 +943,7 @@ describe('repairUpgrade after a crash inside the migration', () => {
 
     const journal = await readJournal(fromDir);
     expect(journal?.dirMigration).toBeUndefined();
-    expect(journal?.phase).toBe('aborted');
+    expect(journal?.phase).toBe('rolled_back');
     expect((await readMeta(fromDir)).installDir).toBe(fromDir);
   });
 

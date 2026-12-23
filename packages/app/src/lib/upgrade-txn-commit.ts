@@ -22,7 +22,7 @@ import {
   waitForPidExit,
 } from './upgrade-process';
 import { restoreRunScript } from './upgrade-run-script';
-import { type UpgradeJournal, writeJournal } from './upgrade-state';
+import { type UpgradeJournal, advanceJournal, writeJournal } from './upgrade-state';
 import { restoreEnvFile } from './upgrade-stun-env';
 import { readCurrentVersion, switchCurrent, versionDirPath } from './upgrade-switch';
 import { HEALTH_TIMEOUT_MS } from './upgrade-txn-preflight';
@@ -142,10 +142,12 @@ export async function rollbackToOld(
 ): Promise<void> {
   await service.stop();
   await assertStopped(service);
+  // 从这里起只能退回旧版本：还原到一半断电时，`--repair` 不能再去启动新版本。
+  await advanceJournal(installDir, journal, 'reverting', { error });
   const backupDir = join(installDir, 'backups', journal.txnId);
   const env = await readEnvFile(join(installDir, 'app.env')).catch(() => null);
   const dbPath = env?.DATABASE_URL;
-  if (dbPath && (await pathExists(backupDir))) {
+  if (journal.dbBackup && dbPath && (await pathExists(backupDir))) {
     await restoreDbTrio(backupDir, dbPath);
   }
   if (journal.fromVersion) {

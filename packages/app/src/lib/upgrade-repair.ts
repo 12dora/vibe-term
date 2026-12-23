@@ -20,7 +20,7 @@ import {
   recoveryAction,
   writeJournal,
 } from './upgrade-state';
-import { readCurrentVersion, switchCurrent } from './upgrade-switch';
+import { readCurrentVersion } from './upgrade-switch';
 import {
   HEALTH_TIMEOUT_MS,
   type UpgradeApplyDeps,
@@ -30,7 +30,6 @@ import {
   removeCandidateVersion,
   rollbackToOld,
 } from './upgrade-txn';
-import { restoreDbAfterInterruptedRevert } from './upgrade-txn-migrate';
 
 export { repairServiceIdentity } from './upgrade-repair-prepare';
 
@@ -54,13 +53,22 @@ async function repairRestartOld(
   journal: UpgradeJournal,
   healthCheck: HealthCheckFn
 ): Promise<void> {
-  // 回退中断：新版本可能已经写过库，必须在拉起旧版本、清理事务之前把备份还回去。
-  if (journal.phase === 'reverting') {
-    await restoreDbAfterInterruptedRevert(rt.installDir, journal, rt.service);
-  }
   const current = await readCurrentVersion(rt.installDir);
-  if (current && current !== journal.fromVersion && journal.fromVersion) {
-    await switchCurrent(rt.installDir, journal.fromVersion);
+  const switched =
+    Boolean(journal.fromVersion) && current !== null && current !== journal.fromVersion;
+  // 回退中断，或指针已经指向新版本：它可能随开机自动起来并写过库，按完整回滚处理。
+  if (journal.phase === 'reverting' || switched) {
+    await rollbackToOld(
+      rt.installDir,
+      journal,
+      rt.bunPath,
+      rt.service,
+      healthCheck,
+      journal.error ?? 'interrupted',
+      rt.log,
+      rt.meta?.serviceMode
+    );
+    return;
   }
   await verifyOldServiceRunning({
     installDir: rt.installDir,

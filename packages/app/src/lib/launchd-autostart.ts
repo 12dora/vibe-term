@@ -217,6 +217,14 @@ export async function switchLaunchdDomain(
   ];
   await assertDomainUsable(target, options, service);
 
+  const released = (): Promise<void> =>
+    waitForServiceRelease({
+      installDir: options.installDir,
+      timeoutMs: RELEASE_TIMEOUT_MS,
+      probes: deps.probes,
+      portGraceMs: deps.portGraceMs,
+      log: service?.log,
+    });
   const undo: (() => Promise<void>)[] = [];
   try {
     for (const job of foreign) {
@@ -227,14 +235,11 @@ export async function switchLaunchdDomain(
       undo.push(() => restoreDomain(snapshot, options, service));
       await unregister(snapshot.domain, options, service);
     }
-    await waitForServiceRelease({
-      installDir: options.installDir,
-      timeoutMs: RELEASE_TIMEOUT_MS,
-      probes: deps.probes,
-      portGraceMs: deps.portGraceMs,
-      log: service?.log,
+    await released();
+    undo.push(async () => {
+      await unregister(target, options, service);
+      await released();
     });
-    undo.push(() => unregister(target, options, service));
     await register(target, options, service);
     await opts.verify?.();
   } catch (err) {

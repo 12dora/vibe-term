@@ -1055,8 +1055,8 @@ describe('repairUpgrade stopping and old health', () => {
 
   test('stop failure does not copy the database', async () => {
     const installDir = await scratch();
-    await seedInstall(installDir, '1.0.0');
-    const pkg = await writePackage(join(installDir, '_pkg2'), '2.0.0');
+    await seedInstall(installDir, '2.0.0');
+    const pkg = await writePackage(join(installDir, '_pkg2'), '2.1.0');
     const service = fakeService();
     service.stop = async () => {
       throw new Error('stop-failed');
@@ -1065,7 +1065,7 @@ describe('repairUpgrade stopping and old health', () => {
       applyUpgrade(
         {
           installDir,
-          toVersion: '2.0.0',
+          toVersion: '2.1.0',
           packageLayout: pkg,
           bunPath: '/usr/bin/bun',
           noService: true,
@@ -1084,10 +1084,114 @@ describe('repairUpgrade stopping and old health', () => {
     const txnBackup = join(installDir, 'backups', journal?.txnId ?? 'missing');
     expect(await pathExists(join(txnBackup, 'tmex.db'))).toBe(false);
     expect(await readFile(join(installDir, 'data', 'tmex.db'), 'utf8')).toBe('db-bytes');
-    expect(await readCurrentVersion(installDir)).toBe('1.0.0');
-    expect(await pathExists(join(installDir, 'versions', '2.0.0'))).toBe(false);
+    expect(await readCurrentVersion(installDir)).toBe('2.0.0');
+    expect(await pathExists(join(installDir, 'versions', '2.1.0'))).toBe(false);
     // 旧进程只是退得慢：确认它已经不在，就把旧版本重新拉起来
     expect(service.starts).toBe(1);
+  });
+
+  test('a failure after the stop brings the old version back', async () => {
+    const installDir = await scratch();
+    await seedInstall(installDir, '2.0.0');
+    const pkg = await writePackage(join(installDir, '_pkg2'), '2.1.0');
+    const service = fakeService();
+    const stop = service.stop.bind(service);
+    service.stop = async () => {
+      await stop();
+      // 备份数据库时失败
+      await rm(join(installDir, 'data', 'tmex.db'));
+      await mkdir(join(installDir, 'data', 'tmex.db'));
+    };
+    await expect(
+      applyUpgrade(
+        {
+          installDir,
+          toVersion: '2.1.0',
+          packageLayout: pkg,
+          bunPath: '/usr/bin/bun',
+          skipShims: true,
+        },
+        {
+          shimDirs: shimDirs(installDir),
+          service,
+          runCandidate: async () => ({ stop: async () => undefined }),
+          healthCheck: async () => undefined,
+        }
+      )
+    ).rejects.toThrow();
+    expect(service.starts).toBe(1);
+    expect(await readCurrentVersion(installDir)).toBe('2.0.0');
+    expect((await readJournal(installDir))?.phase).toBe('aborted');
+  });
+
+  test('keeps the journal for --repair when the old version cannot be started again', async () => {
+    const installDir = await scratch();
+    await seedInstall(installDir, '2.0.0');
+    const pkg = await writePackage(join(installDir, '_pkg2'), '2.1.0');
+    const service = fakeService();
+    service.stop = async () => {
+      throw new Error('stop-failed');
+    };
+    service.start = async () => {
+      throw new Error('start-failed');
+    };
+    await expect(
+      applyUpgrade(
+        {
+          installDir,
+          toVersion: '2.1.0',
+          packageLayout: pkg,
+          bunPath: '/usr/bin/bun',
+          skipShims: true,
+        },
+        {
+          shimDirs: shimDirs(installDir),
+          service,
+          runCandidate: async () => ({ stop: async () => undefined }),
+          healthCheck: async () => undefined,
+          log: () => undefined,
+        }
+      )
+    ).rejects.toThrow(/stop-failed/);
+    expect((await readJournal(installDir))?.phase).toBe('stopping');
+  });
+
+  test('repair rolls back fully when the version was already switched', async () => {
+    // 切换之后、记下 started 之前断电：新版本随开机自动起来，已经写过数据库
+    const installDir = await scratch();
+    await seedInstall(installDir, '2.0.0');
+    await mkdir(join(installDir, 'versions', '2.1.0'), { recursive: true });
+    await mkdir(join(installDir, 'backups', 'txn-boot'), { recursive: true });
+    await writeFile(join(installDir, 'backups', 'txn-boot', 'tmex.db'), 'old-db');
+    await writeFile(join(installDir, 'data', 'tmex.db'), 'migrated-db');
+    await switchCurrent(installDir, '2.1.0');
+    await writeJournal(installDir, {
+      txnId: 'txn-boot',
+      phase: 'switching',
+      fromVersion: '2.0.0',
+      toVersion: '2.1.0',
+      startedAt: '2026-08-31T00:00:00.000Z',
+      updatedAt: '2026-08-31T00:00:01.000Z',
+      dbBackup: true,
+    });
+    const service = fakeService();
+    let phaseAtStart: string | undefined;
+    const start = service.start.bind(service);
+    service.start = async () => {
+      phaseAtStart = (await readJournal(installDir))?.phase;
+      await start();
+    };
+    await repairUpgrade(installDir, '/usr/bin/bun', {
+      shimDirs: shimDirs(installDir),
+      service,
+      healthCheck: async () => undefined,
+      log: () => undefined,
+    });
+    expect(service.stops).toBe(1);
+    expect(phaseAtStart).toBe('reverting');
+    expect(await readFile(join(installDir, 'data', 'tmex.db'), 'utf8')).toBe('old-db');
+    expect(await readCurrentVersion(installDir)).toBe('2.0.0');
+    expect((await readJournal(installDir))?.phase).toBe('rolled_back');
   });
 
   test('1.0.2 managed repair uses status-only health and can roll back', async () => {

@@ -2,8 +2,9 @@ import type { DirectEnableResult, EnableDirectOptions } from '../commands/direct
 import type { InstallMeta, ServiceMode } from '../types';
 import type { ShimDirs } from './cli-shim';
 import { errorMessage } from './error-message';
+import { pathExists } from './fs-utils';
 import type { PackageLayout } from './install-layout';
-import type { HealthCheckFn } from './upgrade-health';
+import { type HealthCheckFn, liveHealthUrl, verifyOldHealthz } from './upgrade-health';
 import { applyHubEnvMigration } from './upgrade-hub-env';
 import {
   type DirMigrationPlan,
@@ -12,9 +13,10 @@ import {
 } from './upgrade-migrate-dir';
 import { applyPortPlanEnvMigration } from './upgrade-port-env';
 import { type UpgradeServiceControl, installStillServing, waitUntil } from './upgrade-process';
-import { backupRunScript } from './upgrade-run-script';
+import { backupRunScript, restoreRunScript, runScriptBackupPath } from './upgrade-run-script';
 import {
   type UpgradeJournal,
+  type UpgradePhase,
   advanceJournal,
   createJournal,
   readJournal,
@@ -138,26 +140,54 @@ function restoreServiceControl(
   });
 }
 
-/** 失败收尾：先把可能已经搬走的安装目录还原，再决定要不要回滚版本。 */
 /**
- * 停服没成功就中止：版本和数据库都没动过，只要让旧服务继续跑。
- * 旧进程还活着说明有人在管它，不再插手；已经退出（只是超过了等待时间）才重新拉起。
+ * 停服之后、切换之前失败：版本和数据库都没动过，只要让旧服务继续跑。
+ * 旧进程还活着说明有人在管它，不再插手；已经退出才重新拉起。
+ * 拉不起来就保留事务记录，交给 `--repair`。
  */
-async function resumeOldService(state: TxnState, ctx: TxnContext): Promise<void> {
+async function resumeOldService(
+  state: TxnState,
+  journal: UpgradeJournal,
+  service: UpgradeServiceControl,
+  ctx: TxnContext,
+  message: string
+): Promise<void> {
+  const { installDir } = state;
   const exited = await waitUntil(
-    async () => !(await installStillServing(state.installDir)),
+    async () => !(await installStillServing(installDir)),
     RESUME_WAIT_MS
   )
     .then(() => true)
     .catch(() => false);
-  if (!exited) return;
-  try {
-    await state.service.start();
-  } catch (error) {
-    ctx.log(`failed to start the previous version again: ${errorMessage(error)}`);
+  if (exited) {
+    try {
+      if (await pathExists(runScriptBackupPath(installDir, ctx.txnId))) {
+        await restoreRunScript(installDir, ctx.txnId, ctx.bunPath);
+      }
+      const restartAt = new Date().toISOString();
+      await service.start();
+      await verifyOldHealthz(journal, ctx.healthCheck, await liveHealthUrl(installDir), {
+        serviceMode: ctx.serviceMode,
+        restarted: true,
+        restartAt,
+        timeoutMs: HEALTH_TIMEOUT_MS,
+      });
+    } catch (error) {
+      ctx.log(`failed to start the previous version again: ${errorMessage(error)}`);
+      return;
+    }
   }
+  await abortUntouched(installDir, journal, ctx.bunPath, message);
 }
 
+/** 旧服务已经（或正在）停下、版本指针还没动过的阶段 */
+const STOPPED_BEFORE_SWITCH: ReadonlySet<UpgradePhase> = new Set([
+  'stopping',
+  'migrate-install-dir',
+  'backup',
+]);
+
+/** 失败收尾：先把可能已经搬走的安装目录还原，再决定要不要回滚版本。 */
 async function handleTxnFailure(input: {
   state: TxnState;
   journal: UpgradeJournal;
@@ -170,6 +200,7 @@ async function handleTxnFailure(input: {
   let latest = (await readJournal(state.installDir)) ?? input.journal;
   // 迁移撤销会把 phase 改成 reverting，先按撤销前的阶段决定要不要回滚版本。
   const needsRollback = latest.phase === 'started' || latest.phase === 'switching';
+  const needsResume = STOPPED_BEFORE_SWITCH.has(latest.phase);
   const { migration } = state;
   if (migration) {
     try {
@@ -198,15 +229,12 @@ async function handleTxnFailure(input: {
     state.migration = null;
   }
   await restoreEnvFile(state.installDir, ctx.txnId).catch(() => null);
-  if (!needsRollback) {
-    if (latest.phase === 'stopping') {
-      await resumeOldService(state, ctx);
-      await abortUntouched(state.installDir, latest, ctx.bunPath, errorMessage(input.error));
-    }
-    return;
-  }
   // 迁移分支已经重建成旧 label 的控制器（还带着要拆掉的新服务名），别再覆盖它。
   const service = migration ? state.service : restoreServiceControl(state, latest, deps, ctx);
+  if (needsResume) {
+    await resumeOldService(state, latest, service, ctx, errorMessage(input.error));
+  }
+  if (!needsRollback) return;
   await rollbackToOld(
     state.installDir,
     latest,

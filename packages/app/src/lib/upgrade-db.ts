@@ -27,6 +27,8 @@ export async function copyDbTrio(srcDb: string, destDir: string): Promise<string
 export async function restoreDbTrio(backupDir: string, destDb: string): Promise<void> {
   await ensureDir(dirname(destDb));
   const base = basename(destDb);
+  // 没有可还原的主库就一个文件都不删
+  if (!(await pathExists(join(backupDir, base)))) return;
   for (const suffix of DB_SUFFIXES) {
     await rm(`${destDb}${suffix}`, { force: true });
   }

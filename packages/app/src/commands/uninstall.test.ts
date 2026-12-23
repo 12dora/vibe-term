@@ -150,10 +150,25 @@ describe('runUninstall --yes --purge', () => {
       uninstallService: async () => {
         throw new Error('launchctl: No such process');
       },
+      stillServing: async () => false,
       removeShims: async () => undefined,
       log: () => undefined,
     });
     expect(await pathExists(installDir)).toBe(false);
+  });
+
+  test('deletes nothing when the service could not be removed and is still running', async () => {
+    const { installDir } = await makeInstallTree();
+    await expect(
+      runUninstall(parseArgs(['uninstall', '--yes', '--purge', '--install-dir', installDir]), {
+        uninstallService: async () => {
+          throw new Error('sudo required');
+        },
+        stillServing: async () => true,
+        log: () => undefined,
+      })
+    ).rejects.toThrow('sudo required');
+    expect(await pathExists(join(installDir, 'app.env'))).toBe(true);
   });
 
   test('removes marked shims only', async () => {

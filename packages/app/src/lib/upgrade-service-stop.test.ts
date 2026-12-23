@@ -1,9 +1,15 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { type AddressInfo, type Socket, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createManagedServiceControl } from './upgrade-apply';
-import { installStillServing, isPortBusy, waitForServiceRelease } from './upgrade-process';
+import {
+  gatewayStillAnswers,
+  installStillServing,
+  isPortBusy,
+  waitForServiceRelease,
+} from './upgrade-process';
 
 const tempDirs: string[] = [];
 
@@ -51,10 +57,26 @@ describe('waitForServiceRelease', () => {
       probes: {
         ownedAlive: () => false,
         portBusy: async () => true,
-        portServesVibeterm: async () => false,
+        stillAnswers: async () => false,
       },
     });
     expect(warnings.join('\n')).toContain('still in use');
+  });
+
+  test('a listener that accepts but does not answer counts as still running', async () => {
+    const sockets = new Set<Socket>();
+    const silent = createServer((socket) => sockets.add(socket));
+    await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
+    const other = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('hi') });
+    try {
+      const { port } = silent.address() as AddressInfo;
+      expect(await gatewayStillAnswers(await installDirWithPort(port), 200)).toBe(true);
+      expect(await gatewayStillAnswers(await installDirWithPort(other.port ?? 0), 200)).toBe(false);
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      silent.close();
+      await other.stop(true);
+    }
   });
 
   test('aborts when VibeTerm itself still answers on the port', async () => {
