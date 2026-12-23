@@ -1,4 +1,4 @@
-// 「新建窗口」的编排：先连、等新快照、新建、认出新窗口；失败与中止各有结论。
+// 「新建窗口」的编排：先连、等新快照、下发新建；失败与中止各有结论。
 
 import { describe, expect, test } from 'bun:test';
 import type { AppRuntime } from '@vibeterm/stores';
@@ -42,7 +42,7 @@ function fakeStore(initial: Record<string, unknown>) {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('openNewWindow', () => {
-  test('已连接：直接新建，出现新窗口即给出位置', async () => {
+  test('已连接：直接新建', async () => {
     const fake = fakeStore({ deviceConnected: { d: true }, snapshots: { d: snapshot('1') } });
     let connects = 0;
     const result = openNewWindow({
@@ -53,10 +53,8 @@ describe('openNewWindow', () => {
       },
       signal: new AbortController().signal,
     });
-    await settle();
+    expect(await result).toBe('created');
     expect(fake.created).toEqual(['d']);
-    fake.set({ snapshots: { d: snapshot('1', '2') } });
-    expect(await result).toEqual({ status: 'opened', windowId: '@2', paneId: '%2' });
     expect(connects).toBe(0);
     expect(fake.listeners.size).toBe(0);
   });
@@ -72,13 +70,11 @@ describe('openNewWindow', () => {
     await settle();
     expect(fake.created).toEqual([]);
     fake.set({ snapshots: { d: snapshot('1', '5') } });
-    await settle();
+    expect(await result).toBe('created');
     expect(fake.created).toEqual(['d']);
-    fake.set({ snapshots: { d: snapshot('1', '5', '6') } });
-    expect(await result).toMatchObject({ status: 'opened', windowId: '@6' });
   });
 
-  test('连接出错、建窗超时、中途离开', async () => {
+  test('连接出错、连接超时、中途离开', async () => {
     const run = (
       fake: ReturnType<typeof fakeStore>,
       signal = new AbortController().signal,
@@ -88,14 +84,12 @@ describe('openNewWindow', () => {
     const failing = fakeStore({});
     expect(
       await run(failing, undefined, () => failing.set({ deviceErrors: { d: { type: 'timeout' } } }))
-    ).toEqual({ status: 'connectFailed' });
-
-    const silent = fakeStore({ deviceConnected: { d: true }, snapshots: { d: snapshot() } });
-    expect(await run(silent)).toEqual({ status: 'windowFailed' });
+    ).toBe('connectFailed');
+    expect(await run(fakeStore({}))).toBe('connectFailed');
 
     const abort = new AbortController();
     const leaving = run(fakeStore({}), abort.signal);
     abort.abort();
-    expect(await leaving).toEqual({ status: 'aborted' });
+    expect(await leaving).toBe('aborted');
   });
 });

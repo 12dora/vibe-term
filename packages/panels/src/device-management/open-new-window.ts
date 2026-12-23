@@ -1,17 +1,15 @@
-// 概览卡片上的「新建窗口」：没连上先连，等到窗口列表后新建，再给出新窗口的位置。
+// 概览卡片上的「新建窗口」：没连上先连，等到窗口列表后下发新建。
+// 哪个窗口是刚建的、怎么跳过去，由控制台的 `useOwnCreationFollow` 统一处理，这里不另行辨认。
 
 import type { TmuxWindow } from '@vibeterm/shared';
 import type { AppRuntime } from '@vibeterm/stores';
-import { pickActivePane } from '../device-tree/device-tree-navigation';
 
 const STEP_TIMEOUT_MS = 12_000;
 
 type TmuxStore = AppRuntime['stores']['tmux'];
 type TmuxState = ReturnType<TmuxStore['getState']>;
 
-export type NewWindowResult =
-  | { status: 'opened'; windowId: string; paneId: string }
-  | { status: 'connectFailed' | 'windowFailed' | 'aborted' };
+export type NewWindowResult = 'created' | 'connectFailed' | 'aborted';
 
 /** 等 store 满足条件；超时或中止返回 null。 */
 function waitForTmux<T>(
@@ -71,24 +69,8 @@ export async function openNewWindow({
     signal,
     timeoutMs
   );
-  if (signal.aborted) return { status: 'aborted' };
-  if (windows === null || windows === 'failed') return { status: 'connectFailed' };
-
-  const known = new Set(windows.map((window) => window.id));
+  if (signal.aborted) return 'aborted';
+  if (windows === null || windows === 'failed') return 'connectFailed';
   store.getState().createWindow(deviceId);
-  const opened = await waitForTmux(
-    store,
-    (state) => {
-      for (const window of state.snapshots[deviceId]?.session?.windows ?? []) {
-        const pane = known.has(window.id) ? undefined : pickActivePane(window.panes);
-        if (pane) return { windowId: window.id, paneId: pane.id };
-      }
-      return null;
-    },
-    signal,
-    timeoutMs
-  );
-  store.getState().clearPendingCreation(deviceId);
-  if (signal.aborted) return { status: 'aborted' };
-  return opened ? { status: 'opened', ...opened } : { status: 'windowFailed' };
+  return 'created';
 }

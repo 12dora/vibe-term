@@ -43,7 +43,9 @@ export function useDeviceLaunch(
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const ensureConnected = useCallback(() => {
-    if (deviceConnectAction(connection.status(deviceId)) === 'connect') {
+    // 正在断开时用户又要进去：以最后一次操作为准，重新连上
+    const status = connection.status(deviceId);
+    if (status === 'disconnecting' || deviceConnectAction(status) === 'connect') {
       connection.connect(deviceId);
     }
   }, [connection, deviceId]);
@@ -59,12 +61,12 @@ export function useDeviceLaunch(
       connect: ensureConnected,
       signal: abort.signal,
     });
-    if (result.status === 'aborted') return;
+    if (result === 'aborted') return;
     setCreating(false);
-    if (result.status === 'opened') {
-      navigate(buildPaneRoutePath(runtime.host, deviceId, result.windowId, result.paneId));
+    if (result === 'created') {
+      navigate(hostAppPath(runtime.host, `/devices/${deviceId}`));
     } else {
-      toast.error(t(`files.agentLaunch.${result.status}`));
+      toast.error(t('files.agentLaunch.connectFailed'));
     }
   }, [runtime, deviceId, ensureConnected, navigate, t]);
 

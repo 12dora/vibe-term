@@ -88,7 +88,7 @@ export function resolveWindowRows(
 
 const MAX_CHIPS = 3;
 /** 一行标签的容量，按拉丁字符宽度计；最窄的卡片（248 px）除去「+N」后约能放下这么多。 */
-const CHIP_ROW_UNITS = 30;
+const CHIP_ROW_UNITS = 33;
 /** 标签的内边距与间隔折合的字符宽度 */
 const CHIP_PADDING_UNITS = 4;
 /** 单个名字最多按这个宽度计，更长的在标签里截断 */
