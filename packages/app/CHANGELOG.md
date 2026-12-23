@@ -1,45 +1,33 @@
-# 2.26.0
+# 2.27.0
 
 _2026-12-24_
 
 ## English
 
+### New
+
+- The Devices page now shows every machine as a compact card with its CPU, memory and disk use, connection and latency. A dozen machines fit on one screen.
+- Each card lists the windows that are running. Click one to go straight to it, or click +N to see them all.
+- Search by machine or window name, and show only machines that are online or offline.
+
 ### Improvements
 
-- Buttons, input boxes and drop-down lists now share one height in every form, and are larger and easier to tap on phones and tablets.
-- Option cards, notices, form fields and Save buttons look and behave the same across all settings pages. Option groups can be operated with the arrow keys.
-- Dialogs always fit the screen. Long content scrolls inside, so the title and buttons stay within reach on small screens.
-- A dialog can no longer be closed by accident while it is saving.
-- Port mappings are shown as cards on phones instead of a table that has to be scrolled sideways.
-- In split view, the divider can be moved with the arrow keys.
-- Actions that used to appear only on mouse hover, such as closing a file tab, are now visible on touchscreens.
-
-### Fixes
-
-- Opening Settings → Notifications no longer sends you to the sign-in page when sign-in is not enabled.
-- The Account security panel is no longer empty when sign-in is not enabled. It now shows how to turn it on.
-- When one dialog opens on top of another, buttons in the lower one can no longer be pressed.
-- The first click on a menu or dialog button right after the page opens is no longer lost.
-- Connection details and the transfer list stay inside the screen and close with Esc.
+- Offline machines move to the bottom of the page and show when they were last online.
+- SSH devices appear on the card of the machine they belong to and can be connected from there.
+- Sorting and grouping are now in Organize mode, so cards no longer move by accident.
 
 ---
 
 ## 中文
 
+### 新增
+
+- 「设备」页改为紧凑卡片，每台机器直接显示处理器、内存、磁盘占用，以及连接方式和延迟，十几台机器一屏看完。
+- 卡片上列出正在运行的窗口，点击即可进入，点「+N」查看全部。
+- 可按机器名或窗口名搜索，也可只看在线或离线的机器。
+
 ### 改进
 
-- 各处表单的按钮、输入框和下拉框高度统一，在手机和平板上更大、更好点。
-- 所有设置页的选项卡片、提示、表单字段和「保存」按钮外观与操作一致，选项可用方向键切换。
-- 弹窗始终不超出屏幕，内容较长时在内部滚动，小屏上也能看到标题和按钮。
-- 保存过程中，弹窗不会被误关。
-- 手机上的端口映射改为卡片显示，不必再左右滑动表格。
-- 分屏时可用方向键移动分隔条。
-- 关闭文件标签页等原本只在鼠标悬停时出现的操作，在触屏上直接可见。
-
-### 修复
-
-- 未启用登录时，打开「设置 → 通知」不再跳转到登录页。
-- 未启用登录时，「账号安全」面板不再空白，会提示如何启用。
-- 弹窗上再打开弹窗时，下层的按钮不再能被点到。
-- 页面刚打开时，第一次点击菜单或弹窗按钮不再失效。
-- 连接详情和传输列表不会超出屏幕，可按 Esc 关闭。
+- 离线机器收到页面底部，并显示上次在线时间。
+- SSH 设备显示在所属机器的卡片上，可直接连接。
+- 排序和分组移到「整理」模式，平时不会误拖卡片。
