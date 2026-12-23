@@ -27,6 +27,7 @@ export function SplitGutterHandle(props: SplitGutterHandleProps) {
   };
 
   return (
+    // biome-ignore lint/a11y/useSemanticElements: 可拖拽、可聚焦的分隔条不能用 <hr>
     <div
       role="separator"
       aria-orientation={isVertical ? 'vertical' : 'horizontal'}
