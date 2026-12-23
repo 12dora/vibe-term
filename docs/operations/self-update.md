@@ -30,6 +30,8 @@ VibeTerm 以 `vibeterm-cli` 包（`packages/app`）发布。除终端 `vibeterm 
 - 读 `installDir/install-meta.json`：存在 → `installedViaCli=true`，`deployment` 由 `platform` 映射（darwin→launchd / linux→systemd / 其余→none）。
 - 仅 production 才判 CLI 安装；dev/test 与 production-无-meta（手动部署）→ 非 CLI。
 
+系统级服务（OpenRC，或 `launchdDomain=system` 的 launchd）且网关不是 root 时，还要求 `install-meta.json` 记录免密规则已就绪（`openrcSudoers` / `launchdSudoers`），否则禁用。
+
 `canSelfUpdate = isProd && installedViaCli && deployment !== 'none' && !isManagedExternally() && getManagementMode() === 'none'`（`apps/gateway/src/system/{managed,info-public}.ts`）：非 production 禁用、非 CLI 安装禁用，**且被外部宿主托管（managed 模式，或 update owner 不是 self）时一律禁用**——那种部署下升级由宿主负责，gateway 自升级会与宿主的版本管理打架。
 
 ## 检查更新与 changelog

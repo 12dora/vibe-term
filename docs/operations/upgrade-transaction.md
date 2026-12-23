@@ -89,6 +89,12 @@ STUN 列表改为随发行版内置分发后（见 [mesh 运维](./mesh-operatio
 
 已有机器是顶层 `cli/ runtime/ resources/ native/`。第一次 apply 在升级前做崩溃安全转换：按 `install-meta.json` 的 `cliVersion` 复制到 `versions/<from>/`，原子创建 `current`，原子重写 `run.sh` 与 shim。旧服务继续用原文件直到下次重启。仅在本次升级 `committed` 后删除顶层旧目录。缺少 `cliVersion` 则中止并给出明确错误。`init` 直接写新布局。`--no-service` 跳过 launchd/systemd，只管理进程（测试与无服务环境）。
 
+## macOS 开机启动的安装
+
+`install-meta.json` 的 `launchdDomain` 为 `system` 时，停止、启动与回滚都针对 `system/com.vibeterm.<服务名>`，经 `sudo -n` 执行免密规则允许的命令，不写 LaunchAgent。plist 归 root，升级不重写；内容与新版本模板不同时只打一行日志，提示在终端执行一次 `vibeterm autostart boot`。提权失败时停服报错，数据库与 `current` 都不改动。
+
+`--repair` 重建元数据时，若 `/Library/LaunchDaemons` 下的同名 plist 指向本安装的 `run.sh`，按 `system` 处理。
+
 ## 操作说明
 
 - 修复中断：`vibeterm upgrade --repair --install-dir <dir>`。每次 `upgrade` / `init` 开始时也会跑同样的恢复。

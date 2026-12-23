@@ -1,4 +1,4 @@
-import type { ServiceManagerKind } from './platform';
+import type { LaunchdDomain, ServiceManagerKind } from './platform';
 import type { runCommand } from './process';
 
 export interface ServiceInstallOptions {
@@ -41,14 +41,17 @@ export interface ServiceDeps {
   username?: string;
   log?: (message: string) => void;
   warn?: (message: string) => void;
-  /** OpenRC：init 脚本与 sudoers 规则目录；测试注入，避免写到真实 /etc */
+  /** launchd 注册所在的域，来自 install-meta；缺省 gui */
+  launchdDomain?: LaunchdDomain;
+  /** 系统级服务文件与 sudoers 规则目录；测试注入，避免写到真实 /etc 与 /Library */
   openrcInitDir?: string;
+  launchDaemonsDir?: string;
   sudoersDir?: string;
-  /** OpenRC：有效 uid（0 时不经 sudo）、是否允许交互式 sudo、命令绝对路径解析 */
+  /** 系统级服务：有效 uid（0 时不经 sudo）、是否允许交互式 sudo、命令绝对路径解析 */
   euid?: number;
   isInteractive?: () => boolean;
   resolveBin?: (name: string) => string;
-  /** OpenRC command_user 的组名；默认取 `id -gn` */
+  /** 系统级服务运行身份的组名；默认取 `id -gn` */
   groupName?: string;
 }
 

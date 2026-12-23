@@ -10,7 +10,7 @@ VibeTerm 沿用 tmux 的哲学：只要业务 tmux 会话还在、用户随时�
 
 - **Linux（systemd 用户单元）**：`[Service]` 段 `KillMode=process`。systemd 在 stop/restart 以及进程异常退出（crash 触发 `Restart=always`）时，只向 MainPID 发送终止信号，不对整个 unit cgroup 广播。
 - **Linux（OpenRC）**：`/etc/init.d/<服务名>` 用 `supervise-daemon`，stop / restart 只向其子进程发 SIGTERM（不加 `--stop-group`，且 `rc_cgroup_cleanup=no`）。tmux server 已 daemonize，服务停止或重启不会带走业务会话。
-- **macOS（launchd）**：plist `AbandonProcessGroup=true`。launchd 终止 job 时只终止主进程，放弃对进程组的连带处理。
+- **macOS（launchd）**：plist `AbandonProcessGroup=true`。launchd 终止 job 时只终止主进程，放弃对进程组的连带处理。开机启动（system 域）与登录后启动（gui 域）相同。
 
 覆盖 stop、restart 与 crash 重启，即由服务管理器主动终止 VibeTerm 主进程的所有路径。程序内自升级也依赖这一策略：detached 的升级子进程在服务被停时仍存活（见 [自更新](./self-update.md)）。
 

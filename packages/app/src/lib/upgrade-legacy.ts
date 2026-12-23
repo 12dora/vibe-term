@@ -56,15 +56,21 @@ function isServiceManagerKind(value: unknown): value is ServiceManagerKind {
   return SERVICE_MANAGERS.includes(value as ServiceManagerKind);
 }
 
-/** 重建 meta 时保留已记录的服务管理器与 OpenRC 免密状态，网关才不会退回平台启发式。 */
-function preservedServiceFields(
-  raw: Partial<InstallMeta> | null
-): Pick<InstallMeta, 'serviceManager' | 'openrcSudoers'> {
-  const fields: Pick<InstallMeta, 'serviceManager' | 'openrcSudoers'> = {};
+type ServiceFields = Pick<
+  InstallMeta,
+  'serviceManager' | 'openrcSudoers' | 'launchdDomain' | 'launchdSudoers'
+>;
+
+/** 重建 meta 时保留已记录的服务管理器、launchd 域与免密状态，网关才不会退回平台启发式。 */
+function preservedServiceFields(raw: Partial<InstallMeta> | null): ServiceFields {
+  const fields: ServiceFields = {};
   const manager = raw?.serviceManager;
   const sudoers = raw?.openrcSudoers;
   if (isServiceManagerKind(manager)) fields.serviceManager = manager;
   if (typeof sudoers === 'boolean') fields.openrcSudoers = sudoers;
+  const domain = raw?.launchdDomain;
+  if (domain === 'gui' || domain === 'system') fields.launchdDomain = domain;
+  if (typeof raw?.launchdSudoers === 'boolean') fields.launchdSudoers = raw.launchdSudoers;
   return fields;
 }
 

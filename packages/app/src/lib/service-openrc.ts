@@ -1,32 +1,33 @@
 // OpenRC 系统服务：/etc/init.d/<服务名>，command_user 为安装用户，supervise-daemon 负责重拉。
 // 非 root 安装时写一条只放行 `rc-service <服务名> start|stop|restart|status` 的 sudoers 规则，
 // 之后网页升级 / 重启不再需要密码。
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { currentOsAccount } from '../../../shared/src/env/os-account';
 import { t } from '../i18n';
 import { errorMessage } from './error-message';
 import { pathExists } from './fs-utils';
-import type { RunCommandResult } from './process';
-import {
-  OpenrcPrivilegeError,
-  type OpenrcRuntime,
-  commandDetail,
-  createOpenrcRuntime,
-  expectSuccess,
-  probeNopasswd,
-} from './service-openrc-privilege';
 import {
   OPENRC_INIT_DIR,
-  SUDOERS_DIR,
-  assertSafeName,
   buildOpenrcInitScript,
   buildOpenrcSudoers,
-  isSafeOpenrcName,
   openrcSudoersFileName,
   parseOpenrcOwner,
 } from './service-openrc-script';
+import {
+  PrivilegeError,
+  type PrivilegedRuntime,
+  SUDOERS_DIR,
+  assertSafeName,
+  commandDetail,
+  createPrivilegedRuntime,
+  expectSuccess,
+  isSafeServiceName,
+  probeNopasswd,
+  readTextOrNull,
+  resolveGroup,
+  runQuiet,
+  withStagedFile,
+} from './service-privilege';
 import type {
   ServiceDeps,
   ServiceIdentityOptions,
@@ -36,7 +37,6 @@ import type {
 
 export {
   OPENRC_INIT_DIR,
-  SUDOERS_DIR,
   buildOpenrcInitScript,
   buildOpenrcSudoers,
   openrcLogPaths,
@@ -50,29 +50,6 @@ export function openrcScriptPath(serviceName: string, deps?: ServiceDeps): strin
 
 function sudoersPath(serviceName: string, deps?: ServiceDeps): string {
   return join(deps?.sudoersDir ?? SUDOERS_DIR, openrcSudoersFileName(serviceName));
-}
-
-async function readTextOrNull(path: string): Promise<string | null> {
-  return await readFile(path, 'utf8').catch(() => null);
-}
-
-async function withStagedFile<T>(content: string, fn: (path: string) => Promise<T>): Promise<T> {
-  const dir = await mkdtemp(join(tmpdir(), 'vibeterm-openrc-'));
-  const path = join(dir, 'staged');
-  try {
-    await writeFile(path, content, { mode: 0o644 });
-    return await fn(path);
-  } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => null);
-  }
-}
-
-async function runQuiet(
-  runtime: OpenrcRuntime,
-  command: string,
-  args: string[]
-): Promise<RunCommandResult | null> {
-  return await runtime.run(command, args).catch(() => null);
 }
 
 /**
@@ -96,15 +73,9 @@ async function assertOwnedScript(
   }
 }
 
-async function resolveGroup(runtime: OpenrcRuntime, deps?: ServiceDeps): Promise<string> {
-  if (deps?.groupName !== undefined) return deps.groupName;
-  const result = await runQuiet(runtime, 'id', ['-gn']);
-  return result?.code === 0 ? result.stdout.trim() : '';
-}
-
 async function buildScriptFor(
   options: ServiceInstallOptions,
-  runtime: OpenrcRuntime,
+  runtime: PrivilegedRuntime,
   deps?: ServiceDeps
 ): Promise<string> {
   const info = currentOsAccount();
@@ -119,7 +90,7 @@ async function buildScriptFor(
 }
 
 async function writeInitScript(
-  runtime: OpenrcRuntime,
+  runtime: PrivilegedRuntime,
   scriptPath: string,
   script: string,
   existing: string | null
@@ -135,13 +106,13 @@ export async function openrcControlReady(
   serviceName: string,
   deps?: ServiceDeps
 ): Promise<boolean> {
-  const runtime = createOpenrcRuntime(deps);
+  const runtime = createPrivilegedRuntime('openrc', deps);
   if (runtime.isRoot) return true;
   return await probeNopasswd(runtime.run, [runtime.bin('rc-service'), serviceName, 'status']);
 }
 
 async function installSudoersRule(
-  runtime: OpenrcRuntime,
+  runtime: PrivilegedRuntime,
   serviceName: string,
   deps?: ServiceDeps
 ): Promise<void> {
@@ -154,7 +125,7 @@ async function installSudoersRule(
       await expectSuccess(runtime, [runtime.bin('install'), '-m', '0440', staged, target]);
     });
   } catch (err) {
-    if (err instanceof OpenrcPrivilegeError) throw err;
+    if (err instanceof PrivilegeError) throw err;
     runtime.warn(`[service] ${t('service.openrc.sudoersSkipped', { detail: errorMessage(err) })}`);
   }
 }
@@ -163,13 +134,16 @@ export function parseRunlevelMembership(output: string, serviceName: string): bo
   return output.split('\n').some((line) => line.split('|')[0]?.trim() === serviceName);
 }
 
-async function isInDefaultRunlevel(runtime: OpenrcRuntime, serviceName: string): Promise<boolean> {
+async function isInDefaultRunlevel(
+  runtime: PrivilegedRuntime,
+  serviceName: string
+): Promise<boolean> {
   const result = await runQuiet(runtime, runtime.bin('rc-update'), ['show', 'default']);
   return result?.code === 0 && parseRunlevelMembership(result.stdout, serviceName);
 }
 
 async function syncRunlevel(
-  runtime: OpenrcRuntime,
+  runtime: PrivilegedRuntime,
   serviceName: string,
   autostart: boolean
 ): Promise<void> {
@@ -179,12 +153,12 @@ async function syncRunlevel(
   await expectSuccess(runtime, [runtime.bin('rc-update'), action, serviceName, 'default']);
 }
 
-async function isRunning(runtime: OpenrcRuntime, serviceName: string): Promise<boolean> {
+async function isRunning(runtime: PrivilegedRuntime, serviceName: string): Promise<boolean> {
   const result = await runQuiet(runtime, runtime.bin('rc-service'), [serviceName, 'status']);
   return result?.code === 0;
 }
 
-async function startOrRestart(runtime: OpenrcRuntime, serviceName: string): Promise<void> {
+async function startOrRestart(runtime: PrivilegedRuntime, serviceName: string): Promise<void> {
   const action = (await isRunning(runtime, serviceName)) ? 'restart' : 'start';
   await expectSuccess(runtime, [runtime.bin('rc-service'), serviceName, action]);
 }
@@ -198,7 +172,7 @@ interface RemoveOptions {
 
 /** 顺序：停服 → 退出 runlevel → 删 sudoers → 删脚本；中途中断后重跑仍能看到脚本并清干净。 */
 async function removeRegistration(
-  runtime: OpenrcRuntime,
+  runtime: PrivilegedRuntime,
   serviceName: string,
   options: RemoveOptions
 ): Promise<void> {
@@ -223,25 +197,25 @@ async function removeRegistration(
 }
 
 async function removeLegacyRegistration(
-  runtime: OpenrcRuntime,
+  runtime: PrivilegedRuntime,
   options: ServiceInstallOptions,
   deps?: ServiceDeps
 ): Promise<void> {
   const legacy = options.legacyServiceName;
-  if (!legacy || legacy === options.serviceName || !isSafeOpenrcName(legacy)) return;
+  if (!legacy || legacy === options.serviceName || !isSafeServiceName(legacy)) return;
   await removeRegistration(runtime, legacy, {
     installDir: options.installDir,
     onlyIfInstalled: true,
     deps,
   }).catch((err) => {
-    if (err instanceof OpenrcPrivilegeError) throw err;
+    if (err instanceof PrivilegeError) throw err;
     runtime.warn(`[service] ${errorMessage(err)}`);
   });
 }
 
 /** root 接管同名服务时，之前普通用户安装留下的免密规则不能继续生效。 */
 async function dropStaleSudoersAsRoot(
-  runtime: OpenrcRuntime,
+  runtime: PrivilegedRuntime,
   serviceName: string,
   deps?: ServiceDeps
 ): Promise<void> {
@@ -259,7 +233,7 @@ export async function installOpenrcService(
   deps?: ServiceDeps
 ): Promise<void> {
   assertSafeName(options.serviceName);
-  const runtime = createOpenrcRuntime(deps);
+  const runtime = createPrivilegedRuntime('openrc', deps);
   const scriptPath = openrcScriptPath(options.serviceName, deps);
   const existing = await readTextOrNull(scriptPath);
   if (existing !== null) {
@@ -275,7 +249,7 @@ export async function installOpenrcService(
     await dropStaleSudoersAsRoot(runtime, options.serviceName, deps);
     await syncRunlevel(runtime, options.serviceName, options.autostart);
   } catch (err) {
-    if (!(err instanceof OpenrcPrivilegeError) || existing === null) throw err;
+    if (!(err instanceof PrivilegeError) || existing === null) throw err;
     const detail = errorMessage(err);
     runtime.warn(`[service] ${t('service.openrc.refreshSkipped', { detail })}`);
   }
@@ -297,7 +271,10 @@ export async function uninstallOpenrcService(
 ): Promise<void> {
   assertSafeName(serviceName);
   try {
-    await removeRegistration(createOpenrcRuntime(deps), serviceName, { installDir, deps });
+    await removeRegistration(createPrivilegedRuntime('openrc', deps), serviceName, {
+      installDir,
+      deps,
+    });
   } catch (err) {
     throw new Error(
       t('service.openrc.uninstallManual', {
@@ -313,10 +290,10 @@ export async function stopOpenrcService(
   serviceName: string,
   opts?: ServiceIdentityOptions
 ): Promise<void> {
-  const runtime = createOpenrcRuntime(opts?.deps);
+  const runtime = createPrivilegedRuntime('openrc', opts?.deps);
   const names = new Set([serviceName, opts?.legacyServiceName].filter(Boolean) as string[]);
   for (const name of names) {
-    if (!isSafeOpenrcName(name)) continue;
+    if (!isSafeServiceName(name)) continue;
     if (name !== serviceName && !(await pathExists(openrcScriptPath(name, opts?.deps)))) continue;
     await runtime.privileged([runtime.bin('rc-service'), name, 'stop']);
   }
@@ -324,20 +301,20 @@ export async function stopOpenrcService(
 
 export async function startOpenrcService(serviceName: string, deps?: ServiceDeps): Promise<void> {
   assertSafeName(serviceName);
-  const runtime = createOpenrcRuntime(deps);
+  const runtime = createPrivilegedRuntime('openrc', deps);
   await expectSuccess(runtime, [runtime.bin('rc-service'), serviceName, 'start']);
 }
 
 export async function restartOpenrcService(serviceName: string, deps?: ServiceDeps): Promise<void> {
   assertSafeName(serviceName);
-  await startOrRestart(createOpenrcRuntime(deps), serviceName);
+  await startOrRestart(createPrivilegedRuntime('openrc', deps), serviceName);
 }
 
 export async function queryOpenrcStatus(
   serviceName: string,
   deps?: ServiceDeps
 ): Promise<ServiceStatus> {
-  const runtime = createOpenrcRuntime(deps);
+  const runtime = createPrivilegedRuntime('openrc', deps);
   const installed = await pathExists(openrcScriptPath(serviceName, deps));
   const status = installed
     ? await runQuiet(runtime, runtime.bin('rc-service'), [serviceName, 'status'])

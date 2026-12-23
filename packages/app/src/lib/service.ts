@@ -40,15 +40,17 @@ export type {
   ServiceUninstallOptions,
 };
 export {
-  buildLaunchdPlist,
-  buildLegacyLaunchdPlist,
   findLegacyLaunchdPlists,
-  launchdLabel,
-  legacyLaunchdLabel,
-  legacyLaunchdPlistPaths,
   removeLegacyLaunchdJob,
   removeOtherLaunchdRegistrations,
 } from './service-launchd';
+export {
+  buildLaunchdPlist,
+  buildLegacyLaunchdPlist,
+  launchdLabel,
+  legacyLaunchdLabel,
+  legacyLaunchdPlistPaths,
+} from './service-launchd-plist';
 
 export {
   SYSTEMD_KILL_MODE_WARNING,
@@ -381,7 +383,8 @@ export async function serviceHint(serviceName: string, deps?: ServiceDeps): Prom
     return t('service.hint.systemd', { serviceName });
   }
   if (manager === 'launchd') {
-    return t('service.hint.launchd', { serviceName });
+    const system = deps?.launchdDomain === 'system';
+    return t(system ? 'service.hint.launchdSystem' : 'service.hint.launchd', { serviceName });
   }
   if (manager === 'openrc') {
     return t('service.hint.openrc', { serviceName });

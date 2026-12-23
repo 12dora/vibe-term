@@ -3,7 +3,7 @@
  */
 import { type SystemInfo, TRANSFER_CAPABILITIES } from '@vibeterm/shared';
 import { config } from '../config';
-import { getInstallInfo, isManagedDeployment, openrcSelfUpdateBlocked } from './install-info';
+import { getInstallInfo, isManagedDeployment, selfUpdateNeedsTerminal } from './install-info';
 import {
   canSelfUpdate as canSelfUpdateManaged,
   getManagementMode,
@@ -33,7 +33,7 @@ export function getSystemInfo(): SystemInfo {
     canSelfUpdateManaged(
       install.installedViaCli &&
         isManagedDeployment(install.deployment) &&
-        !openrcSelfUpdateBlocked(install),
+        !selfUpdateNeedsTerminal(install),
       config.isProd
     ) && getManagementMode() === 'none';
 

@@ -65,7 +65,7 @@ export const zhCN: Record<string, string> = {
   'service.openrc.sudoPrompt': 'OpenRC 服务需以 root 管理，sudo 可能要求输入密码。',
   'service.openrc.sudoRequired':
     '执行「{{command}}」需要 root 权限。请以 root 或 sudo 运行，或加 --no-service。',
-  'service.openrc.commandFailed': '{{command}} 失败：{{detail}}',
+  'service.commandFailed': '{{command}} 失败：{{detail}}',
   'service.openrc.unsafePath':
     'OpenRC 服务不支持该路径（仅允许字母、数字和 _ . / : @ + -）：{{path}}',
   'service.openrc.foreignScript': '{{path}} 不是 VibeTerm 写入的，请用 --service-name 换个服务名。',
@@ -73,11 +73,48 @@ export const zhCN: Record<string, string> = {
     '{{path}} 属于 {{installDir}} 的 VibeTerm 安装，请用 --service-name 换名或加 --force。',
   'service.openrc.refreshSkipped':
     '未刷新 OpenRC 服务文件（需要 sudo），继续启动现有服务：{{detail}}',
-  'service.openrc.invalidName': 'OpenRC 服务名或用户名无效：{{name}}',
+  'service.invalidName': '服务名或用户名无效：{{name}}',
   'service.openrc.sudoersSkipped':
     '未能写入 sudoers 规则，之后在网页上升级或重启需要 sudo：{{detail}}',
   'service.openrc.uninstallManual':
     '未能移除 OpenRC 服务（{{detail}}）。请以 root 执行：{{commands}}',
+
+  'service.sudoPasswordRejected': 'sudo 未接受标准输入提供的密码。',
+  'service.hint.launchdSystem': 'launchctl print system/com.vibeterm.{{serviceName}}',
+  'service.launchd.sudoPrompt': '开机启动的服务需以 root 登记，sudo 可能要求输入密码。',
+  'service.launchd.sudoRequired':
+    '执行「{{command}}」需要管理员权限。请在可以使用 sudo 的终端重新执行。',
+  'service.launchd.daemonMissing':
+    '开机启动的服务文件不存在，请在终端执行 vibeterm autostart boot 重新登记。',
+  'service.launchd.daemonOutdated':
+    '开机启动的服务文件有更新，请在终端执行一次 vibeterm autostart boot。',
+  'service.launchd.ownedByOther': '{{path}} 不属于本安装，未做改动。',
+  'service.launchd.uninstallManual':
+    '未能移除开机启动的服务（{{detail}}）。请在终端执行：{{commands}}',
+  'service.launchd.foreignJob': '{{label}}（{{path}}）\n  移除命令：{{commands}}',
+
+  'autostart.mode.boot': '开机启动（无需登录）',
+  'autostart.mode.login': '登录后启动',
+  'autostart.mode.off': '不自动启动',
+  'autostart.status.mode': '启动方式',
+  'autostart.status.registered': '已登记',
+  'autostart.status.running': '运行中',
+  'autostart.status.sudoers': '升级与重启免密',
+  'autostart.yes': '是',
+  'autostart.no': '否',
+  'autostart.done': '启动方式已改为：{{mode}}。',
+  'autostart.unchanged': '启动方式已是：{{mode}}，无需改动。',
+  'autostart.linux': 'Linux 上服务已随开机启动（systemd linger 或 OpenRC），此设置仅用于 macOS。',
+  'autostart.unmanaged': '此安装使用 --no-service，没有可切换的服务。',
+  'autostart.notAsRoot': '请以安装 VibeTerm 的用户执行，不要加 sudo；需要时会自动调用 sudo。',
+  'autostart.noLoginSession': '当前用户没有登录桌面，无法改为登录后启动。请登录桌面后重试。',
+  'autostart.needsSudo':
+    '需要 sudo 授权。请在终端执行：{{command}}；无人值守时加 --sudo-stdin 并从标准输入提供密码。',
+  'autostart.foreignJobs':
+    '另有 launchd 任务在启动此安装，请先移除，或用 --replace <label> 停用：\n{{jobs}}',
+  'autostart.restored': '切换失败，已恢复原来的启动方式：{{detail}}',
+  'autostart.restoreFailed':
+    '切换失败：{{detail}}。恢复原来的启动方式时也出错：{{failures}}。请运行 vibeterm doctor 检查。',
 
   'init.prompt.dirExistsConfirm': '目录 {{installDir}} 非空，是否仍在此安装（不会删除现有文件）？',
   'init.error.installDirNotEmpty': '安装目录非空：{{installDir}}。如需清空后重装，请加 --force',
@@ -89,6 +126,7 @@ export const zhCN: Record<string, string> = {
   'init.port.fallback': '端口 {{from}} 不可用，改用 {{to}}。',
   'init.error.noServiceManager':
     '未检测到可用的服务管理器（平台：{{platform}}）。Linux 需要 systemd 用户会话或 OpenRC，macOS 需要 launchd；也可加 --no-service。',
+  'init.error.bootConflict': '--boot 不能与 {{flag}} 同时使用。',
   'init.error.openrcNotBooted':
     '已安装 OpenRC，但本系统并非由 OpenRC 引导（常见于容器）。请加 --no-service，由容器的进程管理负责运行 VibeTerm。',
   'init.warning.noServiceManager': '当前平台 {{platform}} 未实现自动服务安装，已完成文件部署。',
@@ -139,6 +177,7 @@ export const zhCN: Record<string, string> = {
   'doctor.service.notRunning': '服务未运行：{{serviceName}}',
   'doctor.service.running': '服务运行中：{{serviceName}}',
   'doctor.service.unmanaged': '以 --no-service 安装，未使用服务管理器。',
+  'doctor.service.foreign': '另有 launchd 任务在启动此安装，会与服务抢占端口并妨碍升级。',
   'doctor.service.noManager': '{{detail}}',
   'doctor.health.pass': '健康检查通过：{{url}}',
   'doctor.health.fail': '健康检查失败或不可达：{{url}}',
@@ -154,6 +193,8 @@ export const zhCN: Record<string, string> = {
     '服务进程仍在运行，但 HTTP 无响应（{{url}}）：网关主线程可能已卡住；事件循环看门狗会自动重启（参见 `journalctl --user -u vibeterm` / `{{installDir}}/loop-watchdog.log`）；立即恢复可执行 `systemctl --user restart vibeterm` / `launchctl kickstart -k gui/$UID/com.vibeterm.vibeterm`',
   'doctor.health.loopStallOpenrc':
     '服务进程仍在运行，但 HTTP 无响应（{{url}}）：网关主线程可能已卡住；事件循环看门狗会自动重启（参见 `rc-service {{serviceName}} status` / `{{installDir}}/vibeterm.log` / `{{installDir}}/loop-watchdog.log`）；立即恢复可执行 `sudo rc-service {{serviceName}} restart`',
+  'doctor.health.loopStallDaemon':
+    '服务进程仍在运行，但 HTTP 无响应（{{url}}）：网关主线程可能已卡住；事件循环看门狗会自动重启（参见 `{{installDir}}/loop-watchdog.log`）；立即恢复可执行 `sudo launchctl kickstart -k system/com.vibeterm.{{serviceName}}`',
   'doctor.loopWatchdog.killed':
     'loop-watchdog.log 最近 64 KiB 内至少 {{count}} 次终止；最近一次于 {{ts}}（卡住 {{stalledSec}} 秒，阶段 {{phase}}，版本 {{version}}）',
 

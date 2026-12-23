@@ -12,14 +12,13 @@ import {
   type PortFallback,
   applyPublicPort,
   buildInitConfig,
-  buildInitMeta,
   enableDirectAfterInit,
   initPortPlanList,
   normalizeRelayPublicUrl,
   prepareInitConfig,
-  resolveInitServiceManager,
   resolveInitStunServers,
 } from './init';
+import { assertBootFlags, buildInitMeta, resolveInitServiceManager } from './init-service';
 import { resolveInstallTarget } from './init-target';
 
 describe('resolveInitStunServers', () => {
@@ -496,6 +495,14 @@ describe('resolveInitServiceManager', () => {
   });
 });
 
+describe('assertBootFlags', () => {
+  test('--boot conflicts with --no-service and --autostart false', () => {
+    expect(() => assertBootFlags({ boot: true })).not.toThrow();
+    expect(() => assertBootFlags({ boot: true, 'no-service': true })).toThrow('--no-service');
+    expect(() => assertBootFlags({ boot: true, autostart: 'false' })).toThrow('--autostart');
+  });
+});
+
 describe('buildInitMeta', () => {
   const config = {
     serviceName: 'vibeterm',
@@ -503,6 +510,7 @@ describe('buildInitMeta', () => {
     installDir: '/opt/vibeterm',
     noService: false,
     linger: true,
+    boot: false,
   };
   const runtime = { cliVersion: '2.16.0', bunPath: '/usr/bin/bun', manager: 'openrc' as const };
 
@@ -514,9 +522,11 @@ describe('buildInitMeta', () => {
     });
   });
 
-  test('records whether the OpenRC NOPASSWD rule is ready', () => {
-    expect(buildInitMeta(config, { ...runtime, openrcSudoers: true }).openrcSudoers).toBe(true);
-    expect(buildInitMeta(config, runtime).openrcSudoers).toBeUndefined();
+  test('records the launchd domain only for launchd installs', () => {
+    const launchd = { ...runtime, manager: 'launchd' as const };
+    expect(buildInitMeta(config, launchd).launchdDomain).toBe('gui');
+    expect(buildInitMeta({ ...config, boot: true }, launchd).launchdDomain).toBe('system');
+    expect(buildInitMeta({ ...config, boot: true }, runtime).launchdDomain).toBeUndefined();
   });
 
   test('--no-service records none', () => {

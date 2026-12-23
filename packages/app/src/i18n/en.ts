@@ -43,6 +43,47 @@ export const en: Record<string, string> = {
   'bun.explicitInvalid': 'Specified bun path is invalid or not executable: {{path}}',
   'bun.unsafePath': 'Unsafe bun path (contains shell metacharacters): {{path}}',
 
+  'service.sudoPasswordRejected': 'sudo did not accept the password from stdin.',
+  'service.hint.launchdSystem': 'launchctl print system/com.vibeterm.{{serviceName}}',
+  'service.launchd.sudoPrompt':
+    'A service that starts at boot is registered as root; sudo may ask for your password.',
+  'service.launchd.sudoRequired':
+    'Administrator rights are required for "{{command}}". Run again in a terminal where sudo is available.',
+  'service.launchd.daemonMissing':
+    'The start-at-boot service file is missing. Run "vibeterm autostart boot" in a terminal to register it again.',
+  'service.launchd.daemonOutdated':
+    'The start-at-boot service file has changed. Run "vibeterm autostart boot" once in a terminal.',
+  'service.launchd.ownedByOther': '{{path}} does not belong to this install; nothing was changed.',
+  'service.launchd.uninstallManual':
+    'Could not remove the start-at-boot service ({{detail}}). Run in a terminal: {{commands}}',
+  'service.launchd.foreignJob': '{{label}} ({{path}})\n  remove with: {{commands}}',
+
+  'autostart.mode.boot': 'at boot, without login',
+  'autostart.mode.login': 'after login',
+  'autostart.mode.off': 'not started automatically',
+  'autostart.status.mode': 'Start mode',
+  'autostart.status.registered': 'Registered',
+  'autostart.status.running': 'Running',
+  'autostart.status.sudoers': 'Upgrade and restart without a password',
+  'autostart.yes': 'yes',
+  'autostart.no': 'no',
+  'autostart.done': 'Start mode changed: {{mode}}.',
+  'autostart.unchanged': 'Start mode is already: {{mode}}. Nothing to change.',
+  'autostart.linux':
+    'On Linux the service already starts at boot (systemd linger or OpenRC); this setting is for macOS only.',
+  'autostart.unmanaged': 'This install uses --no-service; there is no service to switch.',
+  'autostart.notAsRoot':
+    'Run this as the user who installed VibeTerm, without sudo; sudo is called when needed.',
+  'autostart.noLoginSession':
+    'This user has no desktop session, so the service cannot start after login. Log in to the desktop and retry.',
+  'autostart.needsSudo':
+    'sudo authorization is required. Run in a terminal: {{command}}. For unattended setup add --sudo-stdin and pass the password on stdin.',
+  'autostart.foreignJobs':
+    'Another launchd job starts this install. Remove it first, or disable it with --replace <label>:\n{{jobs}}',
+  'autostart.restored': 'Switch failed; the previous start mode was restored: {{detail}}',
+  'autostart.restoreFailed':
+    'Switch failed: {{detail}}. Restoring the previous start mode also failed: {{failures}}. Run vibeterm doctor.',
+
   'init.prompt.dirExistsConfirm':
     'Directory {{installDir}} is not empty. Install into it anyway (existing files are not deleted)?',
   'init.error.installDirNotEmpty':
@@ -56,6 +97,7 @@ export const en: Record<string, string> = {
   'init.port.fallback': 'Port {{from}} is unavailable; using {{to}}.',
   'init.error.noServiceManager':
     'No supported service manager found (platform: {{platform}}). Use a systemd user session or OpenRC on Linux, launchd on macOS, or pass --no-service.',
+  'init.error.bootConflict': '--boot cannot be combined with {{flag}}.',
   'init.error.openrcNotBooted':
     'OpenRC is installed but did not boot this system (common in containers). Pass --no-service and let the container supervisor run VibeTerm.',
   'init.warning.noServiceManager':
@@ -109,6 +151,8 @@ export const en: Record<string, string> = {
   'doctor.service.notRunning': 'Service not running: {{serviceName}}',
   'doctor.service.running': 'Service running: {{serviceName}}',
   'doctor.service.unmanaged': 'Installed with --no-service; no service manager is used.',
+  'doctor.service.foreign':
+    'Another launchd job also starts this install; it competes for the port and blocks upgrades.',
   'doctor.service.noManager': '{{detail}}',
   'doctor.health.pass': 'Health check OK: {{url}}',
   'doctor.health.fail': 'Health check failed or unreachable: {{url}}',
@@ -124,6 +168,8 @@ export const en: Record<string, string> = {
     'Service process is running but HTTP is not answering ({{url}}): the gateway main thread may be stalled; the loop watchdog restarts it automatically (see `journalctl --user -u vibeterm` / `{{installDir}}/loop-watchdog.log`); to recover now run `systemctl --user restart vibeterm` / `launchctl kickstart -k gui/$UID/com.vibeterm.vibeterm`',
   'doctor.health.loopStallOpenrc':
     'Service process is running but HTTP is not answering ({{url}}): the gateway main thread may be stalled; the loop watchdog restarts it automatically (see `rc-service {{serviceName}} status` / `{{installDir}}/vibeterm.log` / `{{installDir}}/loop-watchdog.log`); to recover now run `sudo rc-service {{serviceName}} restart`',
+  'doctor.health.loopStallDaemon':
+    'Service process is running but HTTP is not answering ({{url}}): the gateway main thread may be stalled; the loop watchdog restarts it automatically (see `{{installDir}}/loop-watchdog.log`); to recover now run `sudo launchctl kickstart -k system/com.vibeterm.{{serviceName}}`',
   'doctor.loopWatchdog.killed':
     'at least {{count}} kill(s) in the last 64 KiB of loop-watchdog.log; last at {{ts}} (stalled {{stalledSec}}s, phase {{phase}}, version {{version}})',
 

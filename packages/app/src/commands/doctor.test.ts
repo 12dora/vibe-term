@@ -146,12 +146,13 @@ describe('stunServersDoctorCheck', () => {
 });
 
 describe('DOCTOR_CHECK_TABLE', () => {
-  test('runs platform, dependencies, install, service, legacy-layout, health, loop-watchdog, passkey-origin', () => {
+  test('runs platform, dependencies, install, service, service-foreign, legacy-layout, health, loop-watchdog, passkey-origin', () => {
     expect(DOCTOR_CHECK_TABLE.map((step) => step.id)).toEqual([
       'platform',
       'dependencies',
       'install',
       'service',
+      'service-foreign',
       'legacy-layout',
       'health',
       'loop-watchdog',

@@ -3,13 +3,12 @@
 // 不带内层引号的二次 eval，所以这些值只允许安全字符集，引号只能防第一次求值。
 import { join } from 'node:path';
 import { t } from '../i18n';
+import { assertSafeName, sudoersFileName } from './service-privilege';
 
 export const OPENRC_INIT_DIR = '/etc/init.d';
-export const SUDOERS_DIR = '/etc/sudoers.d';
 export const OPENRC_MARKER = '# vibeterm-openrc-service';
 const INSTALL_DIR_TAG = '# vibeterm-install-dir: ';
 
-const SAFE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 const SAFE_PATH = /^\/[A-Za-z0-9_./:@+-]*$/;
 const SUDOERS_ACTIONS = ['start', 'stop', 'restart', 'status'] as const;
 
@@ -20,14 +19,6 @@ export interface OpenrcScriptOptions {
   user: string;
   group?: string;
   homeDir: string;
-}
-
-export function isSafeOpenrcName(name: string): boolean {
-  return SAFE_NAME.test(name);
-}
-
-export function assertSafeName(name: string): void {
-  if (!SAFE_NAME.test(name)) throw new Error(t('service.openrc.invalidName', { name }));
 }
 
 export function assertSafePath(path: string): void {
@@ -104,7 +95,7 @@ export function parseOpenrcOwner(content: string): OpenrcScriptOwner {
 }
 
 export function openrcSudoersFileName(serviceName: string): string {
-  return `vibeterm-${serviceName.replace(/[^A-Za-z0-9_-]/g, '_')}`;
+  return sudoersFileName('vibeterm-', serviceName);
 }
 
 export function buildOpenrcSudoers(user: string, serviceName: string, rcService: string): string {

@@ -13,14 +13,15 @@ import { promptConfirm } from '../lib/prompt';
 import { uninstallService } from '../lib/service';
 import { recordedManagerDeps } from '../lib/service-manager-meta';
 import { asBoolean, asString } from '../lib/validate';
-import type { InstallMeta, ParsedArgs, ServiceManagerKind } from '../types';
+import type { InstallMeta, ParsedArgs } from '../types';
+
+/** install-meta 里决定用哪个服务管理器的字段 */
+type RecordedManager = Pick<InstallMeta, 'serviceManager' | 'launchdDomain'>;
 
 export type UninstallCommandDeps = {
-  uninstallService?: (opts: {
-    serviceName: string;
-    installDir: string;
-    serviceManager?: ServiceManagerKind;
-  }) => Promise<void>;
+  uninstallService?: (
+    opts: { serviceName: string; installDir: string } & RecordedManager
+  ) => Promise<void>;
   removeShims?: (opts: { installDir: string }) => Promise<void>;
   sleep?: (ms: number) => Promise<void>;
   argv1?: string;
@@ -59,7 +60,7 @@ type UninstallPlan = {
   installDir: string;
   installLayout: ReturnType<typeof createInstallLayout>;
   serviceName: string;
-  serviceManager?: ServiceManagerKind;
+  manager: RecordedManager;
   purge: boolean;
   removeService: boolean;
   removeProgram: boolean;
@@ -87,11 +88,11 @@ export async function runUninstall(
     ((ms: number) => new Promise<void>((resolveSleep) => setTimeout(resolveSleep, ms)));
 
   let serviceName = asString(parsed.flags['service-name']) || DEFAULT_SERVICE_NAME;
-  let serviceManager: ServiceManagerKind | undefined;
+  let manager: RecordedManager = {};
   if (await pathExists(installLayout.metaPath)) {
     const meta = await readJsonFile<InstallMeta>(installLayout.metaPath);
     serviceName = meta.serviceName;
-    serviceManager = meta.serviceManager;
+    manager = { serviceManager: meta.serviceManager, launchdDomain: meta.launchdDomain };
   }
 
   const ask = async (message: string, defaultValue: boolean): Promise<boolean> => {
@@ -121,7 +122,7 @@ export async function runUninstall(
     installDir,
     installLayout,
     serviceName,
-    serviceManager,
+    manager,
     purge,
     removeService,
     removeProgram,
@@ -160,13 +161,13 @@ async function uninstallServiceStep(plan: UninstallPlan): Promise<void> {
   plan.log('service');
   const uninstall =
     plan.deps.uninstallService ??
-    ((opts: { serviceName: string; installDir: string; serviceManager?: ServiceManagerKind }) =>
-      uninstallService(opts, recordedManagerDeps(opts.serviceManager)));
+    ((opts: { serviceName: string; installDir: string } & RecordedManager) =>
+      uninstallService(opts, recordedManagerDeps(opts)));
   try {
     await uninstall({
       serviceName: plan.serviceName,
       installDir: plan.installDir,
-      serviceManager: plan.serviceManager,
+      ...plan.manager,
     });
   } catch (err) {
     plan.log(`service failed: ${errorMessage(err)}`);

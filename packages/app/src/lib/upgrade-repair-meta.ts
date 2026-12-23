@@ -2,13 +2,26 @@ import type { InstallMeta } from '../types';
 import { writeInstallMeta } from './install';
 import { createInstallLayout } from './install-layout';
 import { readJsonFile } from './json-file';
+import { detectLaunchdDomain } from './service-launchd-daemon';
 import { isServiceMode, refreshServiceMeta } from './service-manager-meta';
+import type { ServiceDeps } from './service-types';
 import { readRepairInstallMeta } from './upgrade-legacy';
 
 export type RepairMetaOptions = {
   repairServiceName?: string;
   repairNoService?: boolean;
 };
+
+/** 域记录随 meta 一起丢了也不能猜成 gui：那会给开机启动的安装多写一份 LaunchAgent。 */
+export async function withLaunchdDomain(
+  meta: InstallMeta,
+  installDir: string,
+  deps?: ServiceDeps
+): Promise<InstallMeta> {
+  if (meta.platform !== 'darwin' || meta.serviceMode === 'none' || meta.launchdDomain) return meta;
+  const { serviceName } = meta;
+  return { ...meta, launchdDomain: await detectLaunchdDomain({ serviceName, installDir }, deps) };
+}
 
 export async function resolveRepairMeta(
   installDir: string,
@@ -39,14 +52,12 @@ export async function resolveRepairMeta(
         'for an installation originally created without a service.'
     );
   }
-  return {
-    rebuilt: true,
-    meta: {
-      ...recovered.meta,
-      serviceName: serviceName ?? recovered.meta.serviceName,
-      serviceMode,
-    },
+  const meta: InstallMeta = {
+    ...recovered.meta,
+    serviceName: serviceName ?? recovered.meta.serviceName,
+    serviceMode,
   };
+  return { rebuilt: true, meta: await withLaunchdDomain(meta, installDir) };
 }
 
 export async function readInstallMeta(

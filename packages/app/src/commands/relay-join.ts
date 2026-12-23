@@ -23,6 +23,7 @@ import { withEnvLock } from '../lib/env-mutation';
 import type { FetchLike } from '../lib/fetch-like';
 import { joinUserKeyService, makeReplayPasskeyVerifier } from '../lib/keylog-passkey-replay';
 import type { LocalAuthContext } from '../lib/local-auth';
+import { readStdinLine } from '../lib/prompt';
 import {
   fetchPinnedRelayCa,
   pinRelayCa,
@@ -73,16 +74,6 @@ function log(io: CliIo | undefined, message: string): void {
 
 function warn(io: CliIo | undefined, message: string): void {
   (io?.warn ?? console.error)(message);
-}
-
-async function readStdinLine(): Promise<string> {
-  let buf = '';
-  for await (const chunk of process.stdin) {
-    buf += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
-    const nl = buf.search(/\r?\n/);
-    if (nl >= 0) return buf.slice(0, nl);
-  }
-  return buf;
 }
 
 const RELAY_JOIN_TOKEN_ENV = 'VIBETERM_RELAY_JOIN_TOKEN';

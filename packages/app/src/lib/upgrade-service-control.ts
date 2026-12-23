@@ -111,6 +111,6 @@ export function createServiceControl(opts: {
     linger: opts.meta.linger,
     runScriptPath: layout.runScriptPath,
     legacyLabel: opts.legacyLabel,
-    deps: recordedManagerDeps(opts.meta.serviceManager),
+    deps: recordedManagerDeps(opts.meta),
   });
 }

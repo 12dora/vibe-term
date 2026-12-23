@@ -15,7 +15,7 @@ import { runCommand } from '../lib/process';
 import { findLegacyLaunchdPlists } from '../lib/service';
 import { checkTmuxVersion } from '../lib/tmux';
 import { LEGACY_SERVICE_NAME } from '../lib/upgrade-migrate-dir';
-import type { DoctorCheck } from '../types';
+import type { DoctorCheck, InstallMeta } from '../types';
 import {
   meshSelfBlockedPortChecks,
   peerPortDoctorCheck,
@@ -24,7 +24,7 @@ import {
 import { loopStallCheck, stallServiceManager } from './doctor-service';
 import { relayTurnDoctorCheck } from './doctor-turn';
 
-export { checkService, loopStallCheck } from './doctor-service';
+export { checkForeignLaunchdJobs, checkService, loopStallCheck } from './doctor-service';
 
 export interface DoctorEnvironmentResult {
   platformChecks: DoctorCheck[];
@@ -307,6 +307,7 @@ export interface CheckHealthOptions {
   /** 卡死提示按管理器给命令；缺省时只在确实卡死时才探测 */
   serviceManager?: ServiceManagerKind;
   serviceName?: string;
+  launchdDomain?: InstallMeta['launchdDomain'];
   detectManager?: () => Promise<ServiceManagerKind>;
 }
 
@@ -370,6 +371,7 @@ export async function checkHealth(
         options.detectManager
       ),
       serviceName: options.serviceName,
+      launchdDomain: options.launchdDomain,
     })
   );
   return checks;

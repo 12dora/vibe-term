@@ -1,4 +1,5 @@
 import { applyLegacyEnvAliases } from '../../shared/src/env/load-env';
+import { type AutostartAction, runAutostart } from './commands/autostart';
 import { runDoctor } from './commands/doctor';
 import { runInit } from './commands/init';
 import { runUninstall } from './commands/uninstall';
@@ -32,6 +33,18 @@ async function dispatchDirect(parsed: ParsedArgs): Promise<void> {
   }
 }
 
+async function dispatchAuth(parsed: ParsedArgs, argv?: string[]): Promise<void> {
+  const plan = await resolveAuthSpawnPlan(parsed, argv ?? reconstructArgv(parsed));
+  const result = await spawnAuthCli(plan);
+  if (result.code !== 0) process.exitCode = result.code;
+}
+
+const AUTOSTART_ACTIONS: Record<string, AutostartAction | undefined> = {
+  'autostart.boot': 'boot',
+  'autostart.login': 'login',
+  'autostart.status': 'status',
+};
+
 export async function dispatchCli(
   parsed: ParsedArgs,
   lang: CliLang,
@@ -47,12 +60,13 @@ export async function dispatchCli(
   }
   const nested = resolveNestedCommand(parsed);
   if (AUTH_COMMANDS.has(nested.name)) {
-    const argv = options?.argv ?? reconstructArgv(parsed);
-    const plan = await resolveAuthSpawnPlan(parsed, argv);
-    const result = await spawnAuthCli(plan);
-    if (result.code !== 0) {
-      process.exitCode = result.code;
-    }
+    await dispatchAuth(parsed, options?.argv);
+    return;
+  }
+
+  const autostart = AUTOSTART_ACTIONS[nested.name];
+  if (autostart) {
+    await runAutostart(autostart, parsed);
     return;
   }
 

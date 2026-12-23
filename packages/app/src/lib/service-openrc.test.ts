@@ -17,12 +17,12 @@ import {
   uninstallOpenrcService,
 } from './service-openrc';
 import {
-  OpenrcPrivilegeError,
+  PrivilegeError,
   createPrivilegedRun,
   defaultResolveBin,
   isSudoAuthFailure,
   probeNopasswd,
-} from './service-openrc-privilege';
+} from './service-privilege';
 import type { ServiceDeps } from './service-types';
 
 type Run = NonNullable<ServiceDeps['run']>;
@@ -325,7 +325,7 @@ async function fixture(options: FixtureOptions = {}) {
 }
 
 const stripStaged = (calls: string[]) =>
-  calls.map((call) => call.replace(/\S*vibeterm-openrc-[^/\s]+\/staged/g, '<staged>'));
+  calls.map((call) => call.replace(/\S*vibeterm-service-[^/\s]+\/staged/g, '<staged>'));
 
 describe('installOpenrcService', () => {
   test('root: writes the script and controls the service without sudo', async () => {
@@ -394,7 +394,7 @@ describe('installOpenrcService', () => {
   test('fresh install without sudo and no TTY: clear privilege error', async () => {
     const f = await fixture({ sudo: 'password' });
     const error = await installOpenrcService(f.install, f.deps).catch((err) => err);
-    expect(error).toBeInstanceOf(OpenrcPrivilegeError);
+    expect(error).toBeInstanceOf(PrivilegeError);
     expect(String(error.message)).toContain('--no-service');
     expect(f.calls.some((call) => call === 'sudo -v')).toBe(false);
   });
@@ -402,7 +402,7 @@ describe('installOpenrcService', () => {
   test('sudo missing entirely: same clear error', async () => {
     const f = await fixture({ sudo: 'missing' });
     const error = await installOpenrcService(f.install, f.deps).catch((err) => err);
-    expect(error).toBeInstanceOf(OpenrcPrivilegeError);
+    expect(error).toBeInstanceOf(PrivilegeError);
   });
 
   test('refuses to overwrite a script VibeTerm did not write', async () => {
@@ -519,7 +519,7 @@ describe('createPrivilegedRun', () => {
       }
       return validated ? ok() : NEEDS_PASSWORD;
     }) as Run;
-    const privileged = createPrivilegedRun({
+    const privileged = createPrivilegedRun('openrc', {
       run,
       euid: 1000,
       isInteractive: () => true,
@@ -542,7 +542,11 @@ describe('createPrivilegedRun', () => {
       envs.push(opts?.env);
       return ok();
     }) as Run;
-    await createPrivilegedRun({ run, euid: 1000 })(['/sbin/rc-service', 'vibeterm', 'stop']);
+    await createPrivilegedRun('openrc', { run, euid: 1000 })([
+      '/sbin/rc-service',
+      'vibeterm',
+      'stop',
+    ]);
     expect(envs[0]?.LC_ALL).toBe('C');
     expect(envs[0]?.LANG).toBe('C');
   });
@@ -556,14 +560,22 @@ describe('createPrivilegedRun', () => {
       }
       return validated ? ok() : fail('sudo-rs: interactive authentication is required');
     }) as Run;
-    const privileged = createPrivilegedRun({ run, euid: 1000, isInteractive: () => true });
+    const privileged = createPrivilegedRun('openrc', {
+      run,
+      euid: 1000,
+      isInteractive: () => true,
+    });
     expect((await privileged(['/bin/rm', '-f', '/x'])).code).toBe(0);
     expect(validated).toBe(true);
   });
 
   test('a failing command (not a sudo auth error) is returned, not escalated', async () => {
     const run = (async () => fail(' * ERROR: vibeterm failed')) as Run;
-    const privileged = createPrivilegedRun({ run, euid: 1000, isInteractive: () => true });
+    const privileged = createPrivilegedRun('openrc', {
+      run,
+      euid: 1000,
+      isInteractive: () => true,
+    });
     const result = await privileged(['/sbin/rc-service', 'vibeterm', 'start']);
     expect(result.code).toBe(1);
   });
@@ -572,9 +584,13 @@ describe('createPrivilegedRun', () => {
     const denied = fail('Sorry, user alice is not allowed to execute rc-service');
     const run = (async (_command: string, args: string[]) =>
       args[0] === '-v' ? ok() : denied) as Run;
-    const privileged = createPrivilegedRun({ run, euid: 1000, isInteractive: () => true });
+    const privileged = createPrivilegedRun('openrc', {
+      run,
+      euid: 1000,
+      isInteractive: () => true,
+    });
     await expect(privileged(['/bin/rm', '-f', '/etc/init.d/x'])).rejects.toBeInstanceOf(
-      OpenrcPrivilegeError
+      PrivilegeError
     );
   });
 });

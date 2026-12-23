@@ -14,14 +14,14 @@ import {
   type InstallInfo,
   getInstallInfo,
   isManagedDeployment,
-  openrcRemoteUninstallBlocked,
+  uninstallNeedsTerminal,
 } from './install-info';
 import { upgradeController, waitForSpawnAndDetach } from './upgrade';
 
 export const UNINSTALL_SPAWN_DELAY_MS = 1500;
 
-export const OPENRC_TERMINAL_UNINSTALL_MESSAGE =
-  'This node runs as an OpenRC system service; run "vibeterm uninstall" in a terminal on it.';
+export const TERMINAL_UNINSTALL_MESSAGE =
+  'This node runs as a system service; run "vibeterm uninstall" in a terminal on it.';
 
 export type UninstallSpawnFn = (
   command: string,
@@ -133,12 +133,12 @@ export class UninstallController {
     if (!isManagedDeployment(install.deployment)) {
       return json({ code: 'UNINSTALL_NOT_ALLOWED', reason: 'no_service_manager' }, 409);
     }
-    if (openrcRemoteUninstallBlocked(install, this.deps.geteuid?.() ?? process.geteuid?.())) {
+    if (uninstallNeedsTerminal(install, this.deps.geteuid?.() ?? process.geteuid?.())) {
       return json(
         {
           code: 'UNINSTALL_NOT_ALLOWED',
-          reason: 'openrc_needs_terminal',
-          message: OPENRC_TERMINAL_UNINSTALL_MESSAGE,
+          reason: 'system_service_needs_terminal',
+          message: TERMINAL_UNINSTALL_MESSAGE,
         },
         409
       );

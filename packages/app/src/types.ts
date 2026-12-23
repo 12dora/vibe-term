@@ -1,4 +1,4 @@
-import type { ServiceManagerKind } from './lib/platform';
+import type { LaunchdDomain, ServiceManagerKind } from './lib/platform';
 import type { VibeTermRoleName } from './lib/roles';
 
 export type { ServiceManagerKind };
@@ -26,6 +26,8 @@ export interface InitConfig {
   stunServers: string;
   noService: boolean;
   linger: boolean;
+  /** macOS：注册为开机启动的系统级服务 */
+  boot: boolean;
 }
 
 export type CheckLevel = 'pass' | 'warn' | 'fail';
@@ -61,4 +63,8 @@ export interface InstallMeta {
   serviceManager?: ServiceManagerKind;
   /** OpenRC：安装用户能否免密执行 `rc-service <服务名> …`（root 安装恒为 true）。 */
   openrcSudoers?: boolean;
+  /** launchd 注册所在的域；老安装没有这一项，按 gui（登录后启动）处理。 */
+  launchdDomain?: LaunchdDomain;
+  /** launchd system 域：安装用户能否免密启停服务。 */
+  launchdSudoers?: boolean;
 }

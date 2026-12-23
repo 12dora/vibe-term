@@ -9,6 +9,9 @@ export type NestedCommandName =
   | 'doctor'
   | 'upgrade'
   | 'uninstall'
+  | 'autostart.boot'
+  | 'autostart.login'
+  | 'autostart.status'
   | 'help'
   | 'user.add'
   | 'user.passwd'
@@ -79,6 +82,8 @@ const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
   'allow-downgrade',
   'apply-current-package',
   'token-stdin',
+  'boot',
+  'sudo-stdin',
 ]);
 
 function equalsFlagValue(key: string, value: string): string | boolean {
@@ -150,6 +155,12 @@ const TOP_LEVEL_COMMANDS: Record<string, NestedCommandName> = {
   direct: 'direct',
 };
 
+const AUTOSTART_SUBCOMMANDS: Record<string, NestedCommandName> = {
+  boot: 'autostart.boot',
+  login: 'autostart.login',
+  status: 'autostart.status',
+};
+
 const USER_SUBCOMMANDS: Record<string, NestedCommandName> = {
   add: 'user.add',
   passwd: 'user.passwd',
@@ -219,6 +230,7 @@ export function resolveNestedCommand(parsed: ParsedArgs): NestedCommand {
   const nestedGroup = nestedGroups[`${command}.${parsed.positionals[0]}`];
   if (nestedGroup) return group(nestedGroup, parsed, command, 2);
   const groups: Record<string, Record<string, NestedCommandName>> = {
+    autostart: AUTOSTART_SUBCOMMANDS,
     user: USER_SUBCOMMANDS,
     relay: RELAY_SUBCOMMANDS,
     'relay-admin': { passwd: 'relay.passwd', kick: 'relay.kick' },
@@ -234,6 +246,8 @@ export function resolveNestedCommand(parsed: ParsedArgs): NestedCommand {
 const GLOBAL_FLAGS = new Set(['lang', 'help', 'h', 'bun-path']);
 
 export { STUN_SERVERS_FLAG_HELP } from '../cli/help';
+
+const AUTOSTART_SWITCH_FLAGS = new Set([...GLOBAL_FLAGS, 'install-dir', 'sudo-stdin', 'replace']);
 
 const RELAY_ADMIN_FLAGS = new Set([...GLOBAL_FLAGS, 'install-dir', 'service-name', 'json']);
 
@@ -268,7 +282,12 @@ const COMMAND_FLAGS: Record<NestedCommandName, ReadonlySet<string>> = {
     'stun-servers',
     'no-service',
     'no-linger',
+    'boot',
+    'sudo-stdin',
   ]),
+  'autostart.boot': AUTOSTART_SWITCH_FLAGS,
+  'autostart.login': AUTOSTART_SWITCH_FLAGS,
+  'autostart.status': new Set([...GLOBAL_FLAGS, 'install-dir']),
   doctor: new Set([
     ...GLOBAL_FLAGS,
     'install-dir',

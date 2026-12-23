@@ -31,7 +31,7 @@ export async function resolveRestartManager(
   detect: () => Promise<ServiceManagerKind> = detectServiceManager
 ): Promise<ServiceManagerKind> {
   if (meta?.serviceMode === 'none') return 'none';
-  return injected ?? recordedManagerDeps(meta?.serviceManager).manager ?? (await detect());
+  return injected ?? recordedManagerDeps(meta).manager ?? (await detect());
 }
 
 /** `restarted` 已重启；`manual` 需要用户手动重启（旗标或平台没有服务管理器）；`skipped` 由调用方自己处理。 */
@@ -54,6 +54,6 @@ export async function maybeRestart(
   const manager = await resolveRestartManager(io?.serviceManager, meta);
   if (manager === 'none') return 'manual';
   const serviceName = await resolveServiceName(parsed, installDir);
-  await restartService(serviceName, installDir, { manager });
+  await restartService(serviceName, installDir, { ...recordedManagerDeps(meta), manager });
   return 'restarted';
 }

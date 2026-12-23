@@ -58,7 +58,7 @@ sh install.sh --role relay --relay-public-url https://<中继域名>
 - 生成 `app.env`（含 `VIBETERM_MASTER_KEY`、`VIBETERM_BIND_HOST`、`GATEWAY_PORT`、`DATABASE_URL` 及 mesh 相关键）；
 - 部署 `runtime/server.js`、前端静态资源、drizzle 迁移；
 - 写 `run.sh`（导出 `VIBETERM_FE_DIST_DIR` / `VIBETERM_MIGRATIONS_DIR` / `VIBETERM_NATIVE_DIR` 后 exec Bun）；
-- 按探测结果安装 launchd plist、systemd 用户单元或 OpenRC init 脚本（`/etc/init.d/<服务名>`）。
+- 按探测结果安装 launchd plist（默认登录后启动，`--boot` 改为开机启动，见 [macOS 开机启动](#macos-开机启动无需登录)）、systemd 用户单元或 OpenRC init 脚本（`/etc/init.d/<服务名>`）。
 
 安装树权限：`init` / `upgrade` apply 把安装根与 `data/`、`versions/`、`backups/`、`staging/` 收成 `0700`（已存在的目录也会 chmod）。目录若是符号链接，只在解析后的目标属于当前 uid 时 chmod 目标，否则告警并继续；`EPERM` / `EACCES` 同样告警、不阻断安装或升级。只有进程自己新建的目录失败才会让 `init` / `upgrade` 失败。`vibeterm.db` 及 `-wal`/`-shm`、备份副本、日志与 pid 文件为 `0600`（gateway 打开库之后也会再 chmod 一次）。不设 systemd `UMask` / launchd `Umask`，以免 tmux 窗格与 `exec` 子进程继承 077、把用户文件默默收成 `0600`/`0700`。
 
@@ -96,7 +96,39 @@ journalctl --user -u vibeterm.service -f
 
 unit 使用 `KillMode=process`，stop / restart / crash 只杀 VibeTerm 主进程，不连带 tmux。安装树与库文件的权限由上面的显式 `0700` / `0600` 负责，单元不设 `UMask`。开机自启（`--autostart true`，默认）时，`init` 与 `upgrade` 会为当前用户启用 linger（`loginctl enable-linger`），最后一个登录会话退出后服务与 tmux 不再随用户 slice 被拆除；已启用则不做任何改动。无权限或没有 `loginctl` 时只打印一行告警和手工命令 `sudo loginctl enable-linger <user>`，不影响安装。不希望改动账户级配置时，`init` / `upgrade` 加 `--no-linger`，选择记入 `install-meta.json`（`linger: false`），之后的升级沿用。macOS 不涉及。详见 [tmux 进程存活](./tmux-process-survival.md)。
 
-**macOS（launchd）：** plist 含 `AbandonProcessGroup=true`，不含 `Umask`。用 `launchctl` 查看对应 job；标准输出进系统日志。
+**macOS（launchd）：** plist 含 `AbandonProcessGroup=true`，不含 `Umask`。用 `launchctl` 查看对应 job；日志在安装目录的 `vibeterm.log` 与 `vibeterm.err.log`。默认注册为 LaunchAgent（`gui/<uid>` 域），只在该用户登录桌面后运行。
+
+## macOS 开机启动（无需登录）
+
+默认的 LaunchAgent 依附于桌面登录会话。无人登录的 Mac（机房、远程主机）改用系统域的 LaunchDaemon：
+
+```sh
+vibeterm autostart boot      # 已有安装改为开机启动
+vibeterm autostart login     # 改回登录后启动
+vibeterm autostart status    # 查看启动方式、登记与免密状态
+vibeterm init --boot         # 新安装直接用开机启动
+```
+
+以安装 VibeTerm 的用户执行，不要加 `sudo`；有 TTY 时 sudo 询问一次。无人值守时用 `--sudo-stdin` 从标准输入传一行密码，它只交给 `sudo -S -v` 一次，不进参数与日志；`init` 带此参数时不再提问：
+
+```sh
+printf '%s\n' "$SUDO_PASSWORD" | vibeterm autostart boot --sudo-stdin
+```
+
+写入的文件：
+
+- `/Library/LaunchDaemons/com.vibeterm.<服务名>.plist`（`root:wheel`，0644）。`UserName` / `GroupName` 为安装用户，服务不以 root 运行；环境变量带 `HOME`、`USER`、`LOGNAME`、`SHELL`、`PATH`；`AbandonProcessGroup` 保证重启服务不影响 tmux。
+- `/etc/sudoers.d/vibeterm-launchd-<服务名>`（0440，先 `visudo -cf` 校验）。只允许该用户免密执行三条固定命令：`launchctl bootout system/<label>`、`launchctl bootstrap system <plist>`、`launchctl kickstart -k system/<label>`。网页升级没有 TTY，依赖这条规则。
+
+切换时先停旧注册，再启动新注册并做健康检查，通过后才写 `install-meta.json`（`launchdDomain: system`）；任何一步失败都恢复原来的注册并报错。重复执行不产生改动。
+
+服务不在登录会话里运行，读不到登录钥匙串与桌面会话的 `SSH_AUTH_SOCK`。改回登录后启动时，该用户须已登录桌面。
+
+**已有自建的 launchd 任务。** 如果 `/Library/LaunchDaemons` 或 `~/Library/LaunchAgents` 里另有 plist 启动同一个 `run.sh`，`autostart boot` 会停下并给出 label、文件与移除命令；`vibeterm doctor` 也会告警。加 `--replace <label>` 由命令停掉该任务并把文件改名为 `<文件>.disabled`。
+
+**卸载**需要 sudo，只能在本机终端执行 `vibeterm uninstall`；网页远程卸载返回 409。
+
+开机启动的安装不要降级到没有 `autostart` 命令的旧版本：旧版只认识 LaunchAgent，停不掉系统域的任务。需要降级时先执行 `vibeterm autostart login`。
 
 ## OpenRC
 

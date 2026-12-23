@@ -7,10 +7,12 @@ export const STUN_SERVERS_FLAG_HELP =
 const HELP_EN = `VibeTerm CLI (tmex remains available as an alias)
 
 Usage:
-  vibeterm init [--role standalone|node|relay|relay,node] [--install-dir <path>] [--host <host>] [--port <port>] [--db-path <path>] [--autostart <true|false>] [--service-name <name>] [--no-interactive] [--bun-path <path>] [--install-deps] [--skip-dep-check] [--force] [--relay-public-url <url>] [--public-port <port>] [--peer-port <port>] [--stun-servers <list>] [--no-service] [--no-linger] [--replace-shim]
+  vibeterm init [--role standalone|node|relay|relay,node] [--install-dir <path>] [--host <host>] [--port <port>] [--db-path <path>] [--autostart <true|false>] [--service-name <name>] [--no-interactive] [--bun-path <path>] [--install-deps] [--skip-dep-check] [--force] [--relay-public-url <url>] [--public-port <port>] [--peer-port <port>] [--stun-servers <list>] [--no-service] [--no-linger] [--boot [--sudo-stdin]] [--replace-shim]
   vibeterm doctor [--install-dir <path>] [--json] [--bun-path <path>] [--fix]
   vibeterm upgrade [--version <version>] [--install-dir <path>] [--bun-path <path>] [--repair] [--service-name <name>] [--keep-backup] [--no-service] [--no-linger] [--allow-missing-native] [--allow-unverified] [--allow-downgrade]
   vibeterm uninstall [--install-dir <path>] [--yes] [--purge] [--delay-ms <n>]
+  vibeterm autostart boot|login [--install-dir <path>] [--replace <label>] [--sudo-stdin]
+  vibeterm autostart status [--install-dir <path>]
   vibeterm user add <username>
   vibeterm user passwd <username> [--full-reset] [--yes]
   vibeterm user totp <username> [--code <digits>]
@@ -70,6 +72,9 @@ Init shim ownership:
 Service (init / upgrade):
   --no-linger: skip enabling systemd linger (by default the Linux user service keeps running after logout).
   OpenRC (Alpine and others): installs /etc/init.d/<service-name> running as the current user; without root, sudo asks once.
+  macOS: starts after login by default; \`autostart boot\` (or \`init --boot\`) starts it at boot without login, \`autostart login\` switches back.
+  --sudo-stdin: read the sudo password as one line from stdin (unattended setup).
+  --replace <label>: disable another launchd job that starts the same install.
 
 Global flags:
   --lang <en|zh-CN>
@@ -78,10 +83,12 @@ Global flags:
 const HELP_ZH = `VibeTerm CLI（tmex 仍可作为别名使用）
 
 用法：
-  vibeterm init [--role standalone|node|relay|relay,node] [--install-dir <path>] [--host <host>] [--port <port>] [--db-path <path>] [--autostart <true|false>] [--service-name <name>] [--no-interactive] [--bun-path <path>] [--install-deps] [--skip-dep-check] [--force] [--relay-public-url <url>] [--public-port <port>] [--peer-port <port>] [--stun-servers <list>] [--no-service] [--no-linger] [--replace-shim]
+  vibeterm init [--role standalone|node|relay|relay,node] [--install-dir <path>] [--host <host>] [--port <port>] [--db-path <path>] [--autostart <true|false>] [--service-name <name>] [--no-interactive] [--bun-path <path>] [--install-deps] [--skip-dep-check] [--force] [--relay-public-url <url>] [--public-port <port>] [--peer-port <port>] [--stun-servers <list>] [--no-service] [--no-linger] [--boot [--sudo-stdin]] [--replace-shim]
   vibeterm doctor [--install-dir <path>] [--json] [--bun-path <path>] [--fix]
   vibeterm upgrade [--version <version>] [--install-dir <path>] [--bun-path <path>] [--repair] [--service-name <name>] [--keep-backup] [--no-service] [--no-linger] [--allow-missing-native] [--allow-unverified] [--allow-downgrade]
   vibeterm uninstall [--install-dir <path>] [--yes] [--purge] [--delay-ms <n>]
+  vibeterm autostart boot|login [--install-dir <path>] [--replace <label>] [--sudo-stdin]
+  vibeterm autostart status [--install-dir <path>]
   vibeterm user add <username>
   vibeterm user passwd <username> [--full-reset] [--yes]
   vibeterm user totp <username> [--code <digits>]
@@ -141,6 +148,9 @@ relay join --token：
 服务（init / upgrade）：
   --no-linger：不启用 systemd linger（默认启用，登出后 Linux 用户服务继续运行）。
   OpenRC（Alpine 等）：安装以当前用户运行的 /etc/init.d/<服务名>；非 root 时 sudo 只询问一次。
+  macOS：默认登录后启动；\`autostart boot\`（或 \`init --boot\`）改为开机启动、无需登录，\`autostart login\` 改回。
+  --sudo-stdin：从标准输入读一行作为 sudo 密码（无人值守安装）。
+  --replace <label>：停用另一个启动同一安装的 launchd 任务。
 
 全局参数：
   --lang <en|zh-CN>

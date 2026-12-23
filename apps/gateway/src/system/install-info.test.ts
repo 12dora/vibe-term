@@ -5,8 +5,8 @@ import {
   deploymentFromMeta,
   installSourceFromMeta,
   isManagedDeployment,
-  openrcRemoteUninstallBlocked,
-  openrcSelfUpdateBlocked,
+  selfUpdateNeedsTerminal,
+  uninstallNeedsTerminal,
 } from './install-info';
 
 describe('installSourceFromMeta', () => {
@@ -74,19 +74,28 @@ describe('isManagedDeployment', () => {
   });
 });
 
-describe('OpenRC 非 root 的自更新与远程卸载闸门', () => {
+describe('系统级服务非 root 的自更新与远程卸载闸门', () => {
   test('免密规则未就绪时禁止自更新；root 与非 OpenRC 不受影响', () => {
-    expect(openrcSelfUpdateBlocked({ deployment: 'openrc' }, 1000)).toBe(true);
+    expect(selfUpdateNeedsTerminal({ deployment: 'openrc' }, 1000)).toBe(true);
     const ready = { deployment: 'openrc' as const, openrcSudoers: true };
-    expect(openrcSelfUpdateBlocked({ ...ready, openrcSudoers: false }, 1000)).toBe(true);
-    expect(openrcSelfUpdateBlocked(ready, 1000)).toBe(false);
-    expect(openrcSelfUpdateBlocked({ deployment: 'openrc' }, 0)).toBe(false);
-    expect(openrcSelfUpdateBlocked({ deployment: 'systemd' }, 1000)).toBe(false);
+    expect(selfUpdateNeedsTerminal({ ...ready, openrcSudoers: false }, 1000)).toBe(true);
+    expect(selfUpdateNeedsTerminal(ready, 1000)).toBe(false);
+    expect(selfUpdateNeedsTerminal({ deployment: 'openrc' }, 0)).toBe(false);
+    expect(selfUpdateNeedsTerminal({ deployment: 'systemd' }, 1000)).toBe(false);
+  });
+
+  test('launchd 只有 system 域受限', () => {
+    const daemon = { deployment: 'launchd' as const, launchdDomain: 'system' as const };
+    expect(selfUpdateNeedsTerminal(daemon, 501)).toBe(true);
+    expect(selfUpdateNeedsTerminal({ ...daemon, launchdSudoers: true }, 501)).toBe(false);
+    expect(uninstallNeedsTerminal({ ...daemon, launchdSudoers: true }, 501)).toBe(true);
+    expect(selfUpdateNeedsTerminal({ ...daemon, launchdDomain: 'gui' }, 501)).toBe(false);
+    expect(uninstallNeedsTerminal({ deployment: 'launchd' }, 501)).toBe(false);
   });
 
   test('非 root 的 OpenRC 节点一律不能远程卸载', () => {
-    expect(openrcRemoteUninstallBlocked({ deployment: 'openrc' }, 1000)).toBe(true);
-    expect(openrcRemoteUninstallBlocked({ deployment: 'openrc' }, 0)).toBe(false);
-    expect(openrcRemoteUninstallBlocked({ deployment: 'systemd' }, 1000)).toBe(false);
+    expect(uninstallNeedsTerminal({ deployment: 'openrc' }, 1000)).toBe(true);
+    expect(uninstallNeedsTerminal({ deployment: 'openrc' }, 0)).toBe(false);
+    expect(uninstallNeedsTerminal({ deployment: 'systemd' }, 1000)).toBe(false);
   });
 });

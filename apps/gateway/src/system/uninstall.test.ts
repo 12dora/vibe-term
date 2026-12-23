@@ -6,11 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { requestDispatchContext } from '../mesh/types';
 import type { InstallInfo } from './install-info';
-import {
-  OPENRC_TERMINAL_UNINSTALL_MESSAGE,
-  startLocalUninstall,
-  uninstallController,
-} from './uninstall';
+import { TERMINAL_UNINSTALL_MESSAGE, startLocalUninstall, uninstallController } from './uninstall';
 
 const tempDirs: string[] = [];
 
@@ -84,9 +80,23 @@ describe('UninstallController', () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({
       code: 'UNINSTALL_NOT_ALLOWED',
-      reason: 'openrc_needs_terminal',
-      message: OPENRC_TERMINAL_UNINSTALL_MESSAGE,
+      reason: 'system_service_needs_terminal',
+      message: TERMINAL_UNINSTALL_MESSAGE,
     });
+  });
+
+  test('non-root node in the launchd system domain: refuses the same way', async () => {
+    const dir = tempDir('vibeterm-uninst-daemon-');
+    uninstallController.setDepsForTests({
+      getInstallInfo: () => cliInstallInfo(dir, { launchdDomain: 'system', launchdSudoers: true }),
+      geteuid: () => 501,
+      spawn: () => {
+        throw new Error('must not spawn');
+      },
+    });
+    const res = await uninstallController.start();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ reason: 'system_service_needs_terminal' });
   });
 
   test('schedules uninstall for a root openrc node like other managed deployments', async () => {

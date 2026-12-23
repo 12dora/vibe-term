@@ -4,6 +4,8 @@ interface RunCommandOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   stdio?: 'inherit' | 'pipe';
+  /** 写进子进程标准输入后关闭；只在 stdio 为 pipe 时生效。 */
+  input?: string;
   /** 超时（毫秒）。超时后强杀子进程并 reject，用于避免探测类命令在非交互环境挂起。 */
   timeoutMs?: number;
 }
@@ -26,7 +28,10 @@ export async function runCommand(
     const child = spawn(command, args, {
       cwd: options.cwd,
       env: options.env,
-      stdio: stdio === 'pipe' ? ['ignore', 'pipe', 'pipe'] : stdio,
+      stdio:
+        stdio === 'pipe'
+          ? [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe']
+          : stdio,
     });
 
     let stdout = '';
@@ -42,6 +47,12 @@ export async function runCommand(
       }
       fn();
     };
+
+    if (options.input !== undefined && child.stdin) {
+      // 子进程不读就退出时写端报 EPIPE；结果以退出码为准。
+      child.stdin.on('error', () => undefined);
+      child.stdin.end(options.input);
+    }
 
     if (stdio === 'pipe') {
       child.stdout?.on('data', (chunk) => {

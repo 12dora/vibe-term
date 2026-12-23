@@ -82,6 +82,18 @@ export function isInteractiveStdin(): boolean {
   return promptInternals.stdinIsTty();
 }
 
+/** 从标准输入读一行，不含行尾换行。 */
+export async function readStdinLine(): Promise<string> {
+  let buf = '';
+  stdin.setEncoding('utf8');
+  for await (const chunk of stdin) {
+    buf += String(chunk);
+    const nl = buf.search(/\r?\n/);
+    if (nl >= 0) return buf.slice(0, nl);
+  }
+  return buf;
+}
+
 export async function promptPassword(
   message: string,
   options?: { envKey?: string; confirm?: boolean; confirmMessage?: string }

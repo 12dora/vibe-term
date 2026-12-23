@@ -36,12 +36,10 @@ import {
   createVersionLayout,
   resolvePackageLayout,
 } from '../lib/install-layout';
-import { detectInstallSource } from '../lib/install-source';
-import { type ServiceManagerKind, detectServiceManagerDetail } from '../lib/platform';
 import { promptConfirm, promptText } from '../lib/prompt';
 import { DEFAULT_PEER_PORT, isRelayRoleName, parseVibeTermRoleName } from '../lib/roles';
-import { installService, serviceHint } from '../lib/service';
-import { openrcControlReady } from '../lib/service-openrc';
+import { serviceHint } from '../lib/service';
+import { recordedManagerDeps, refreshServiceMeta } from '../lib/service-manager-meta';
 import { checkTmuxVersion } from '../lib/tmux';
 import { repairUpgrade, withUpgradeLock } from '../lib/upgrade-apply';
 import { readJournal } from '../lib/upgrade-state';
@@ -49,8 +47,15 @@ import { switchCurrent } from '../lib/upgrade-switch';
 import { asBoolean, asString, parsePort } from '../lib/validate';
 import { readPackageVersion } from '../lib/version';
 import { formatPortPlanForEnv } from '../runtime/local-port-plan';
-import type { InitConfig, InstallMeta, ParsedArgs } from '../types';
+import type { InitConfig, ParsedArgs } from '../types';
 import { type DirectOnboardingDeps, enableDirectForOnboarding } from './direct';
+import {
+  assertBootFlags,
+  buildInitMeta,
+  prepareBootService,
+  resolveInitServiceManager,
+  startInstalledRuntime,
+} from './init-service';
 import {
   type InitPlan,
   explicitString,
@@ -169,6 +174,7 @@ export async function buildInitConfig(
     deps,
   });
   const uplink = await buildUplinkConfig(parsed, port, plan.reusePorts.peerPort, deps);
+  assertBootFlags(flags);
   return {
     installDir,
     host,
@@ -184,6 +190,7 @@ export async function buildInitConfig(
     stunServers: resolveInitStunServers(flags) ?? '',
     noService: asBoolean(flags['no-service']) ?? false,
     linger: !(asBoolean(flags['no-linger']) ?? false),
+    boot: flags.boot === true,
   };
 }
 
@@ -379,63 +386,6 @@ async function checkInitDependencies(
   return { ...bun, path: bun.path };
 }
 
-export async function resolveInitServiceManager(
-  config: Pick<InitConfig, 'noService'>,
-  detect: typeof detectServiceManagerDetail = detectServiceManagerDetail
-): Promise<ServiceManagerKind> {
-  if (config.noService) return 'none';
-  const detection = await detect();
-  if (detection.kind !== 'none') return detection.kind;
-  if (detection.reason === 'openrc-not-booted') throw new Error(t('init.error.openrcNotBooted'));
-  throw new Error(t('init.error.noServiceManager', { platform: process.platform }));
-}
-
-export function buildInitMeta(
-  config: Pick<InitConfig, 'serviceName' | 'autostart' | 'installDir' | 'noService' | 'linger'>,
-  runtime: {
-    cliVersion: string;
-    bunPath: string;
-    manager: ServiceManagerKind;
-    openrcSudoers?: boolean;
-  }
-): InstallMeta {
-  return {
-    serviceName: config.serviceName,
-    platform: process.platform,
-    autostart: config.autostart,
-    installDir: config.installDir,
-    updatedAt: new Date().toISOString(),
-    cliVersion: runtime.cliVersion,
-    bunPath: runtime.bunPath,
-    serviceMode: config.noService ? 'none' : 'managed',
-    linger: config.linger,
-    installSource: detectInstallSource(),
-    serviceManager: config.noService ? 'none' : runtime.manager,
-    openrcSudoers: runtime.openrcSudoers,
-  };
-}
-
-async function startInstalledRuntime(
-  config: InitConfig,
-  runScriptPath: string,
-  manager: ServiceManagerKind
-): Promise<boolean | undefined> {
-  if (!config.noService) {
-    const { serviceName, installDir, autostart, linger, force } = config;
-    await installService(
-      { serviceName, installDir, runScriptPath, autostart, linger, force },
-      { manager }
-    );
-    return manager === 'openrc' ? await openrcControlReady(serviceName) : undefined;
-  }
-  const { createDirectProcessControl, pidFilePath } = await import('../lib/upgrade-apply');
-  await createDirectProcessControl({
-    runScriptPath,
-    pidPath: pidFilePath(config.installDir),
-    installDir: config.installDir,
-  }).start();
-}
-
 function printInitSummary(
   config: InitConfig,
   bun: { path: string; version?: string },
@@ -501,7 +451,11 @@ async function repairInterruptedUpgrade(installDir: string, bunPath: string): Pr
   );
 }
 
-export async function runInit(parsed: ParsedArgs): Promise<void> {
+export async function runInit(input: ParsedArgs): Promise<void> {
+  // 标准输入要留给 sudo 密码，不能再用来回答提问。
+  const unattended: ParsedArgs['flags'] =
+    input.flags['sudo-stdin'] === true ? { 'no-interactive': true } : {};
+  const parsed: ParsedArgs = { ...input, flags: { ...input.flags, ...unattended } };
   const portFallbacks: PortFallback[] = [];
   const config = await prepareInitConfig(parsed, {
     onPortFallback: (fallback) => portFallbacks.push(fallback),
@@ -509,6 +463,7 @@ export async function runInit(parsed: ParsedArgs): Promise<void> {
   const manager = await resolveInitServiceManager(config);
 
   const bun = await checkInitDependencies(config, parsed);
+  await prepareBootService(config, parsed, manager);
 
   if (!config.force) {
     await repairInterruptedUpgrade(config.installDir, bun.path);
@@ -549,10 +504,11 @@ export async function runInit(parsed: ParsedArgs): Promise<void> {
   });
   await writeEnvFile(installLayout.envPath, envValues);
   await writeRunScript(installLayout, bun.path);
-  const openrcSudoers = await startInstalledRuntime(config, installLayout.runScriptPath, manager);
+  await startInstalledRuntime(config, installLayout.runScriptPath, manager);
 
-  const meta = buildInitMeta(config, { cliVersion, bunPath: bun.path, manager, openrcSudoers });
-  await writeInstallMeta(installLayout, meta);
+  const meta = buildInitMeta(config, { cliVersion, bunPath: bun.path, manager });
+  await writeInstallMeta(installLayout, { ...meta, ...(await refreshServiceMeta(meta)) });
 
-  printInitSummary(config, bun, await serviceHint(config.serviceName, { manager }), shim);
+  const hint = await serviceHint(config.serviceName, { ...recordedManagerDeps(meta), manager });
+  printInitSummary(config, bun, hint, shim);
 }

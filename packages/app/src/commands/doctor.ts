@@ -19,6 +19,7 @@ import {
   type DoctorEnvironmentResult,
   checkDependencies,
   checkEnvironment,
+  checkForeignLaunchdJobs,
   checkHealth,
   checkLegacyLeftovers,
   checkPasskeyOrigins,
@@ -251,10 +252,20 @@ export const DOCTOR_CHECK_TABLE: DoctorCheckStep[] = [
         installDir: ctx.installDir,
         serviceManager: ctx.meta?.serviceManager,
         serviceMode: ctx.meta?.serviceMode,
+        launchdDomain: ctx.meta?.launchdDomain,
       });
       ctx.serviceRunning = checks.some((check) => check.id === 'service' && check.level === 'pass');
       return checks;
     },
+  },
+  {
+    id: 'service-foreign',
+    collect: async (ctx) =>
+      checkForeignLaunchdJobs({
+        serviceName: doctorServiceName(ctx),
+        installDir: ctx.installDir,
+        launchdDomain: ctx.meta?.launchdDomain,
+      }),
   },
   {
     id: 'legacy-layout',
@@ -270,6 +281,7 @@ export const DOCTOR_CHECK_TABLE: DoctorCheckStep[] = [
         installDir: ctx.installDir,
         serviceManager: ctx.meta?.serviceManager,
         serviceName: doctorServiceName(ctx),
+        launchdDomain: ctx.meta?.launchdDomain,
       });
     },
   },

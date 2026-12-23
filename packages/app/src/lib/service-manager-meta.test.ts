@@ -68,6 +68,22 @@ describe('refreshServiceMeta', () => {
     ).toEqual({ serviceManager: 'openrc', openrcSudoers: false });
   });
 
+  test('a system-domain launchd install records launchdSudoers; gui does not probe', async () => {
+    const launchd = { ...base, serviceManager: 'launchd' as const };
+    expect(
+      await refreshServiceMeta(
+        { ...launchd, launchdDomain: 'system' },
+        { controlReady: async () => true }
+      )
+    ).toEqual({ serviceManager: 'launchd', launchdSudoers: true });
+    const controlReady = async () => {
+      throw new Error('must not probe');
+    };
+    expect(await refreshServiceMeta(launchd, { controlReady })).toEqual({
+      serviceManager: 'launchd',
+    });
+  });
+
   test('other managers clear the OpenRC flag without probing', async () => {
     const controlReady = async () => {
       throw new Error('must not probe');
@@ -80,8 +96,15 @@ describe('refreshServiceMeta', () => {
 
 describe('recordedManagerDeps', () => {
   test('only a recorded managed kind is forced', () => {
-    expect(recordedManagerDeps('openrc')).toEqual({ manager: 'openrc' });
-    expect(recordedManagerDeps('none')).toEqual({});
+    expect(recordedManagerDeps({ serviceManager: 'openrc' })).toEqual({ manager: 'openrc' });
+    expect(recordedManagerDeps({ serviceManager: 'none' })).toEqual({});
     expect(recordedManagerDeps(undefined)).toEqual({});
+  });
+
+  test('the launchd domain travels with the manager', () => {
+    expect(recordedManagerDeps({ serviceManager: 'launchd', launchdDomain: 'system' })).toEqual({
+      manager: 'launchd',
+      launchdDomain: 'system',
+    });
   });
 });

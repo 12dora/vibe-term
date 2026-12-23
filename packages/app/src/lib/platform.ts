@@ -4,6 +4,9 @@ import { runCommand } from './process';
 
 export type ServiceManagerKind = 'systemd-user' | 'launchd' | 'openrc' | 'none';
 
+/** launchd 注册所在的域：gui 随用户登录启动，system 开机即启动。 */
+export type LaunchdDomain = 'gui' | 'system';
+
 /** `none` 的具体原因；目前只区分「装了 OpenRC 但系统不是它引导的」（容器常见）。 */
 export type ServiceManagerNoneReason = 'openrc-not-booted';
 
