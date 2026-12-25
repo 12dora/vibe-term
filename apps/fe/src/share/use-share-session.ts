@@ -1,6 +1,8 @@
 // 被分享页的会话编排：取分享信息 → 输密码 → 建专用运行时 → 断开 / 结束时收摊。
 
 import { nodePathPrefix } from '@vibeterm/api-client';
+import { WS_CLOSE_LOGIN_REQUIRED } from '@vibeterm/shared';
+import { SHARE_WS_CLOSE_ENDED } from '@vibeterm/shared/share';
 import { useOptionalRuntime } from '@vibeterm/stores/react';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
@@ -11,12 +13,7 @@ import {
   loginShareAccess,
   logoutShareAccess,
 } from './access-client';
-import {
-  SHARE_WS_ENDED_CODE,
-  SHARE_WS_LOGIN_REQUIRED_CODE,
-  type ShareRuntimeHandle,
-  createShareRuntime,
-} from './share-runtime';
+import { type ShareRuntimeHandle, createShareRuntime } from './share-runtime';
 import { INITIAL_SHARE_VIEW_STATE, type ShareViewState, shareViewReducer } from './share-state';
 
 export function shareErrorCode(error: unknown): ShareAccessErrorCode {
@@ -127,8 +124,8 @@ export function useShareSession({ nodeId, shareId, fetchImpl }: ShareSessionOpti
       shareId,
       ...(uiStore ? { uiStore } : {}),
       onClose: (code) => {
-        if (code === SHARE_WS_ENDED_CODE) dispatchIfCurrent(key, { type: 'ended' });
-        else if (code === SHARE_WS_LOGIN_REQUIRED_CODE)
+        if (code === SHARE_WS_CLOSE_ENDED) dispatchIfCurrent(key, { type: 'ended' });
+        else if (code === WS_CLOSE_LOGIN_REQUIRED)
           dispatchIfCurrent(key, { type: 'login-required' });
       },
     });

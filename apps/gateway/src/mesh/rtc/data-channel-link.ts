@@ -1,11 +1,12 @@
 import {
   type ByteTransport,
   type ByteTransportStats,
+  DC_HIGH_WATER_BYTES,
+  DC_LOW_WATER_BYTES,
   isCtlStreamFrame,
   isUrgentMuxFrame,
 } from '@vibeterm/shared/link';
 import { fanoutMaxPendingBytes } from './channel-fanout';
-import { DC_HIGH_WATER_BYTES, DC_LOW_WATER_BYTES } from './data-channel-carrier';
 import { DcFastPath, closeChannelQuietly } from './data-channel-fast-path';
 import { isDcHandshakeWire } from './dc-handshake';
 import { beginDcLinkProof, markDcLinkProof, ownDataChannelLink } from './dc-link-proof';

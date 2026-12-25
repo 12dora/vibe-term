@@ -4,6 +4,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { resolveInstallDir as resolveGatewayInstallDir } from '../../../../apps/gateway/src/system/install-info';
 import {
   ACCOUNT_PASSWORD_MIN_LENGTH,
+  USERNAME_PATTERN,
   checkAccountPassword,
 } from '../../../../packages/shared/src/auth';
 import { readNodeEnv } from '../../../../packages/shared/src/env/load-env';
@@ -22,8 +23,6 @@ import {
   parseVibeTermRoles,
   roleNameFromFlags,
 } from '../lib/roles';
-
-export const USERNAME_RE = /^[A-Za-z0-9._-]{1,64}$/;
 
 export class SetupError extends Error {
   readonly code: string;
@@ -160,7 +159,7 @@ export function assertSetupUrl(raw: string, nodeEnv: string): URL {
 }
 
 export function assertUsername(username: string): string {
-  if (!USERNAME_RE.test(username)) {
+  if (!USERNAME_PATTERN.test(username)) {
     throw new SetupError(
       'invalid_username',
       'username must be 1–64 characters matching [A-Za-z0-9._-]',

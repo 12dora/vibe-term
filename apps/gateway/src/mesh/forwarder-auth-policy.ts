@@ -11,6 +11,7 @@ import {
   readHeaderPair,
   setHeaderPair,
 } from '@vibeterm/shared/http/mesh-headers';
+import { parseSetSessionHeader } from '@vibeterm/shared/http/session-cookies';
 import {
   appendNavTicketCookie,
   appendNodeSessionCookie,
@@ -21,7 +22,7 @@ import {
 import { NAV_TICKET_MAX_AGE_SEC, parseSetNavHeader } from '../auth/nav-ticket';
 import { isPopFailureCode } from '../auth/session-pop';
 import { AUTH_LOGIN_PUBLIC_PATHS } from './auth-public-paths';
-import { AUTH_401_BODY_LIMIT, parseSetSessionHeader } from './mesh-deps';
+import { AUTH_401_BODY_LIMIT } from './mesh-deps';
 import { isHttps } from './session-middleware';
 import { applyShareCookieHeaders } from './share-credential';
 

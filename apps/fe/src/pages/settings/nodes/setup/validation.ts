@@ -4,14 +4,12 @@
 // 前端先拦一遍只是为了少一次往返，后端仍是权威。
 
 import type { LocalStatusResponse } from '@vibeterm/api-client/local/types';
-import { checkAccountPassword } from '@vibeterm/shared/auth';
+import { USERNAME_PATTERN, checkAccountPassword } from '@vibeterm/shared/auth';
 import { isLoopbackHostname } from '@vibeterm/shared/net';
-import { normalizeRelayUrl } from '@vibeterm/shared/relay';
+import { RELAY_PASSWORD_MIN_LENGTH, normalizeRelayUrl } from '@vibeterm/shared/relay';
 
 export type NodeEnv = LocalStatusResponse['nodeEnv'];
 
-const USERNAME_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
-const MIN_RELAY_PASSWORD_LENGTH = 8;
 const MAX_NAME_LENGTH = 64;
 
 const ERROR_PREFIX = 'nodes.setup.errors.';
@@ -69,7 +67,7 @@ export function validateBecomeRelay(
   }
 
   const relayPassword = values.relayPassword.trim();
-  if (relayPassword && relayPassword.length < MIN_RELAY_PASSWORD_LENGTH) {
+  if (relayPassword && relayPassword.length < RELAY_PASSWORD_MIN_LENGTH) {
     errors.relayPassword = `${ERROR_PREFIX}weak_password`;
   }
 

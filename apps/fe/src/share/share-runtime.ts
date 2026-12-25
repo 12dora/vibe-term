@@ -15,7 +15,12 @@ import {
   nodeWsUrl,
   terminalShortcutsQueryKey,
 } from '@vibeterm/api-client';
-import { DEFAULT_TERMINAL_SHORTCUTS, type TerminalShortcutSettings } from '@vibeterm/shared';
+import {
+  DEFAULT_TERMINAL_SHORTCUTS,
+  type TerminalShortcutSettings,
+  WS_CLOSE_LOGIN_REQUIRED,
+} from '@vibeterm/shared';
+import { SHARE_WS_CLOSE_ENDED } from '@vibeterm/shared/share';
 import {
   type AppRuntime,
   type TerminalFileLinksProvider,
@@ -25,10 +30,6 @@ import {
 } from '@vibeterm/stores';
 import { type GatewayConnection, createGatewayConnection } from '@vibeterm/ws-client';
 import { createShareAppPath, sharePagePath } from './share-route';
-
-/** 会话失效 / 分享结束的 WS 关闭码（契约见 plan §2.4）。 */
-export const SHARE_WS_ENDED_CODE = 4410;
-export const SHARE_WS_LOGIN_REQUIRED_CODE = 4401;
 
 /**
  * 握手上声明本页绑定的分享：`/ws?cid=<nonce>&share=<shareId>`。
@@ -92,7 +93,7 @@ function createShareQueryClient(): QueryClient {
 
 /** 分享连接的终态关闭码：重连只会被原样再关一次，必须就地停掉。 */
 export function isShareTerminalCloseCode(code: number): boolean {
-  return code === SHARE_WS_ENDED_CODE || code === SHARE_WS_LOGIN_REQUIRED_CODE;
+  return code === SHARE_WS_CLOSE_ENDED || code === WS_CLOSE_LOGIN_REQUIRED;
 }
 
 export function createShareRuntime(options: ShareRuntimeOptions): ShareRuntimeHandle {

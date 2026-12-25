@@ -109,7 +109,7 @@ export class ThemeSettingsBroadcaster {
       session.closed ||
       !session.borshState.negotiated ||
       session.shareScope ||
-      session.borshState.clientImpl !== 'vibeterm-fe'
+      !wsBorsh.isWebFrontendClientImpl(session.borshState.clientImpl)
     ) {
       return;
     }

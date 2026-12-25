@@ -10,6 +10,13 @@ import {
   SET_SESSION_HEADER,
   readHeaderPair,
 } from '@vibeterm/shared/http/mesh-headers';
+import {
+  LEGACY_NODE_SESSION_COOKIE_PREFIX,
+  NODE_SESSION_COOKIE_PREFIX,
+  NODE_SESSION_COOKIE_PREFIXES,
+  accessTokenCookieName,
+  parseSetSessionHeader,
+} from '@vibeterm/shared/http/session-cookies';
 import { type CliError, NetworkError } from './errors';
 import { type HttpStatusContext, hasEntryCredential, httpStatusError } from './http-status';
 import { isPopUnauthorizedResponse, isReplayableBody, stampPopHeader } from './session-pop';
@@ -37,12 +44,6 @@ export type { HttpStatusContext } from './http-status';
 export type { CookieJar } from './session-store';
 export { createMemoryCookieJar, createSessionCookieJar };
 
-/** 与 apps/gateway/src/auth/cookies.ts 保持一致；混合版本期两个名字都发。 */
-export const NODE_SESSION_COOKIE_PREFIX = 'vibeterm_s_';
-export const LEGACY_NODE_SESSION_COOKIE_PREFIX = 'tmex_s_';
-/** 机器访问令牌 cookie：`vibeterm_t_self`（本机）/ `vibeterm_t_<nodeId>`（转发）。 */
-export const NODE_TOKEN_COOKIE_PREFIX = 'vibeterm_t_';
-
 /**
  * 登录流程的请求（challenge / login / passkey / 节点列表 / 分享入口）不带令牌 cookie：
  * 带上会让网关把调用方当成令牌身份，`vibeterm login` 反而走不通。`/api/auth/mode` 无害，照常带。
@@ -64,10 +65,6 @@ export function isAuthFlowPath(path: string): boolean {
 export type FetchInit = RequestInit & { timeout?: number | false };
 export type FetchLike = (input: string, init?: FetchInit) => Promise<Response>;
 
-export function nodeSessionCookieName(nodeId: string): string {
-  return `${NODE_SESSION_COOKIE_PREFIX}${nodeId}`;
-}
-
 function setCookieHeaders(response: Response): string[] {
   const headers = response.headers as Headers & { getSetCookie?: () => string[] };
   if (typeof headers.getSetCookie === 'function') return headers.getSetCookie();
@@ -88,9 +85,7 @@ export function parseSessionSetCookie(header: string): ParsedSetCookie | null {
   if (eq <= 0) return null;
   const name = pair.slice(0, eq).trim();
   const value = pair.slice(eq + 1).trim();
-  const prefix = [NODE_SESSION_COOKIE_PREFIX, LEGACY_NODE_SESSION_COOKIE_PREFIX].find((item) =>
-    name.startsWith(item)
-  );
+  const prefix = NODE_SESSION_COOKIE_PREFIXES.find((item) => name.startsWith(item));
   if (!prefix) return null;
   const nodeId = name.slice(prefix.length);
   if (!nodeId) return null;
@@ -102,16 +97,6 @@ export function parseSessionSetCookie(header: string): ParsedSetCookie | null {
     if (Number.isFinite(parsed)) maxAgeSec = parsed;
   }
   return { nodeId, sid: value, maxAgeSec };
-}
-
-/** `x-vibeterm-set-session: <sid>;<maxAgeSec>`；`;0` 是登出（sid 为空）。 */
-export function parseSetSessionHeader(raw: string): { sid: string; maxAgeSec: number } | null {
-  const separator = raw.indexOf(';');
-  if (separator < 0) return null;
-  const sid = raw.slice(0, separator);
-  const maxAgeSec = Number(raw.slice(separator + 1));
-  if (!Number.isFinite(maxAgeSec)) return null;
-  return { sid, maxAgeSec };
 }
 
 export interface HttpClientOptions {
@@ -199,7 +184,7 @@ export class HttpClient {
       const useToken = includeTokens && !isLiveNodeSession(session);
       const token = useToken ? (this.options.tokens?.get(id) ?? null) : null;
       if (token) {
-        parts.push(`${NODE_TOKEN_COOKIE_PREFIX}${id}=${token.secret}`);
+        parts.push(`${accessTokenCookieName(id)}=${token.secret}`);
         continue;
       }
       if (!session) continue;

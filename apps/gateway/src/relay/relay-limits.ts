@@ -3,9 +3,7 @@
 // 配额（`RelayQuota`）是**按租户**的，且会原样推给租户节点；这里的限额只作用于中继自身
 // （最多接多少租户、全中继的总带宽、租户之间是否公平分配），绝不能混进 `relay.quota` 帧里。
 
-/** 总带宽上限沿用单租户带宽的天花板：再高也超过任何单机网卡。 */
-export const RELAY_LIMITS_MAX_BANDWIDTH = 10 * 1024 * 1024 * 1024;
-export const RELAY_LIMITS_MAX_TENANTS = 65_536;
+import { RELAY_LIMITS_BOUNDS } from '@vibeterm/shared/relay';
 
 export type RelayLimits = {
   /** 最多容纳的租户数；`null` = 跟随默认（`effectiveMaxTenants`），要放开就显式设一个大值。 */
@@ -35,11 +33,11 @@ function optionalPositiveInt(value: unknown, limit: number): number | null | typ
 export function normalizeRelayLimits(value: unknown): RelayLimits | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const rec = value as Record<string, unknown>;
-  const maxTenants = optionalPositiveInt(rec.maxTenants, RELAY_LIMITS_MAX_TENANTS);
+  const maxTenants = optionalPositiveInt(rec.maxTenants, RELAY_LIMITS_BOUNDS.maxTenants);
   if (maxTenants === INVALID) return null;
   const totalBandwidthBytesPerSec = optionalPositiveInt(
     rec.totalBandwidthBytesPerSec,
-    RELAY_LIMITS_MAX_BANDWIDTH
+    RELAY_LIMITS_BOUNDS.totalBandwidthBytesPerSec
   );
   if (totalBandwidthBytesPerSec === INVALID) return null;
   const fairShare = rec.fairShare;

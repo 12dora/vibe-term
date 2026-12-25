@@ -24,6 +24,7 @@
     "./exec-channel": "./src/exec-channel/index.ts",
     "./http": "./src/http/read-body.ts",
     "./http/mesh-headers": "./src/http/mesh-headers.ts",
+    "./http/session-cookies": "./src/http/session-cookies.ts",
     "./net": "./src/net/index.ts",
     "./process": "./src/process/process-identity.ts",
     "./system": "./src/system/upgrade-state.ts"

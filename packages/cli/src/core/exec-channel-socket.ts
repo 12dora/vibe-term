@@ -3,12 +3,13 @@
 
 import type { IncomingMessage } from 'node:http';
 import { resolveNodeUrl } from '@vibeterm/api-client/node-url';
+import { WS_CLOSE_LOGIN_REQUIRED } from '@vibeterm/shared';
 import WebSocket from 'ws';
 import type { CliContext } from './context';
 import { stampPopRecord } from './session-pop';
 import { type TlsConnectOptions, wsTlsOptions } from './tls';
 
-export const EXEC_CLOSE_UNAUTHORIZED = 4401;
+export const EXEC_CLOSE_UNAUTHORIZED = WS_CLOSE_LOGIN_REQUIRED;
 export const EXEC_CLOSE_FORBIDDEN = 4403;
 export const EXEC_CLOSE_UNSUPPORTED = 4404;
 export const EXEC_CLOSE_TAKEN_OVER = 4409;

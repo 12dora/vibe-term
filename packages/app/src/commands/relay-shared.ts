@@ -1,13 +1,7 @@
 import {
-  RELAY_LIMITS_MAX_BANDWIDTH,
-  RELAY_LIMITS_MAX_TENANTS,
-} from '../../../../apps/gateway/src/relay/relay-limits';
-import {
-  RELAY_QUOTA_MAX_BANDWIDTH,
-  RELAY_QUOTA_MAX_FILE_BYTES,
-  RELAY_QUOTA_MAX_NODES_LIMIT,
-  RELAY_QUOTA_MAX_STREAMS_LIMIT,
-} from '../../../../apps/gateway/src/relay/relay-quota';
+  RELAY_LIMITS_BOUNDS as LIMITS_MAX,
+  RELAY_QUOTA_LIMITS as QUOTA_MAX,
+} from '../../../shared/src/relay';
 import { errorMessage } from '../lib/error-message';
 import type { FetchInit, FetchLike } from '../lib/fetch-like';
 import type { LocalAuthContext } from '../lib/local-auth';
@@ -323,11 +317,11 @@ export function parseBandwidthFlag(raw: string): number | null {
     throw new Error(`invalid --bandwidth: ${raw} (use a KB/s number or "unlimited")`);
   }
   const bytes = Math.round(Number(value) * 1024);
-  // 服务端 `normalizeRelayQuota` 只收 [1, RELAY_QUOTA_MAX_BANDWIDTH] 的整数；越界会 400，
+  // 服务端 `normalizeRelayQuota` 只收 [1, QUOTA_MAX.bandwidthBytesPerSec] 的整数；越界会 400，
   // 而 Infinity 经 JSON.stringify 会变成 null（= 不限速），不能让它悄悄穿过去。
-  if (!Number.isInteger(bytes) || bytes < 1 || bytes > RELAY_QUOTA_MAX_BANDWIDTH) {
+  if (!Number.isInteger(bytes) || bytes < 1 || bytes > QUOTA_MAX.bandwidthBytesPerSec) {
     throw new Error(
-      `invalid --bandwidth: ${raw} (1..${RELAY_QUOTA_MAX_BANDWIDTH / 1024} KB/s or "unlimited")`
+      `invalid --bandwidth: ${raw} (1..${QUOTA_MAX.bandwidthBytesPerSec / 1024} KB/s or "unlimited")`
     );
   }
   return bytes;
@@ -341,9 +335,9 @@ export function parseMaxFileFlag(raw: string): number | null {
     throw new Error(`invalid --max-file-mb: ${raw} (use a MB number or "none")`);
   }
   const bytes = Number(value) * 1024 * 1024;
-  if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > RELAY_QUOTA_MAX_FILE_BYTES) {
+  if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > QUOTA_MAX.maxFileBytes) {
     throw new Error(
-      `invalid --max-file-mb: ${raw} (1..${RELAY_QUOTA_MAX_FILE_BYTES / (1024 * 1024)} MB or "none")`
+      `invalid --max-file-mb: ${raw} (1..${QUOTA_MAX.maxFileBytes / (1024 * 1024)} MB or "none")`
     );
   }
   return bytes;
@@ -357,8 +351,8 @@ export function parseMaxTenantsFlag(raw: string): number | null {
     throw new Error(`invalid --max-tenants: ${raw} (expected a positive integer or "none")`);
   }
   const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed < 1 || parsed > RELAY_LIMITS_MAX_TENANTS) {
-    throw new Error(`invalid --max-tenants: ${raw} (expected 1..${RELAY_LIMITS_MAX_TENANTS})`);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > LIMITS_MAX.maxTenants) {
+    throw new Error(`invalid --max-tenants: ${raw} (expected 1..${LIMITS_MAX.maxTenants})`);
   }
   return parsed;
 }
@@ -371,9 +365,9 @@ export function parseTotalBandwidthFlag(raw: string): number | null {
     throw new Error(`invalid --total-bandwidth-kb: ${raw} (use a KB/s number or "none")`);
   }
   const bytes = Math.round(Number(value) * 1024);
-  if (!Number.isInteger(bytes) || bytes < 1 || bytes > RELAY_LIMITS_MAX_BANDWIDTH) {
+  if (!Number.isInteger(bytes) || bytes < 1 || bytes > LIMITS_MAX.totalBandwidthBytesPerSec) {
     throw new Error(
-      `invalid --total-bandwidth-kb: ${raw} (1..${RELAY_LIMITS_MAX_BANDWIDTH / 1024} KB/s or "none")`
+      `invalid --total-bandwidth-kb: ${raw} (1..${LIMITS_MAX.totalBandwidthBytesPerSec / 1024} KB/s or "none")`
     );
   }
   return bytes;
@@ -389,7 +383,7 @@ export function parseFairShareFlag(raw: string): boolean {
 
 export function parseCountFlag(raw: string, flag: string): number {
   const value = raw.trim();
-  const limit = flag === 'max-nodes' ? RELAY_QUOTA_MAX_NODES_LIMIT : RELAY_QUOTA_MAX_STREAMS_LIMIT;
+  const limit = flag === 'max-nodes' ? QUOTA_MAX.maxNodes : QUOTA_MAX.maxStreams;
   if (!/^\d+$/.test(value)) {
     throw new Error(`invalid --${flag}: ${raw} (expected a positive integer)`);
   }

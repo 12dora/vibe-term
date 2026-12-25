@@ -1,4 +1,5 @@
-import type { StateSnapshotPayload, wsBorsh } from '@vibeterm/shared';
+import { type StateSnapshotPayload, WS_CLOSE_LOGIN_REQUIRED, type wsBorsh } from '@vibeterm/shared';
+import { SHARE_WS_CLOSE_ENDED } from '@vibeterm/shared/share';
 import type { GatewaySession } from './gateway-session';
 import { shareVisibleClients } from './share-gate';
 import { getShareWsService } from './share-hooks';
@@ -10,11 +11,9 @@ export interface ShareSessionIndexHost {
   closeSession(session: GatewaySession, code: number, reason: string): void;
 }
 
-export const SHARE_ENDED_CLOSE_CODE = 4410;
 export const SHARE_ENDED_CLOSE_REASON = 'SHARE_ENDED';
 
 /** 分享仍在，但访问凭证被作废（改了口令并选择踢人）：前端据此退回密码表单。 */
-export const SHARE_LOGIN_REQUIRED_CLOSE_CODE = 4401;
 export const SHARE_LOGIN_REQUIRED_CLOSE_REASON = 'SHARE_LOGIN_REQUIRED';
 
 /**
@@ -57,7 +56,7 @@ export class ShareSessionIndex {
 
   closeAll(
     shareId: string,
-    code = SHARE_ENDED_CLOSE_CODE,
+    code = SHARE_WS_CLOSE_ENDED,
     reason = SHARE_ENDED_CLOSE_REASON
   ): number {
     const existing = this.sessions.get(shareId);
@@ -128,7 +127,7 @@ export class ShareSessionIndex {
       this.closeAll(shareId);
     });
     const offRevoked = service.onSessionsRevoked((shareId) => {
-      this.closeAll(shareId, SHARE_LOGIN_REQUIRED_CLOSE_CODE, SHARE_LOGIN_REQUIRED_CLOSE_REASON);
+      this.closeAll(shareId, WS_CLOSE_LOGIN_REQUIRED, SHARE_LOGIN_REQUIRED_CLOSE_REASON);
     });
     service.setViewerCounter((shareId) => this.count(shareId));
     this.unwire = () => {

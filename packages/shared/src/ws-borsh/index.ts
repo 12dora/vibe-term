@@ -150,7 +150,9 @@ export {
   HelloScreenIntentSchema,
   decodeHelloC2S,
   encodeHelloC2S,
+  WS_CLIENT_IMPL,
   helloC2SHasCapability,
+  isWebFrontendClientImpl,
   type HelloC2S,
   type HelloScreenIntent,
 } from './hello-c2s';

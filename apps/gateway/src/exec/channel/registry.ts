@@ -1,3 +1,4 @@
+import { WS_CLOSE_LOGIN_REQUIRED } from '@vibeterm/shared';
 import type { ExecSession } from './session';
 import type { ExecSessionRef } from './transport-types';
 
@@ -58,10 +59,10 @@ export function registerExecConnection(handle: ExecConnectionHandle): () => void
 
 function terminateWhere(match: (principal: ExecPrincipal) => boolean, reason: string): void {
   for (const session of [...sessions.values()]) {
-    if (match(session)) session.terminate(4401, reason);
+    if (match(session)) session.terminate(WS_CLOSE_LOGIN_REQUIRED, reason);
   }
   for (const handle of [...connections]) {
-    if (match(handle)) handle.terminate(4401, reason);
+    if (match(handle)) handle.terminate(WS_CLOSE_LOGIN_REQUIRED, reason);
   }
 }
 

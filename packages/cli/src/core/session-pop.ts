@@ -12,6 +12,7 @@ import {
   signPop,
 } from '@vibeterm/shared/auth';
 import { POP_HEADER } from '@vibeterm/shared/http/mesh-headers';
+import { NODE_SESSION_COOKIE_PREFIXES } from '@vibeterm/shared/http/session-cookies';
 import { AuthError, codeFromBody } from './errors';
 
 export { codeFromBody };
@@ -92,8 +93,12 @@ export function encodePopKey(key: PopKeyPair): { sessSk: string; sessPk: string 
   return { sessSk: encodeBase64url(key.sessSk), sessPk: encodeBase64url(key.sessPk) };
 }
 
+const SESSION_COOKIE_IN_HEADER = new RegExp(
+  `(?:^|;\\s*)(?:${NODE_SESSION_COOKIE_PREFIXES.join('|')})`
+);
+
 export function cookieCarriesSession(cookie: string): boolean {
-  return /(?:^|;\s*)(?:vibeterm_s_|tmex_s_)/.test(cookie);
+  return SESSION_COOKIE_IN_HEADER.test(cookie);
 }
 
 function canSign(cookie: string, key: PopKeyPair | null): key is PopKeyPair {

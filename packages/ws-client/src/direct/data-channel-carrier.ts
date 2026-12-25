@@ -10,6 +10,7 @@
 // 注意：`sess` 通道的**首帧 nonce 不经过本类**——node 侧在挂载载体之前先读走一条裸消息
 // （`RtcPeerManager.acceptBrowser`），因此首帧必须是未分片的原始 JSON，由控制器直接写通道。
 
+import { DC_HIGH_WATER_BYTES, DC_LOW_WATER_BYTES } from '@vibeterm/shared/link';
 import { toBytes } from '@vibeterm/transfer';
 import {
   type FragmentViolation,
@@ -20,8 +21,7 @@ import {
   fragmentFrame,
 } from './fragmenter';
 
-export const DC_HIGH_WATER_BYTES = 4 * 1024 * 1024;
-export const DC_LOW_WATER_BYTES = 1 * 1024 * 1024;
+export { DC_HIGH_WATER_BYTES, DC_LOW_WATER_BYTES };
 /** 背压队列上限；超限说明对端根本收不动，关闭直连回落 primary 比无限攒内存好。 */
 export const DC_MAX_QUEUED_BYTES = 4 * 1024 * 1024;
 

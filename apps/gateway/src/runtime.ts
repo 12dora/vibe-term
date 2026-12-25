@@ -1,3 +1,4 @@
+import { isRelayOnly } from '@vibeterm/shared';
 import type { ShareScope } from '@vibeterm/shared/share';
 import {
   restoreRemoteAgentSessionsIfLoaded,
@@ -8,7 +9,7 @@ import { type SystemApiHandler, handleApiRequest } from './api';
 import { json } from './api/http';
 import { startGatewaySweepers, stopGatewaySweepers } from './auth/login-records-runtime';
 import type { AuthDb } from './auth/types';
-import { config, isRelayOnly, resolveLiveRoles } from './config';
+import { config, resolveLiveRoles } from './config';
 import { runtimeController } from './control/runtime';
 import {
   ensureDefaultLocalDeviceSeeded,

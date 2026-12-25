@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { nodeWsUrl, setRequestPopProvider } from '@vibeterm/api-client';
 import { onAuthRequired } from '@vibeterm/api-client/auth/session-interceptor';
+import { WS_CLOSE_LOGIN_REQUIRED } from '@vibeterm/shared';
 import {
   type GatewayConnection,
   type WebSocketLike,
@@ -9,7 +10,6 @@ import {
 import type { AppRuntime } from './app-runtime';
 import {
   NodeConnectionManager,
-  WS_UNAUTHORIZED_CLOSE_CODE,
   createDefaultNodeConnection,
   nodeStoragePrefix,
 } from './node-connection-manager';
@@ -385,7 +385,7 @@ describe('WS 4401（会话失效）', () => {
   test('4401 停连接并按 node 派发一次鉴权事件（关闭码来自工厂拿到的回调）', () => {
     const { manager, closed, unauthorized, socketClose } = harness();
     manager.acquire(NODE_A);
-    socketClose(NODE_A, WS_UNAUTHORIZED_CLOSE_CODE, 'POP_REQUIRED');
+    socketClose(NODE_A, WS_CLOSE_LOGIN_REQUIRED, 'POP_REQUIRED');
     expect(closed).toEqual([NODE_A]);
     expect(unauthorized).toEqual([[NODE_A, 'POP_REQUIRED']]);
     manager.disposeAll();
@@ -394,7 +394,7 @@ describe('WS 4401（会话失效）', () => {
   test('self 的 4401 同样走这条路径', () => {
     const { manager, unauthorized, socketClose } = harness();
     manager.acquire('self');
-    socketClose('self', WS_UNAUTHORIZED_CLOSE_CODE);
+    socketClose('self', WS_CLOSE_LOGIN_REQUIRED);
     expect(unauthorized).toEqual([['self', undefined]]);
     manager.disposeAll();
   });
@@ -495,7 +495,7 @@ describe('WS 4401 的会话恢复', () => {
         });
         try {
           h.manager.acquire(NODE_A);
-          h.socketClose(NODE_A, WS_UNAUTHORIZED_CLOSE_CODE, reason);
+          h.socketClose(NODE_A, WS_CLOSE_LOGIN_REQUIRED, reason);
           await settle();
           expect(calls).toEqual([expected]);
         } finally {
@@ -512,7 +512,7 @@ describe('WS 4401 的会话恢复', () => {
       const h = probeHarness({ probe: () => Promise.resolve('ok') });
       try {
         h.manager.acquire('self');
-        h.socketClose('self', WS_UNAUTHORIZED_CLOSE_CODE, 'POP_REQUIRED');
+        h.socketClose('self', WS_CLOSE_LOGIN_REQUIRED, 'POP_REQUIRED');
         expect(scopes).toEqual(['global']);
       } finally {
         unsubscribe();
@@ -525,7 +525,7 @@ describe('WS 4401 的会话恢复', () => {
   test('探测成功：停连接后按退避重连，不派发「登录此节点」', async () => {
     const h = probeHarness({ probe: () => Promise.resolve('ok') });
     h.manager.acquire(NODE_A);
-    h.socketClose(NODE_A, WS_UNAUTHORIZED_CLOSE_CODE);
+    h.socketClose(NODE_A, WS_CLOSE_LOGIN_REQUIRED);
     await settle();
     expect(h.disconnects).toEqual([NODE_A]);
     expect(h.loginRequired).toEqual([]);
@@ -541,7 +541,7 @@ describe('WS 4401 的会话恢复', () => {
       relogin: () => Promise.resolve('failed'),
     });
     h.manager.acquire(NODE_A);
-    h.socketClose(NODE_A, WS_UNAUTHORIZED_CLOSE_CODE);
+    h.socketClose(NODE_A, WS_CLOSE_LOGIN_REQUIRED);
     await settle();
     expect(h.loginRequired).toEqual([NODE_A]);
     // 重登失败才有「会话确实不能用了」的证据：界面这时才该给出登录入口。
@@ -561,7 +561,7 @@ describe('WS 4401 的会话恢复', () => {
       relogin: () => Promise.resolve('failed'),
     });
     h.manager.acquire(NODE_A);
-    h.socketClose(NODE_A, WS_UNAUTHORIZED_CLOSE_CODE);
+    h.socketClose(NODE_A, WS_CLOSE_LOGIN_REQUIRED);
     await settle();
     expect(h.connects).toEqual([]);
     h.manager.resumeSessionRecovery();
@@ -576,7 +576,7 @@ describe('WS 4401 的会话恢复', () => {
       relogin: () => Promise.resolve('recovered'),
     });
     h.manager.acquire(NODE_A);
-    h.socketClose(NODE_A, WS_UNAUTHORIZED_CLOSE_CODE);
+    h.socketClose(NODE_A, WS_CLOSE_LOGIN_REQUIRED);
     await settle();
     expect(h.loginRequired).toEqual([]);
     clock.advance(1_000);
@@ -588,7 +588,7 @@ describe('WS 4401 的会话恢复', () => {
   test('运行时被回收后不再重连', async () => {
     const h = probeHarness({ probe: () => Promise.resolve('ok') });
     h.manager.acquire(NODE_A);
-    h.socketClose(NODE_A, WS_UNAUTHORIZED_CLOSE_CODE);
+    h.socketClose(NODE_A, WS_CLOSE_LOGIN_REQUIRED);
     await settle();
     h.manager.release(NODE_A);
     h.manager.dispose(NODE_A);

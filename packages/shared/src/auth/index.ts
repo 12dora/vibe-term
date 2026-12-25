@@ -137,7 +137,12 @@ export {
 } from './root-key';
 export type { Ed25519KeyPair, KdfCost, RootKey, X25519KeyPair } from './root-key';
 
-export { ACCOUNT_PASSWORD_MIN_LENGTH, checkAccountPassword } from './password-policy';
+export {
+  ACCOUNT_PASSWORD_MIN_LENGTH,
+  LOCAL_AUTH_MIN_PASSWORD_LENGTH,
+  USERNAME_PATTERN,
+  checkAccountPassword,
+} from './password-policy';
 export type { AccountPasswordIssue } from './password-policy';
 
 export {

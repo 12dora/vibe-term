@@ -23,6 +23,7 @@ import {
   handleNodeLoginRequired,
 } from '@vibeterm/api-client/auth/session-interceptor';
 import type { NotificationSink } from '@vibeterm/notifications';
+import { WS_CLOSE_LOGIN_REQUIRED } from '@vibeterm/shared';
 import {
   type GatewayConnection,
   type SocketFactory,
@@ -42,9 +43,6 @@ export { SELF_NODE_ID, normalizeNodeId } from '@vibeterm/api-client';
 
 /** 引用计数归零后的默认释放宽限期 */
 export const DEFAULT_RELEASE_GRACE_MS = 30_000;
-
-/** 会话在连接期间失效时服务端的关闭码（B2-2b 契约：`/ws`、`/n/:id/ws`、`/mesh/ws` 一致）。 */
-export const WS_UNAUTHORIZED_CLOSE_CODE = 4401;
 
 /** localStorage key 前缀：self 沿用旧 key（无前缀），其余按 node 隔离。 */
 export function nodeStoragePrefix(nodeId: string): string {
@@ -163,7 +161,7 @@ export class NodeConnectionManager {
    * classifyPopRejection：本页无法签名即可确定需要静默重登，其余 4401 只是假设，先探测。
    */
   notifyClose(nodeId: string, code: number, reason?: string): void {
-    if (code === WS_UNAUTHORIZED_CLOSE_CODE) {
+    if (code === WS_CLOSE_LOGIN_REQUIRED) {
       this.handleUnauthorized(normalizeNodeId(nodeId), reason);
     }
   }

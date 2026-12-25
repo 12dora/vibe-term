@@ -1,11 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import type { RelayQuota } from '@vibeterm/api-client/relay/admin-api';
-import { RELAY_QUOTA_LIMITS } from '@vibeterm/api-client/relay/admin-api';
+import { RELAY_PASSWORD_MIN_LENGTH, RELAY_QUOTA_LIMITS } from '@vibeterm/shared/relay';
 import {
   BANDWIDTH_KB_LIMIT,
   MAX_FILE_MB_LIMIT,
   MAX_TENANTS_LIMIT,
-  PASSWORD_MIN_LENGTH,
   emptyPasswordDraft,
   limitsToDraft,
   parseLimitsDraft,
@@ -178,7 +177,7 @@ describe('parsePasswordDraft', () => {
   });
 
   test('刚好到长度下限即通过', () => {
-    const password = 'a'.repeat(PASSWORD_MIN_LENGTH);
+    const password = 'a'.repeat(RELAY_PASSWORD_MIN_LENGTH);
     expect(parsePasswordDraft({ clear: false, password, mode: 'kick' }).body).toEqual({
       password,
       mode: 'kick',

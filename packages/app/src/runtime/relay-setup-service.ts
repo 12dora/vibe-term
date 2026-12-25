@@ -4,7 +4,11 @@ import {
   hashRelayPassword,
   relayPasswordTooShort,
 } from '../../../../apps/gateway/src/relay/relay-password';
-import { RelayJoinTokenError, normalizeRelayUrl } from '../../../../packages/shared/src/relay';
+import {
+  RELAY_PASSWORD_MIN_LENGTH,
+  RelayJoinTokenError,
+  normalizeRelayUrl,
+} from '../../../../packages/shared/src/relay';
 import { generateRelayAdminToken } from '../lib/install';
 import { type VibeTermRelayRoleName, isRelayRoleName } from '../lib/roles';
 import { fingerprintPublicKey } from '../lib/totp-uri';
@@ -70,7 +74,8 @@ function normalizeRelayPassword(value: string | null | undefined): string | null
   const trimmed = value.trim();
   if (trimmed.length === 0) return null;
   if (relayPasswordTooShort(trimmed)) {
-    throw new SetupError('weak_password', 'password must be at least 8 characters', 400);
+    const message = `password must be at least ${RELAY_PASSWORD_MIN_LENGTH} characters`;
+    throw new SetupError('weak_password', message, 400);
   }
   return trimmed;
 }

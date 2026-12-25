@@ -189,3 +189,8 @@ export {
   signRelayKeyLogAppend,
   verifyRelayKeyLogAppend,
 } from './relay-append-proof';
+export {
+  RELAY_LIMITS_BOUNDS,
+  RELAY_PASSWORD_MIN_LENGTH,
+  RELAY_QUOTA_LIMITS,
+} from './limits';

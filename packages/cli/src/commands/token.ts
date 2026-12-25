@@ -12,11 +12,12 @@ import {
   type CreateAccessTokenResponse,
   isAccessTokenScope,
 } from '@vibeterm/shared';
+import { accessTokenCookieName } from '@vibeterm/shared/http/session-cookies';
 import { type FlagValues, flagBool, flagString } from '../core/args';
 import { type SubHandler, emit, rejectExtra, requireArg, runSubs } from '../core/cmd';
 import type { CliContext } from '../core/context';
 import { AuthError, PermissionError, UsageError } from '../core/errors';
-import { NODE_TOKEN_COOKIE_PREFIX, TOKEN_SCOPE_CODE } from '../core/http';
+import { TOKEN_SCOPE_CODE } from '../core/http';
 import { readAllStdin } from '../core/prompt';
 import { type StoredToken, isLiveToken, isValidTokenSecret } from '../core/token-store';
 import type { Command } from './types';
@@ -343,7 +344,7 @@ const add: SubHandler = async (ctx, flags, positionals) => {
   const target = await resolveAddTarget(ctx, flags, nodeRef);
 
   const response = await ctx.http.fetch(target.id, '/api/devices', {
-    cookieOverride: `${NODE_TOKEN_COOKIE_PREFIX}${target.id}=${secret}`,
+    cookieOverride: `${accessTokenCookieName(target.id)}=${secret}`,
   });
   if (response.status === 401 || response.status === 403) {
     throw new AuthError(`令牌无效、已过期或已被吊销（${target.label}）`);

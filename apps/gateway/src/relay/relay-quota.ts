@@ -1,15 +1,5 @@
-import { RELAY_CTL_MAX_NODES, type RelayQuota } from '@vibeterm/shared/relay';
+import { RELAY_QUOTA_LIMITS, type RelayQuota } from '@vibeterm/shared/relay';
 import { RELAY_DEFAULT_QUOTA } from './types';
-
-/**
- * `relay.list` 一帧最多带 `RELAY_CTL_MAX_NODES`（256）个节点，超出的看不见也连不通，
- * 所以节点数配额直接按清单容量封顶——配大了只会让运营者以为能装下。
- */
-export const RELAY_QUOTA_MAX_NODES_LIMIT = RELAY_CTL_MAX_NODES;
-export const RELAY_QUOTA_MAX_STREAMS_LIMIT = 65_536;
-export const RELAY_QUOTA_MAX_BANDWIDTH = 10 * 1024 * 1024 * 1024;
-/** 单文件上限的天花板；再大也没有实际意义，且要留住整数精度。 */
-export const RELAY_QUOTA_MAX_FILE_BYTES = 1024 * 1024 * 1024 * 1024;
 
 /** 「非法」与「不限（null）」必须分得开，用哨兵而不是 null 表示非法。 */
 const INVALID = Symbol('invalid');
@@ -40,15 +30,15 @@ export function parseRelayQuotaJson(raw: string | null): RelayQuota | null {
 export function normalizeRelayQuota(value: unknown): RelayQuota | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const rec = value as Record<string, unknown>;
-  const maxNodes = positiveInt(rec.maxNodes, RELAY_QUOTA_MAX_NODES_LIMIT);
-  const maxStreams = positiveInt(rec.maxStreams, RELAY_QUOTA_MAX_STREAMS_LIMIT);
+  const maxNodes = positiveInt(rec.maxNodes, RELAY_QUOTA_LIMITS.maxNodes);
+  const maxStreams = positiveInt(rec.maxStreams, RELAY_QUOTA_LIMITS.maxStreams);
   if (maxNodes === null || maxStreams === null) return null;
   const bandwidthBytesPerSec = optionalPositiveInt(
     rec.bandwidthBytesPerSec,
-    RELAY_QUOTA_MAX_BANDWIDTH
+    RELAY_QUOTA_LIMITS.bandwidthBytesPerSec
   );
   if (bandwidthBytesPerSec === INVALID) return null;
-  const maxFileBytes = optionalPositiveInt(rec.maxFileBytes, RELAY_QUOTA_MAX_FILE_BYTES);
+  const maxFileBytes = optionalPositiveInt(rec.maxFileBytes, RELAY_QUOTA_LIMITS.maxFileBytes);
   if (maxFileBytes === INVALID) return null;
   return { maxNodes, maxStreams, bandwidthBytesPerSec, maxFileBytes };
 }

@@ -8,6 +8,7 @@ import {
   defaultRelayTenantApi,
   relayErrorCode,
 } from '@vibeterm/api-client/relay/tenant-api';
+import { RELAY_PASSWORD_MIN_LENGTH } from '@vibeterm/shared/relay';
 import { Button } from '@vibeterm/ui/button';
 import { Checkbox } from '@vibeterm/ui/checkbox';
 import {
@@ -25,8 +26,6 @@ import { Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-
-export const ENROLL_PASSWORD_MIN_LENGTH = 8;
 
 const ERROR_KEY_PREFIX = 'relay.tenant.enrollPassword.errors.';
 
@@ -108,7 +107,7 @@ export function parseEnrollPasswordDraft(
   if (draft.next.length === 0) {
     return { ok: false, errorKey: `${ERROR_KEY_PREFIX}next_required` };
   }
-  if (draft.next.length < ENROLL_PASSWORD_MIN_LENGTH) {
+  if (draft.next.length < RELAY_PASSWORD_MIN_LENGTH) {
     return { ok: false, errorKey: `${ERROR_KEY_PREFIX}relay_password_too_short` };
   }
   return {

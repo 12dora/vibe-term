@@ -1,6 +1,6 @@
 import {
   type LocaleCode,
-  PRODUCT_NAME,
+  SITE_SETTING_DEFAULTS,
   type SiteSettings,
   type SiteSettingsLinkFields,
   type UpdateSiteSettingsRequest,
@@ -21,26 +21,19 @@ export interface SiteSettingsDraft {
   sshReconnectDelaySeconds: number;
 }
 
-const DEFAULT_SITE_NAME = PRODUCT_NAME;
-const DEFAULT_LANGUAGE: LocaleCode = 'en_US';
-const DEFAULT_BELL_THROTTLE_SECONDS = 6;
-const DEFAULT_NOTIFICATION_THROTTLE_SECONDS = 3;
-const DEFAULT_SSH_RECONNECT_MAX_RETRIES = 2;
-const DEFAULT_SSH_RECONNECT_DELAY_SECONDS = 10;
-
 export function createDefaultSiteSettingsDraft(siteUrl: string): SiteSettingsDraft {
   return {
-    siteName: DEFAULT_SITE_NAME,
+    siteName: SITE_SETTING_DEFAULTS.siteName,
     siteUrl,
-    language: DEFAULT_LANGUAGE,
-    bellThrottleSeconds: DEFAULT_BELL_THROTTLE_SECONDS,
-    notificationThrottleSeconds: DEFAULT_NOTIFICATION_THROTTLE_SECONDS,
-    enableBrowserNotificationToast: true,
-    enableNotificationPush: true,
-    enableBellPush: true,
-    enableBellSound: true,
-    sshReconnectMaxRetries: DEFAULT_SSH_RECONNECT_MAX_RETRIES,
-    sshReconnectDelaySeconds: DEFAULT_SSH_RECONNECT_DELAY_SECONDS,
+    language: SITE_SETTING_DEFAULTS.language,
+    bellThrottleSeconds: SITE_SETTING_DEFAULTS.bellThrottleSeconds,
+    notificationThrottleSeconds: SITE_SETTING_DEFAULTS.notificationThrottleSeconds,
+    enableBrowserNotificationToast: SITE_SETTING_DEFAULTS.enableBrowserNotificationToast,
+    enableNotificationPush: SITE_SETTING_DEFAULTS.enableNotificationPush,
+    enableBellPush: SITE_SETTING_DEFAULTS.enableBellPush,
+    enableBellSound: SITE_SETTING_DEFAULTS.enableBellSound,
+    sshReconnectMaxRetries: SITE_SETTING_DEFAULTS.sshReconnectMaxRetries,
+    sshReconnectDelaySeconds: SITE_SETTING_DEFAULTS.sshReconnectDelaySeconds,
   };
 }
 
@@ -48,17 +41,21 @@ export function siteSettingsToDraft(settings: SiteSettings): SiteSettingsDraft {
   return {
     siteName: settings.siteName,
     siteUrl: settings.siteUrl,
-    language: settings.language ?? DEFAULT_LANGUAGE,
+    language: settings.language ?? SITE_SETTING_DEFAULTS.language,
     bellThrottleSeconds: settings.bellThrottleSeconds,
     notificationThrottleSeconds:
-      settings.notificationThrottleSeconds ?? DEFAULT_NOTIFICATION_THROTTLE_SECONDS,
-    enableBrowserNotificationToast: settings.enableBrowserNotificationToast ?? true,
-    enableNotificationPush: settings.enableNotificationPush ?? true,
-    enableBellPush: settings.enableBellPush ?? true,
-    enableBellSound: settings.enableBellSound ?? true,
-    sshReconnectMaxRetries: settings.sshReconnectMaxRetries ?? DEFAULT_SSH_RECONNECT_MAX_RETRIES,
+      settings.notificationThrottleSeconds ?? SITE_SETTING_DEFAULTS.notificationThrottleSeconds,
+    enableBrowserNotificationToast:
+      settings.enableBrowserNotificationToast ??
+      SITE_SETTING_DEFAULTS.enableBrowserNotificationToast,
+    enableNotificationPush:
+      settings.enableNotificationPush ?? SITE_SETTING_DEFAULTS.enableNotificationPush,
+    enableBellPush: settings.enableBellPush ?? SITE_SETTING_DEFAULTS.enableBellPush,
+    enableBellSound: settings.enableBellSound ?? SITE_SETTING_DEFAULTS.enableBellSound,
+    sshReconnectMaxRetries:
+      settings.sshReconnectMaxRetries ?? SITE_SETTING_DEFAULTS.sshReconnectMaxRetries,
     sshReconnectDelaySeconds:
-      settings.sshReconnectDelaySeconds ?? DEFAULT_SSH_RECONNECT_DELAY_SECONDS,
+      settings.sshReconnectDelaySeconds ?? SITE_SETTING_DEFAULTS.sshReconnectDelaySeconds,
   };
 }
 

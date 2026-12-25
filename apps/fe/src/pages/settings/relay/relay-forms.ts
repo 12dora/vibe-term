@@ -10,7 +10,11 @@ import type {
   RelayQuota,
   RelayTenantPatch,
 } from '@vibeterm/api-client/relay/admin-api';
-import { RELAY_LIMITS_BOUNDS, RELAY_QUOTA_LIMITS } from '@vibeterm/api-client/relay/admin-api';
+import {
+  RELAY_LIMITS_BOUNDS,
+  RELAY_PASSWORD_MIN_LENGTH,
+  RELAY_QUOTA_LIMITS,
+} from '@vibeterm/shared/relay';
 import { bytesToKb, bytesToMb, kbToBytes, mbToBytes } from './relay-format';
 
 /** 带宽字段用 KB/s 收，上限按服务端的字节上限折算。 */
@@ -55,8 +59,6 @@ export interface QuotaErrors {
 export type QuotaParseResult =
   | { quota: RelayQuota; errors: null }
   | { quota: null; errors: QuotaErrors };
-
-export const PASSWORD_MIN_LENGTH = 8;
 
 export function quotaToDraft(quota: RelayQuota): QuotaDraft {
   const bandwidthKb =
@@ -283,7 +285,7 @@ export function emptyPasswordDraft(): PasswordDraft {
 
 export function parsePasswordDraft(draft: PasswordDraft): PasswordParseResult {
   if (draft.clear) return { body: { password: null, mode: draft.mode }, error: null };
-  if (draft.password.length < PASSWORD_MIN_LENGTH) {
+  if (draft.password.length < RELAY_PASSWORD_MIN_LENGTH) {
     return { body: null, error: 'relay.admin.password.tooShort' };
   }
   return { body: { password: draft.password, mode: draft.mode }, error: null };

@@ -1,6 +1,6 @@
 // 配额四件套（节点数 / 并发流 / 带宽 / 单文件上限）的字段组：默认配额表单与单租户覆盖共用。
 
-import { RELAY_QUOTA_LIMITS } from '@vibeterm/api-client/relay/admin-api';
+import { RELAY_QUOTA_LIMITS } from '@vibeterm/shared/relay';
 import { FormField } from '@vibeterm/ui/field';
 import { Input } from '@vibeterm/ui/input';
 import { Switch } from '@vibeterm/ui/switch';

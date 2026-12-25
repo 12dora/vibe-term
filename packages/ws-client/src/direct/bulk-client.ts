@@ -14,14 +14,15 @@
 // 注意：本通道**不经过 `DirectDataChannelCarrier`**——不分片、不走 Borsh envelope，
 // 背压自己按 4 MiB 高水位 / 1 MiB 低水位处理。
 
-import { BULK_FRAME_BYTES, iterateFrames, toBytes } from '@vibeterm/transfer';
 import {
+  BULK_CHANNEL_PREFIX,
   DC_HIGH_WATER_BYTES,
   DC_LOW_WATER_BYTES,
-  type RTCDataChannelLike,
-} from './data-channel-carrier';
+} from '@vibeterm/shared/link';
+import { BULK_FRAME_BYTES, iterateFrames, toBytes } from '@vibeterm/transfer';
+import type { RTCDataChannelLike } from './data-channel-carrier';
 
-export const BULK_CHANNEL_PREFIX = 'bulk:';
+export { BULK_CHANNEL_PREFIX };
 /** 两个方向统一 16 KiB（与 node 侧 `rtc/bulk.ts` 同源，避免收发帧长打架）。 */
 export const BULK_FRAME_SIZE = BULK_FRAME_BYTES;
 export const DEFAULT_BULK_OPEN_TIMEOUT_MS = 15_000;

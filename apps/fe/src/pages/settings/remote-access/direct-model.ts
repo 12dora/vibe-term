@@ -2,6 +2,7 @@
 // 与 React 无关，便于脱离 DOM 直接测。
 
 import type { LocalAuthStatus } from '@vibeterm/shared';
+import { LOCAL_AUTH_MIN_PASSWORD_LENGTH, USERNAME_PATTERN } from '@vibeterm/shared/auth';
 
 /**
  * 直连场景下这台机器的访问保护档位：
@@ -34,10 +35,6 @@ export function directEnableStage(
   return localAuth?.credentialsPresent ? 'enable' : 'bootstrap';
 }
 
-/** 与后端 `local-auth-settings.ts` 保持一致：这里只做即时反馈，真正把关在后端。 */
-const USERNAME = /^[A-Za-z0-9._-]{1,64}$/;
-export const LOCAL_AUTH_MIN_PASSWORD = 8;
-
 export interface BootstrapDraft {
   username: string;
   password: string;
@@ -47,8 +44,8 @@ export interface BootstrapDraft {
 export type BootstrapDraftError = 'username' | 'password' | 'confirm' | null;
 
 export function bootstrapDraftError(draft: BootstrapDraft): BootstrapDraftError {
-  if (!USERNAME.test(draft.username)) return 'username';
-  if (draft.password.length < LOCAL_AUTH_MIN_PASSWORD) return 'password';
+  if (!USERNAME_PATTERN.test(draft.username)) return 'username';
+  if (draft.password.length < LOCAL_AUTH_MIN_PASSWORD_LENGTH) return 'password';
   if (draft.password !== draft.confirm) return 'confirm';
   return null;
 }

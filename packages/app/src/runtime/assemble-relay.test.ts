@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createMigratedAuthDb } from '../../../../apps/gateway/src/auth/test-db';
 import { RELAY_UPLINK_WS_KIND } from '../../../../apps/gateway/src/relay';
 import type { GatewayRuntime } from '../../../../apps/gateway/src/runtime';
-import { assembleVibeTerm, isRelayOnly, meshShutdownNeeded } from './assemble';
+import { assembleVibeTerm, meshShutdownNeeded } from './assemble';
 
 const dummyServer = { upgrade: () => false } as unknown as Bun.Server<unknown>;
 
@@ -131,9 +131,6 @@ describe('assembleVibeTerm relay role', () => {
 
   test('role helpers treat relay as a shutdown-needing role', () => {
     expect(meshShutdownNeeded({ node: false, relay: true })).toBe(true);
-    expect(isRelayOnly({ node: false, relay: true })).toBe(true);
-    expect(isRelayOnly({ node: true, relay: true })).toBe(false);
-    expect(isRelayOnly({ node: false, relay: false })).toBe(false);
   });
 });
 

@@ -1,3 +1,4 @@
+import { wsBorsh } from '@vibeterm/shared';
 import { stamp } from '../mesh/mesh-log';
 import type { CanonicalFeedSession } from './canonical-feed-session';
 import { gatewayEventLoopLag } from './event-loop-lag';
@@ -352,7 +353,7 @@ export function logGatewayActivityMetricsIfDue(host: GatewayMetricsHost): void {
     const clientImpl = client.borshState.clientImpl;
     if (clientImpl === null) {
       unnegotiatedClients += 1;
-    } else if (clientImpl === 'vibeterm-fe' || clientImpl === 'tmex-fe') {
+    } else if (wsBorsh.isWebFrontendClientImpl(clientImpl)) {
       // 缓存里的旧前端 bundle 仍自称 tmex-fe，归到同一个桶
       vibetermFeClients += 1;
     } else if (clientImpl === 'vibex-companion') {

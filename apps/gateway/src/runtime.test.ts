@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { isRelayOnly, parseVibeTermRoles } from './config';
+import { isRelayOnly, parseVibeTermRoles } from '@vibeterm/shared';
 import {
   type LiveStartGates,
   liveServicesEnabled,

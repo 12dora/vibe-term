@@ -2,13 +2,13 @@ import { isIP } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, posix, resolve, win32 } from 'node:path';
 import {
+  SITE_SETTING_DEFAULTS,
   type VibeTermRoles,
   WILDCARD_IP_HOSTS,
-  isVibeTermRoleName,
-  normalizeLegacyRoleName,
-  rolesFromName,
+  parseVibeTermRoles,
 } from '@vibeterm/shared';
 import { DEFAULT_PEER_PORT, parsePortRange, parseStunServersEnv } from '@vibeterm/shared/net';
+import { RELAY_LIMITS_BOUNDS } from '@vibeterm/shared/relay';
 import { parseBoolEnv, parseBoolFlag, parsePort } from '../../../packages/shared/src/env/parse';
 import { resolveMemoryProfile } from './memory-profile';
 import { classifyRemoteAddress, isCgnatIpv4, isFakeIpv4 } from './mesh/address-class';
@@ -82,28 +82,6 @@ function getGatewayOwnerToken(): string | null {
     throw new Error('VIBETERM_GATEWAY_OWNER_TOKEN must be exactly 32 bytes encoded as hex');
   }
   return value.toLowerCase();
-}
-
-let warnedLegacyHubNode = false;
-
-export function parseVibeTermRoles(raw: string | undefined): VibeTermRoles {
-  if (raw === undefined) {
-    return rolesFromName('standalone');
-  }
-  const { name, legacy } = normalizeLegacyRoleName(raw);
-  if (legacy && !warnedLegacyHubNode) {
-    warnedLegacyHubNode = true;
-    console.warn('[roles] VIBETERM_ROLES=hub,node is no longer supported; running as node');
-  }
-  if (!isVibeTermRoleName(name)) {
-    throw new Error('VIBETERM_ROLES must be one of standalone | node | relay | relay,node');
-  }
-  return rolesFromName(name);
-}
-
-/** `relay` 单跑（不带 node）：无用户、无设备、不应拉起即时通讯轮询。 */
-export function isRelayOnly(roles: VibeTermRoles): boolean {
-  return roles.relay && !roles.node;
 }
 
 export function resolveLiveRoles(env: NodeJS.ProcessEnv = process.env): VibeTermRoles {
@@ -225,7 +203,7 @@ export const RELAY_AUTO_SELECT_INTERVAL_DEFAULT_MS = 60_000;
 export const RELAY_AUTO_SELECT_INTERVAL_MIN_MS = 1_000;
 export const RELAY_AUTO_SELECT_INTERVAL_MAX_MS = 24 * 60 * 60 * 1000;
 
-export const RELAY_MAX_TENANTS_CAP = 65536;
+export const RELAY_MAX_TENANTS_CAP = RELAY_LIMITS_BOUNDS.maxTenants;
 
 /** `VIBETERM_RELAY_MAX_TENANTS`：未设 / 空白 → 默认 50；非法或越界启动失败。 */
 export function parseRelayMaxTenants(raw: string | undefined): number {
@@ -297,7 +275,7 @@ export const config = {
   bindHost: getEnv('VIBETERM_BIND_HOST', '0.0.0.0'),
   originUrl: originUrlFromBindHost(getEnv('VIBETERM_BIND_HOST', '0.0.0.0'), resolveGatewayPort()),
   baseUrl: getEnv('VIBETERM_BASE_URL', 'http://127.0.0.1:8085'),
-  siteNameDefault: getEnv('VIBETERM_SITE_NAME', 'VibeTerm'),
+  siteNameDefault: getEnv('VIBETERM_SITE_NAME', SITE_SETTING_DEFAULTS.siteName),
 
   // 数据库。默认值只用于 dev/test；生产的 DATABASE_URL 由安装版 app.env 注入，
   // 已有安装仍指向安装目录里的 tmex.db。
@@ -314,9 +292,15 @@ export const config = {
   ),
 
   // 设置默认值（可被数据库中的实际设置覆盖）
-  bellThrottleSecondsDefault: Number.parseInt(getEnv('VIBETERM_BELL_THROTTLE_SECONDS', '6'), 10),
+  bellThrottleSecondsDefault: Number.parseInt(
+    getEnv('VIBETERM_BELL_THROTTLE_SECONDS', `${SITE_SETTING_DEFAULTS.bellThrottleSeconds}`),
+    10
+  ),
   notificationThrottleSecondsDefault: Number.parseInt(
-    getEnv('VIBETERM_NOTIFICATION_THROTTLE_SECONDS', '3'),
+    getEnv(
+      'VIBETERM_NOTIFICATION_THROTTLE_SECONDS',
+      `${SITE_SETTING_DEFAULTS.notificationThrottleSeconds}`
+    ),
     10
   ),
   tmuxAllowPassthrough: getBooleanEnv('VIBETERM_TMUX_ALLOW_PASSTHROUGH', false),
@@ -337,14 +321,17 @@ export const config = {
   tmuxBin: resolveTmuxBin(),
   gatewayOwnerToken: getGatewayOwnerToken(),
   sshReconnectMaxRetriesDefault: Number.parseInt(
-    getEnv('VIBETERM_SSH_RECONNECT_MAX_RETRIES', '2'),
+    getEnv('VIBETERM_SSH_RECONNECT_MAX_RETRIES', `${SITE_SETTING_DEFAULTS.sshReconnectMaxRetries}`),
     10
   ),
   sshReconnectDelaySecondsDefault: Number.parseInt(
-    getEnv('VIBETERM_SSH_RECONNECT_DELAY_SECONDS', '10'),
+    getEnv(
+      'VIBETERM_SSH_RECONNECT_DELAY_SECONDS',
+      `${SITE_SETTING_DEFAULTS.sshReconnectDelaySeconds}`
+    ),
     10
   ),
-  languageDefault: getEnv('VIBETERM_DEFAULT_LANGUAGE', 'en_US'),
+  languageDefault: getEnv('VIBETERM_DEFAULT_LANGUAGE', SITE_SETTING_DEFAULTS.language),
 
   roles: parseVibeTermRoles(process.env.VIBETERM_ROLES),
   relayPublicUrl: getOptionalEnv('VIBETERM_RELAY_PUBLIC_URL'),

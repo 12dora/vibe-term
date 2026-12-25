@@ -41,6 +41,10 @@ export {
 } from './secure-channel-link';
 export { byteTransportFromStream } from './stream-transport';
 export {
+  BULK_CHANNEL_PREFIX,
+  DC_HIGH_WATER_BYTES,
+  DC_LOW_WATER_BYTES,
+  SESS_CHANNEL_LABEL,
   DC_MAX_MESSAGE_BYTES,
   DEFAULT_FRAME_TIMEOUT_MS,
   DEFAULT_MAX_IN_FLIGHT,

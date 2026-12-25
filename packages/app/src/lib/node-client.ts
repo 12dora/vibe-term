@@ -1,8 +1,4 @@
 import {
-  LEGACY_NODE_SESSION_COOKIE_PREFIX,
-  NODE_SESSION_COOKIE_PREFIX,
-} from '../../../../apps/gateway/src/auth/cookies';
-import {
   type RootKey,
   buildLogin,
   createDelegation,
@@ -14,6 +10,7 @@ import {
   signLogin,
 } from '../../../shared/src/auth';
 import { SET_SESSION_HEADER, readHeaderPair } from '../../../shared/src/http/mesh-headers';
+import { NODE_SESSION_COOKIE_PREFIXES } from '../../../shared/src/http/session-cookies';
 import { t } from '../i18n';
 import type { FetchLike } from './fetch-like';
 
@@ -217,15 +214,9 @@ function authLoginError(status: number, body: Record<string, unknown>): Error {
   return new Error(mapped.startsWith('cli.') ? t(mapped) : mapped);
 }
 
-/** 会话 cookie 前缀：新名在前，旧名供混合版本期的老节点使用。 */
-const SESSION_COOKIE_PREFIXES = [
-  NODE_SESSION_COOKIE_PREFIX,
-  LEGACY_NODE_SESSION_COOKIE_PREFIX,
-] as const;
-
 /** 请求侧两个前缀都带：对端是 ≥2.0 还是 1.1.x 都能认出会话。 */
 export function cookieHeaderForSession(sid: string, nodeId: string): string {
-  const names = SESSION_COOKIE_PREFIXES.flatMap((prefix) =>
+  const names = NODE_SESSION_COOKIE_PREFIXES.flatMap((prefix) =>
     !nodeId || nodeId === 'self' ? [`${prefix}self`] : [`${prefix}self`, `${prefix}${nodeId}`]
   );
   return names.map((name) => `${name}=${sid}`).join('; ');
@@ -238,7 +229,7 @@ export function sessionIdFromLoginResponse(response: Response, nodeId: string): 
   if (fromHeader) return fromHeader;
 
   const cookies = collectSetCookies(response);
-  for (const prefix of SESSION_COOKIE_PREFIXES) {
+  for (const prefix of NODE_SESSION_COOKIE_PREFIXES) {
     const selfCookie = cookies.get(`${prefix}self`);
     if (selfCookie) return selfCookie;
     if (nodeId) {
@@ -247,11 +238,13 @@ export function sessionIdFromLoginResponse(response: Response, nodeId: string): 
     }
   }
   for (const [name, value] of cookies) {
-    if (SESSION_COOKIE_PREFIXES.some((prefix) => name.startsWith(prefix)) && value) return value;
+    const isSession = NODE_SESSION_COOKIE_PREFIXES.some((prefix) => name.startsWith(prefix));
+    if (isSession && value) return value;
   }
   return '';
 }
 
+// 霰弹豁免：登录只取 sid，容忍缺 maxAge 段的响应；parseSetSessionHeader 解析的是完整的会话下发。
 function sessionIdFromSetSessionHeader(value: string | null): string {
   if (!value) return '';
   const split = value.indexOf(';');

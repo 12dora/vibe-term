@@ -1,4 +1,6 @@
 export const ACCOUNT_PASSWORD_MIN_LENGTH = 12;
+export const LOCAL_AUTH_MIN_PASSWORD_LENGTH = 8;
+export const USERNAME_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
 
 export type AccountPasswordIssue = 'too_short' | 'too_simple';
 

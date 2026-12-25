@@ -3,6 +3,13 @@
     {"name": "POSIX 路径词法规范化", "owner": "packages/shared/src/posix-path.ts::normalizePosixPath", "forbid": {"ignore": [["", "."]]}, "desc": "文件操作的路径折叠 . / .. / 重复斜杠只在这里写"},
     {"name": "隧道访问控制方式", "owner": "packages/shared/src/contracts/tunnel.ts::TUNNEL_ACCESS_MODES", "desc": "none / login / cloudflare 的取值集合，校验与枚举一律引用"},
     {"name": "节点到达路径分类", "owner": "packages/shared/src/contracts/mesh-node.ts::MESH_NODE_REACH_KINDS", "desc": "lan / wan / relay 的取值集合，线上值收敛走 normalizeMeshNodeReach"},
-    {"name": "设备类型", "owner": "packages/shared/src/contracts/devices.ts::DEVICE_TYPES", "desc": "local / ssh 的取值集合，校验与枚举一律引用"}
+    {"name": "设备类型", "owner": "packages/shared/src/contracts/devices.ts::DEVICE_TYPES", "desc": "local / ssh 的取值集合，校验与枚举一律引用"},
+    {"name": "VIBETERM_ROLES 解析", "owner": "packages/shared/src/roles.ts::parseVibeTermRoleName", "desc": "角色环境变量的解析、空值默认与报错文案只在这里写"},
+    {"name": "Web 前端客户端标识", "owner": "packages/shared/src/ws-borsh/hello-c2s.ts::WS_CLIENT_IMPL", "forbid": {"values": ["vibeterm-fe", "tmex-fe"], "ignore": ["vibeterm-cli"]}, "desc": "HELLO 的 clientImpl 取值，是否网页前端走 isWebFrontendClientImpl"},
+    {"name": "本机登录用户名格式", "owner": "packages/shared/src/auth/password-policy.ts::USERNAME_PATTERN", "desc": "用户名允许的字符与长度"},
+    {"name": "会话失效关闭码", "owner": "packages/shared/src/contracts/websocket.ts::WS_CLOSE_LOGIN_REQUIRED", "forbid": {"values": [4401]}, "desc": "WS 因会话或凭证失效关闭时的关闭码"},
+    {"name": "分享结束关闭码", "owner": "packages/shared/src/share/types.ts::SHARE_WS_CLOSE_ENDED", "forbid": {"values": [4410]}, "desc": "分享终止、到期或窗口关闭的关闭码"},
+    {"name": "会话与令牌 cookie 前缀", "owner": "packages/shared/src/http/session-cookies.ts", "forbid": {"values": ["vibeterm_s_", "tmex_s_", "vibeterm_t_"]}, "desc": "节点会话、访问令牌的 cookie 名与 set-session 头解析"},
+    {"name": "直连数据通道标签", "owner": "packages/shared/src/link/fragment-core.ts::BULK_CHANNEL_PREFIX", "forbid": {"values": ["bulk:", "sess"]}, "desc": "浏览器与网关直连的通道标签和背压水位两端共用"}
   ]
 }

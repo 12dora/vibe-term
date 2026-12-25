@@ -1,6 +1,7 @@
 // `vibeterm nodes relay ls|switch|rm|readmit|unpin`
 
 import { RELAY_RECORD_MAX_RELAYS } from '@vibeterm/shared/auth';
+import { RELAY_PASSWORD_MIN_LENGTH } from '@vibeterm/shared/relay';
 import { flagBool } from '../core/args';
 import {
   type SubHandler,
@@ -20,6 +21,7 @@ import {
   fetchRelayStatus,
 } from '../core/nodes-relay';
 import {
+  enrollPasswordTooShort,
   enrollPasswordView,
   fetchEnrollPassword,
   readmitStaleMembers,
@@ -153,8 +155,6 @@ const unpin: SubHandler = async (ctx, _flags, positionals) => {
   emit(ctx, { ok: true, unpinned: true }, () => ctx.out.line('unpinned'));
 };
 
-const ENROLL_PASSWORD_MIN_LENGTH = 8;
-
 async function resolvePasswordUrl(
   ctx: Parameters<SubHandler>[0],
   url: string | undefined
@@ -204,10 +204,8 @@ async function readNextEnrollPassword(
   if (next === undefined) {
     throw new UsageError('missing --password, --password-stdin, or --password-file');
   }
-  if (next.length < ENROLL_PASSWORD_MIN_LENGTH) {
-    throw new UsageError(
-      'enroll password must be at least 8 characters (relay_password_too_short)'
-    );
+  if (next.length < RELAY_PASSWORD_MIN_LENGTH) {
+    throw enrollPasswordTooShort();
   }
   return next;
 }

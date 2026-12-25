@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { MIN_RELAY_CLIENT_VERSION, RELAY_KEYLOG_SEQ_MISMATCH } from '@vibeterm/shared/relay';
+import {
+  MIN_RELAY_CLIENT_VERSION,
+  RELAY_KEYLOG_SEQ_MISMATCH,
+  RELAY_QUOTA_LIMITS,
+} from '@vibeterm/shared/relay';
 import { nodeVersionMeets } from '../mesh/node-version';
 import { RelayBandwidthLimiter, SMALL_FRAME_BYPASS_BURST_BYTES } from './relay-bandwidth';
 import { RelayEnrollLimiter } from './relay-enroll-limiter';
@@ -15,7 +19,6 @@ import {
   verifyRelayPassword,
 } from './relay-password';
 import {
-  RELAY_QUOTA_MAX_FILE_BYTES,
   RELAY_TOKEN_BUCKET_BYPASS_BYTES,
   RelayTokenBucket,
   defaultRelayQuota,
@@ -89,7 +92,7 @@ describe('relay quota', () => {
       normalizeRelayQuota({
         maxNodes: 2,
         maxStreams: 4,
-        maxFileBytes: RELAY_QUOTA_MAX_FILE_BYTES + 1,
+        maxFileBytes: RELAY_QUOTA_LIMITS.maxFileBytes + 1,
       })
     ).toBeNull();
   });

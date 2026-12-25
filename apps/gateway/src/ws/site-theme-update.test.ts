@@ -233,6 +233,14 @@ describe('WebSocketServer HELLO initial site theme sync', () => {
     expect(wsA.sent).toHaveLength(wsACountBeforeHello);
   });
 
+  test('sends the theme to the legacy tmex-fe web bundle as well', async () => {
+    const server = new WebSocketServer();
+    server.currentTheme = 'light';
+    const ws = openWs(server);
+    await sendHello(server, ws, { clientImpl: 'tmex-fe' });
+    expect(decodeKinds(ws.sent)).toEqual(HELLO_THEME_KINDS);
+  });
+
   test('skips unadvertised older client without hello-theme-v1 capability', async () => {
     const server = new WebSocketServer();
     server.currentTheme = 'light';
@@ -241,13 +249,12 @@ describe('WebSocketServer HELLO initial site theme sync', () => {
     expect(decodeKinds(ws.sent)).toEqual([wsBorsh.KIND_HELLO_S2C]);
   });
 
-  test('skips uninitialized theme, share, CLI, and non-vibeterm-fe sessions', async () => {
+  test('skips uninitialized theme, share, CLI, and non-web-frontend sessions', async () => {
     const server = new WebSocketServer();
     const cases: Array<['light' | null, string?, boolean?]> = [
       [null],
       ['light', 'vibeterm-fe', true],
       ['light', 'vibeterm-cli'],
-      ['light', 'tmex-fe'],
       ['light', 'vibex-companion'],
     ];
     for (const [theme, clientImpl, share] of cases) {

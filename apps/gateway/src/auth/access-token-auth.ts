@@ -1,9 +1,9 @@
 import type { AccessTokenScope } from '@vibeterm/shared';
+import { accessTokenCookieName } from '@vibeterm/shared/http/session-cookies';
 import { verifyAccessToken } from './access-tokens';
 import { parseCookies } from './cookies';
 
 export const TOKEN_CREDENTIAL_PREFIX = 'tok:';
-export const ACCESS_TOKEN_COOKIE_PREFIX = 'vibeterm_t_';
 const BEARER = /^Bearer\s+(\S+)\s*$/i;
 
 export type TokenPrincipal = {
@@ -11,10 +11,6 @@ export type TokenPrincipal = {
   userId: string;
   scopes: readonly AccessTokenScope[];
 };
-
-export function accessTokenCookieName(nodeId: string): string {
-  return `${ACCESS_TOKEN_COOKIE_PREFIX}${nodeId}`;
-}
 
 export function isTokenCredential(value: string | null | undefined): value is string {
   return typeof value === 'string' && value.startsWith(TOKEN_CREDENTIAL_PREFIX);

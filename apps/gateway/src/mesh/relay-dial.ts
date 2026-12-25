@@ -1,6 +1,7 @@
+import { parseVibeTermRoles } from '@vibeterm/shared';
 import { hostFromUrl } from '@vibeterm/shared/auth';
 import { isLoopbackHostname } from '@vibeterm/shared/net';
-import { parseVibeTermRoles, resolveGatewayPort } from '../config';
+import { resolveGatewayPort } from '../config';
 
 export type RelayDialContext = {
   roles: { relay: boolean };

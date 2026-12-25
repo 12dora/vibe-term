@@ -1,3 +1,10 @@
+import {
+  LEGACY_NODE_SESSION_COOKIE_PREFIX,
+  nodeSessionCookieName,
+} from '@vibeterm/shared/http/session-cookies';
+
+export { nodeSessionCookieName };
+
 const CANONICAL_NODE_ID_HEX = /^[0-9a-f]{32}$/;
 const SAFE_ERROR_LOG_NAMES = new Set(['PeerHandshakeError', 'LinkError']);
 
@@ -22,14 +29,6 @@ export function parseCookies(header: string | null | undefined): Map<string, str
 
 export function isCanonicalNodeId(id: string): boolean {
   return CANONICAL_NODE_ID_HEX.test(id);
-}
-
-export const NODE_SESSION_COOKIE_PREFIX = 'vibeterm_s_';
-/** tmex 时期的会话 cookie 前缀：混合版本期同时签发与读取，全网 ≥2.0 后可删。 */
-export const LEGACY_NODE_SESSION_COOKIE_PREFIX = 'tmex_s_';
-
-export function nodeSessionCookieName(nodeId: string): string {
-  return `${NODE_SESSION_COOKIE_PREFIX}${nodeId}`;
 }
 
 export function legacyNodeSessionCookieName(nodeId: string): string {

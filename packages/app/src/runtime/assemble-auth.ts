@@ -21,18 +21,13 @@ import { resolveInstallDir as resolveGatewayInstallDir } from '../../../../apps/
 import { decodeCertificate } from '../../../shared/src/auth';
 import { type LocalAuthContext, createAuthContextFromDb } from '../lib/local-auth';
 import { loadNodeDatachannel } from '../lib/native-datachannel';
-import type { VibeTermRoles } from '../lib/roles';
+import { type VibeTermRoles, isRelayOnly } from '../lib/roles';
 import type { TlsService } from '../tls/tls-service';
 import { advertisedTlsInfo } from './assemble-routes';
 import { resolveSetupEnvPath } from './setup-service';
 
 export const MASTER_KEY_RECOVERY_HINT =
   'Restore VIBETERM_MASTER_KEY from backups/app.env.* and restart; if the key is lost, run vibeterm mesh reset-identity and re-join. Reconfigure other affected encrypted credentials locally.';
-
-/** `relay` 单跑（不带 node）：无前端、无用户存储、无 tmux 依赖。 */
-export function isRelayOnly(roles: VibeTermRoles): boolean {
-  return roles.relay && !roles.node;
-}
 
 type AssembleAuthOpts = {
   roles?: VibeTermRoles;

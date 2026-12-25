@@ -1,16 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import {
-  SHARE_WS_ENDED_CODE,
-  SHARE_WS_LOGIN_REQUIRED_CODE,
-  SHARE_WS_QUERY_PARAM,
-  isShareTerminalCloseCode,
-  withShareWsParam,
-} from './share-runtime';
+import { WS_CLOSE_LOGIN_REQUIRED } from '@vibeterm/shared';
+import { SHARE_WS_CLOSE_ENDED } from '@vibeterm/shared/share';
+import { SHARE_WS_QUERY_PARAM, isShareTerminalCloseCode, withShareWsParam } from './share-runtime';
 
 describe('isShareTerminalCloseCode', () => {
   test('4410 / 4401 是终态：重连只会被原样再关一次', () => {
-    expect(isShareTerminalCloseCode(SHARE_WS_ENDED_CODE)).toBe(true);
-    expect(isShareTerminalCloseCode(SHARE_WS_LOGIN_REQUIRED_CODE)).toBe(true);
+    expect(isShareTerminalCloseCode(SHARE_WS_CLOSE_ENDED)).toBe(true);
+    expect(isShareTerminalCloseCode(WS_CLOSE_LOGIN_REQUIRED)).toBe(true);
   });
 
   test('普通断开仍走重连', () => {

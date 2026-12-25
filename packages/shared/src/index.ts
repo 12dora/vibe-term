@@ -199,6 +199,10 @@ export {
   isStandaloneRoles,
   isVibeTermRoleName,
   normalizeLegacyRoleName,
+  parseVibeTermRoleName,
+  parseVibeTermRoles,
+  isRelayOnly,
+  servesGatewayApp,
   roleNameFromFlags,
   rolesFromName,
 } from './roles';

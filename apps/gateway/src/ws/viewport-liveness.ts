@@ -13,9 +13,9 @@ export const VIEWPORT_LIVENESS_SWEEP_MS = 5_000;
 
 /** 这些客户端连上即按 HELLO 播报的间隔发 PING；入口 failover 重放的 HELLO 也带同一标识。 */
 export const HEARTBEAT_CLIENT_IMPLS: ReadonlySet<string> = new Set([
-  'vibeterm-fe',
-  'tmex-fe',
-  'vibeterm-cli',
+  wsBorsh.WS_CLIENT_IMPL.web,
+  wsBorsh.WS_CLIENT_IMPL.legacyWeb,
+  wsBorsh.WS_CLIENT_IMPL.cli,
 ]);
 
 /**

@@ -1,4 +1,4 @@
-import type { Device } from '@vibeterm/shared';
+import { type Device, WS_CLOSE_LOGIN_REQUIRED } from '@vibeterm/shared';
 import {
   EC_DEAD_MS,
   EC_PING_MS,
@@ -187,7 +187,7 @@ class ExecConnection implements ExecChannelInbound {
   private onHello(frame: EcFrame): void {
     if (frame.kind !== EcKind.HELLO) throw new ProtocolViolation('first frame must be HELLO');
     if (!this.deps.credentialValid(this.auth)) {
-      this.terminate(4401, 'credential revoked');
+      this.terminate(WS_CLOSE_LOGIN_REQUIRED, 'credential revoked');
       return;
     }
     const result = validateHello(decodeJson(frame.payload));

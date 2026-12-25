@@ -9,6 +9,7 @@
 //     待 primary 重新 READY 后用新 connectionId 重来。
 
 import { CONNECTION_HEADER } from '@vibeterm/shared/http/mesh-headers';
+import { SESS_CHANNEL_LABEL } from '@vibeterm/shared/link';
 import { isIceConnectedState } from '@vibeterm/shared/net';
 import type { DirectCarrierLike } from '../carrier-switch';
 import { DirectDataChannelCarrier, type RTCDataChannelLike } from './data-channel-carrier';
@@ -71,7 +72,7 @@ export { buildIceServers } from './direct-ice-servers';
 
 export type DirectCarrierState = 'idle' | 'connecting' | 'active' | 'failed';
 
-export const SESS_CHANNEL_LABEL = 'sess';
+export { SESS_CHANNEL_LABEL };
 export { RTC_CONFIG_PATH } from './direct-negotiate';
 export {
   MESH_CONNECTION_PATH,

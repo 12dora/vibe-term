@@ -4,6 +4,7 @@ import {
   normalizeFingerprint,
   parseSdpFingerprint,
 } from '@vibeterm/shared/auth';
+import { SESS_CHANNEL_LABEL } from '@vibeterm/shared/link';
 import { isIceConnectedState } from '@vibeterm/shared/net';
 import { withPeerHandshakeTimeout } from '../peer-handshake-timeout';
 import { noteRtcGather } from '../port-reach';
@@ -26,7 +27,7 @@ export type { SignalingAttemptState } from './rtc-signal-apply';
 export { createRtcSignalApplier, createSignalingAttemptState } from './rtc-signal-apply';
 
 export const PEER_CHANNEL_LABEL = 'peer';
-export const SESS_CHANNEL_LABEL = 'sess';
+export { SESS_CHANNEL_LABEL };
 
 export type LocalDescriptionEvent = { sdp: string; type: string };
 

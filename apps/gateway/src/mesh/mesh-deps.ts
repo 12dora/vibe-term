@@ -4,6 +4,7 @@ import {
   type MeshNodeReach,
   type MeshNodeTransport,
   type VibeTermRoles,
+  WS_CLOSE_LOGIN_REQUIRED,
   isStandaloneRoles,
 } from '@vibeterm/shared';
 import type { LinkSession } from '@vibeterm/shared/link';
@@ -57,7 +58,7 @@ export const MESH_EXEC_FORWARD_KIND = 'exec-forward';
 export const MESH_REJECT_4401_KIND = 'mesh-reject-4401';
 export const MESH_GATEWAY_WS_KIND = 'gateway-ws';
 export const MESH_SHARE_WS_KIND = 'gateway-share-ws';
-export const WS_CLOSE_LOGIN_REQUIRED = 4401;
+export { WS_CLOSE_LOGIN_REQUIRED };
 
 export type MeshRoles = VibeTermRoles;
 
@@ -335,15 +336,6 @@ export type MeshServerWebSocket = {
   close(code?: number, reason?: string): void;
   getBufferedAmount?(): number;
 };
-
-export function parseSetSessionHeader(value: string): { sid: string; maxAgeSec: number } | null {
-  const split = value.indexOf(';');
-  if (split === -1) return null;
-  const sid = value.slice(0, split).trim();
-  const maxAgeSec = Number(value.slice(split + 1).trim());
-  if (!Number.isFinite(maxAgeSec)) return null;
-  return { sid, maxAgeSec };
-}
 
 export const LOGIN_LIMITER_MAX_KEYS = 10_000;
 export const LOGIN_LIMITER_PRUNE_EVERY = 256;

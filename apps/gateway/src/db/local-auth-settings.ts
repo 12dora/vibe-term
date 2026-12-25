@@ -1,4 +1,5 @@
 import type { LocalAuthStatus, VibeTermRoles } from '@vibeterm/shared';
+import { LOCAL_AUTH_MIN_PASSWORD_LENGTH, USERNAME_PATTERN } from '@vibeterm/shared/auth';
 import { eq } from 'drizzle-orm';
 import type { AuthDb } from '../auth/types';
 import { config } from '../config';
@@ -6,9 +7,6 @@ import { getDb as getOrmDb } from './client';
 import { localAuthSettings, users } from './schema';
 
 export const LOCAL_AUTH_ID = 'default';
-
-const USERNAME_RE = /^[A-Za-z0-9._-]{1,64}$/;
-const MIN_PASSWORD_LEN = 8;
 
 export interface LocalAuthStoreLike {
   getEnabled(): boolean;
@@ -121,14 +119,14 @@ export function decideLocalAuthBootstrap(input: {
 }
 
 export function validateLocalAuthUsername(username: string): LocalAuthDenied | { ok: true } {
-  if (!USERNAME_RE.test(username)) {
+  if (!USERNAME_PATTERN.test(username)) {
     return { ok: false, code: 'invalid_username', status: 400 };
   }
   return { ok: true };
 }
 
 export function validateLocalAuthPassword(password: string): LocalAuthDenied | { ok: true } {
-  if (password.length < MIN_PASSWORD_LEN) {
+  if (password.length < LOCAL_AUTH_MIN_PASSWORD_LENGTH) {
     return { ok: false, code: 'weak_password', status: 400 };
   }
   return { ok: true };

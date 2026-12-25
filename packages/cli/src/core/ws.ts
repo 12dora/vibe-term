@@ -5,6 +5,7 @@
 // 新的 `?cid=` nonce）与浏览器完全一致。
 
 import { generateClientNonce, resolveNodeUrl } from '@vibeterm/api-client/node-url';
+import { WS_CLOSE_LOGIN_REQUIRED, wsBorsh } from '@vibeterm/shared';
 import {
   type GatewayConnection,
   type SocketFactory,
@@ -96,9 +97,6 @@ export interface OpenGatewaySocketOptions {
   clientVersion?: string;
 }
 
-/** 网关在会话失效时用 4401 关闭 WS（见 ws-client 契约）。 */
-export const WS_SESSION_INVALID_CODE = 4401;
-
 /**
  * 建一条到目标 node 的 Gateway WS，等 HELLO 协商完成后返回。
  * 这里只负责连上；pane 订阅之类由各命令组自己做。
@@ -130,7 +128,7 @@ export async function openGatewaySocket(
       closeReason = reason;
     },
     clientOptions: {
-      clientImpl: 'vibeterm-cli',
+      clientImpl: wsBorsh.WS_CLIENT_IMPL.cli,
       // 网关的 canonical v1.1 版本门是 fail-closed 的：版本必须报真的，否则直接 1002。
       clientVersion: options.clientVersion ?? cliVersion(),
       // 首连失败必须立刻交回调用方；重连由各命令自己决定要不要开。
@@ -198,7 +196,7 @@ function buildHandshakeHeaders(
 function closeError(nodeId: string, code: number | null, reason: string, cause?: Error): Error {
   const pop = popCodeFromMessage(reason);
   if (pop) return popAuthError(pop);
-  if (code === WS_SESSION_INVALID_CODE) {
+  if (code === WS_CLOSE_LOGIN_REQUIRED) {
     return new AuthError(
       `gateway websocket to node ${nodeId} was rejected (session invalid)`,
       `run: vibeterm login${nodeId === 'self' ? '' : ` --node ${nodeId}`}`

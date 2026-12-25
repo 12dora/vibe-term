@@ -1,10 +1,13 @@
+import {
+  BULK_CHANNEL_PREFIX,
+  DC_HIGH_WATER_BYTES,
+  DC_LOW_WATER_BYTES,
+} from '@vibeterm/shared/link';
 import { BULK_FRAME_BYTES, BULK_MAX_FRAME_BYTES, iterateFrames } from '@vibeterm/transfer';
 import type { FilesBulkHooks } from '../../api/files';
-import { DC_HIGH_WATER_BYTES, DC_LOW_WATER_BYTES } from './data-channel-carrier';
 import type { DataChannelLike } from './native';
 import { copyBytes, sendBinary, toUint8Array } from './native';
 
-export const BULK_CHANNEL_PREFIX = 'bulk:';
 /** 两个方向统一 16 KiB；接收侧仍放宽到 64 KiB 兼容老版本浏览器端。 */
 export const BULK_FRAME_SIZE = BULK_FRAME_BYTES;
 export const BULK_MAX_RECEIVED_FRAME_SIZE = BULK_MAX_FRAME_BYTES;

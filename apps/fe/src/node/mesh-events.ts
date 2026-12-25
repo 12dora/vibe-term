@@ -4,6 +4,7 @@
 // 该连接**只属于 entry（self）**：mesh 事件是入口对整张 mesh 的视图，不按 node 分身。
 
 import { handleGlobalUnauthorized } from '@vibeterm/api-client/auth/index';
+import { WS_CLOSE_LOGIN_REQUIRED } from '@vibeterm/shared';
 import { createPopCloseGate } from '@vibeterm/ws-client/socket-pop';
 import {
   type EnrollRedeemedPayload,
@@ -33,9 +34,6 @@ export type {
 } from './mesh-events-codec';
 export { KIND_ENROLL_REDEEMED, decodeMeshFrame, encodeRtcSignal } from './mesh-events-codec';
 export { MESH_WS_PING_INTERVAL_MS, MESH_WS_PING_TIMEOUT_MS } from './mesh-ws-ping';
-
-/** 会话在连接期间失效时服务端的关闭码（B2-2b 契约）。 */
-export const WS_UNAUTHORIZED_CLOSE_CODE = 4401;
 
 /** `/mesh/ws` 的绝对地址（始终指向 entry 自身，不带 `/n/:id` 前缀）。 */
 export function meshWsUrl(location?: { protocol: string; host: string }): string {
@@ -519,7 +517,7 @@ export class MeshEventSource {
       const code = closeCodeOf(event);
       // 持有证明被拒不是会话失效：按普通关闭走退避重连（重连会重新签名）；签不了才落到下面的未授权分支。
       const popRetry = this.absorbPopClose(code ?? 0, closeReasonOf(event), this.url);
-      if (code === WS_UNAUTHORIZED_CLOSE_CODE && !popRetry) {
+      if (code === WS_CLOSE_LOGIN_REQUIRED && !popRetry) {
         // 会话已失效：继续重连只会被反复关掉，必须停下并派发一次全局未授权。
         this.started = false;
         this.unauthorizedFlag = true;

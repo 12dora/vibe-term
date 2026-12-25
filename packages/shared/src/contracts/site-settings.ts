@@ -1,6 +1,7 @@
 // 站点设置契约。字段以 SITE_SETTING_FIELDS 为单一真源：
 // 契约类型、PATCH 归一化、merge、CLI key/旗标/USAGE 行均从此表派生。
 
+import { PRODUCT_NAME } from '../brand';
 import { AVAILABLE_LOCALES, DEFAULT_LOCALE, type LocaleCode } from '../i18n/locales/generated/meta';
 import type { ShareOriginCandidate } from '../share/types';
 import { THEME_MODES } from './theme-mode';
@@ -45,7 +46,7 @@ export const SITE_SETTING_FIELDS = [
   {
     key: 'siteName',
     kind: 'string',
-    default: 'VibeTerm',
+    default: PRODUCT_NAME,
     cliFlag: 'siteName',
     patch: true,
     trim: true,
@@ -189,6 +190,11 @@ export type UpdateSiteSettingsRequest = {
     ? F['key']
     : never]?: F['key'] extends 'language' ? LocaleCode : FieldValue<F>;
 };
+
+/** 各字段默认值，按键取用。 */
+export const SITE_SETTING_DEFAULTS = Object.fromEntries(
+  SITE_SETTING_FIELDS.map((field) => [field.key, field.default])
+) as unknown as Readonly<SiteSettings>;
 
 export const SITE_SETTING_KEYS: readonly SiteSettingKey[] = SITE_SETTING_FIELDS.map(
   (field) => field.key

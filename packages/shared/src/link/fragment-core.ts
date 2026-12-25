@@ -1,3 +1,9 @@
+/** 浏览器与网关直连时的 DataChannel 线上约定：标签与发送背压水位。 */
+export const SESS_CHANNEL_LABEL = 'sess';
+export const BULK_CHANNEL_PREFIX = 'bulk:';
+export const DC_HIGH_WATER_BYTES = 4 * 1024 * 1024;
+export const DC_LOW_WATER_BYTES = 1 * 1024 * 1024;
+
 export const FRAGMENT_HEADER_SIZE = 8;
 export const DC_MAX_MESSAGE_BYTES = 64 * 1024;
 export const FRAGMENT_PAYLOAD_SIZE = DC_MAX_MESSAGE_BYTES - FRAGMENT_HEADER_SIZE;

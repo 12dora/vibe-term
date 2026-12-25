@@ -2,7 +2,7 @@
 // 签名是异步的（WebCrypto），而 `SocketFactory` 是同步的：需要签名时先交出一个延迟打开的壳，
 // 签完才真正 `new WebSocket`。无需证明或本页无法签名时可同步直开原 URL。
 
-import { isPopFailureCode } from '@vibeterm/shared';
+import { WS_CLOSE_LOGIN_REQUIRED, isPopFailureCode } from '@vibeterm/shared';
 import type { WebSocketLike } from './client-socket';
 
 /** 返回 null 表示无需证明或本页无法签名，直接使用原 URL。每次建 socket（含重连）重新调用。 */
@@ -12,8 +12,6 @@ const WS_CLOSED = 3;
 const CLOSE_NORMAL = 1000;
 const CLOSE_ABNORMAL = 1006;
 
-/** 服务端因持有证明缺失 / 无效拒绝 WS 时的关闭码与原因（关闭码沿用会话失效的 4401，靠原因区分）。 */
-export const WS_POP_CLOSE_CODE = 4401;
 /** 同一连接在这个窗口内第二次被 POP 拒绝，就不再当作可重签恢复。 */
 export const WS_POP_RETRY_WINDOW_MS = 30_000;
 
@@ -32,7 +30,8 @@ export function setWsPopRecovery(next: WsPopRecovery | null): void {
 }
 
 export function isPopClose(code: number, reason: string): boolean {
-  return code === WS_POP_CLOSE_CODE && isPopFailureCode(reason);
+  // 持有证明被拒沿用会话失效的关闭码，靠原因区分。
+  return code === WS_CLOSE_LOGIN_REQUIRED && isPopFailureCode(reason);
 }
 
 /**

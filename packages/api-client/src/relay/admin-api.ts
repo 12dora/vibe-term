@@ -39,24 +39,6 @@ export interface RelayLimits {
   fairShare: boolean;
 }
 
-/**
- * 服务端对配额的硬上限（`apps/gateway/src/relay/relay-quota.ts`）：任一字段越界都回
- * `400 RELAY_BAD_QUOTA`，表单据此在提交前给字段级报错。
- */
-export const RELAY_QUOTA_LIMITS = {
-  /** 与服务端一致：`relay.list` 一帧最多带 256 个节点，配大了也连不通。 */
-  maxNodes: 256,
-  maxStreams: 65_536,
-  bandwidthBytesPerSec: 10 * 1024 * 1024 * 1024,
-  maxFileBytes: 1024 * 1024 * 1024 * 1024,
-} as const;
-
-/** 中继级限额的硬上限（`apps/gateway/src/relay/relay-limits.ts`）；越界回 `400 RELAY_BAD_LIMITS`。 */
-export const RELAY_LIMITS_BOUNDS = {
-  maxTenants: 65_536,
-  totalBandwidthBytesPerSec: 10 * 1024 * 1024 * 1024,
-} as const;
-
 /** 中继全局配置。`hasPassword` 为 false 时任何人都能 enroll。 */
 export interface RelayConfigSummary {
   hasPassword: boolean;

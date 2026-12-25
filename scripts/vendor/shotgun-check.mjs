@@ -1,6 +1,6 @@
 // shotgun-check.mjs (EasyUI 霰弹门禁独立版)
-// easyui-version: 0.101.0
-// body-sha256: 6cc6a34d0daa885f71c18c3802d65ef7c3f2268fa08b8ae5db1bcabca5ea9f66
+// easyui-version: 0.115.1
+// body-sha256: f4f4f6db206f6db41a831b12940889e8ebc4077ea7a3387d690494125c576ddb
 // 本文件由 EasyUI 的 scripts/build-shotgun-standalone.mjs 生成,请勿手改;升级时用 EasyUI 的 scripts/vendor-shotgun.sh 覆盖。
 // 只依赖 node 内置模块;typescript 取运行目录(cwd)里宿主自己的。口径见 EasyUI docs/GATES.md「霰弹门禁」。
 // ==== body ====
@@ -676,9 +676,14 @@ import path3 from "node:path";
 // scripts/shotgun-registry.mjs
 var REGISTRY_FILE = "shotgun-owners.json";
 var REGISTRY_RULE = "shotgun-registry";
-var FORMAT_HINT = '格式:{"rules": [{"name": "规则名", "owner": "相对路径::符号", "desc": "一句话说明", "mirror": ["另一种语言的同一实现"], "fixture": "两边测试共读的夹具", "forbid": {"values": ["字符串或数字"], "calls": ["函数名"], "regex": ["正则源码"], "columns": ["Model.column"], "ignore": ["不当特征的值"]}}]}';
+var FORMAT_HINT = '格式:{"rules": [{"name": "规则名", "owner": "相对路径::符号", "desc": "一句话说明", "mirror": ["另一种语言的同一实现"], "fixture": "两边测试共读的夹具", "forbid": {"values": ["字符串或数字"], "calls": ["函数名"], "regex": ["正则源码"], "columns": ["Model.column"], "attrs": [{"name": "属性名", "ops": ["<", "-"]}], "ignore": ["不当特征的值"]}}], "noise": [{"values": ["取值", "取值"], "reason": "为什么不是业务规则"}, {"clone": "相对路径::函数或 Class.method", "reason": "…"}]}';
+var TOP_KEYS = ["rules", "exclude", "noise"];
+var NOISE_KEYS = ["values", "clone", "reason"];
 var RULE_KEYS = ["name", "owner", "desc", "mirror", "fixture", "forbid"];
-var FORBID_KEYS = ["values", "calls", "columns", "regex", "ignore"];
+var FORBID_KEYS = ["values", "calls", "columns", "regex", "attrs", "ignore"];
+var ATTR_KEYS = ["name", "ops"];
+var ATTR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+var ATTR_OPS = /* @__PURE__ */ new Set(["<", "<=", ">", ">=", "==", "!=", "-", "+", "*", "/", "//", "%"]);
 var SUPPORTED_EXTENSION = /\.(?:py|ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 function languageOf(file) {
   return file.endsWith(".py") ? "py" : "ts";
@@ -730,12 +735,21 @@ function checkStringList(value) {
   return Array.isArray(value) && value.every((item) => typeof item === "string" && item.length > 0);
 }
 var isScalar = (value) => typeof value === "string" || typeof value === "number" && Number.isFinite(value);
+var isFilledString = (value) => typeof value === "string" && value.trim() !== "";
+var isAttrOps = (ops) => Array.isArray(ops) && ops.length > 0 && ops.every((op) => typeof op === "string" && ATTR_OPS.has(op));
+var isAttrEntry = (entry) => {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+  const keys = Object.keys(entry);
+  if (keys.length !== ATTR_KEYS.length || !ATTR_KEYS.every((key) => keys.includes(key))) return false;
+  return typeof entry.name === "string" && ATTR_NAME.test(entry.name) && isAttrOps(entry.ops);
+};
 var isIgnoreEntry = (entry) => typeof entry === "string" || Array.isArray(entry) && entry.length > 0 && entry.every(isScalar);
 var listOf = (check) => (value) => Array.isArray(value) && value.every(check);
 var FORBID_CHECKS = [
   ["calls", checkStringList, "forbid.calls 必须是字符串数组"],
   ["columns", checkStringList, "forbid.columns 必须是字符串数组"],
   ["regex", checkStringList, "forbid.regex 必须是字符串数组"],
+  ["attrs", listOf(isAttrEntry), 'forbid.attrs 必须是 {"name": "属性名", "ops": ["<", "-"]} 对象数组'],
   ["values", listOf(isScalar), "forbid.values 只能是字符串或数字的数组(不支持 null / 布尔 / 对象)"],
   ["ignore", listOf(isIgnoreEntry), "forbid.ignore 只能是字符串或「字符串 / 数字数组」的数组"]
 ];
@@ -746,7 +760,6 @@ function forbidProblems(forbid) {
   for (const [key, valid, problem] of FORBID_CHECKS) if (forbid[key] !== void 0 && !valid(forbid[key])) problems.push(problem);
   return problems;
 }
-var isFilledString = (value) => typeof value === "string" && value.trim() !== "";
 var FIELD_CHECKS = [
   ["name", isFilledString, "缺少 name(规则名)", true],
   ["owner", isFilledString, "缺少 owner(属主路径)", true],
@@ -779,6 +792,7 @@ function normalizeForbid(forbid = {}) {
     calls: forbid.calls ?? [],
     regex: forbid.regex ?? [],
     columns: forbid.columns ?? [],
+    attrs: forbid.attrs ?? [],
     ignoreStrings: new Set(ignore.filter((entry) => typeof entry === "string")),
     ignoreSets: new Set(ignore.filter(Array.isArray).map((entry) => valueSetKey(entry.map(taggedValue))?.key).filter(Boolean))
   };
@@ -786,17 +800,24 @@ function normalizeForbid(forbid = {}) {
 function taggedValue(value) {
   return typeof value === "string" ? `s:${value}` : `n:${value}`;
 }
+function excludeOf(value, errors) {
+  if (value === void 0) return [];
+  if (checkStringList(value)) return value;
+  errors.push(registryError(1, '顶层 exclude 必须是路径片段字符串数组,例如 {"exclude": ["/gallery/"], "rules": [...]}。'));
+  return [];
+}
 function parseRegistry(text) {
   let json;
   try {
     json = JSON.parse(text);
   } catch (error) {
-    return { rules: [], errors: [registryError(jsonErrorLine(text, error), `不是合法的 JSON(${error.message})——请修正这一行附近的格式。${FORMAT_HINT}`)] };
+    return { rules: [], exclude: [], noise: [], errors: [registryError(jsonErrorLine(text, error), `不是合法的 JSON(${error.message})——请修正这一行附近的格式。${FORMAT_HINT}`)] };
   }
   if (!json || typeof json !== "object" || Array.isArray(json) || !Array.isArray(json.rules)) {
-    return { rules: [], errors: [registryError(1, `顶层必须是 {"rules": [...]}——${FORMAT_HINT}`)] };
+    return { rules: [], exclude: [], noise: [], errors: [registryError(1, `顶层必须是 {"rules": [...]}——${FORMAT_HINT}`)] };
   }
-  const errors = Object.keys(json).filter((key) => key !== "rules").map((key) => registryError(1, `顶层有不认识的字段 ${key}——顶层只能有 rules。`));
+  const errors = Object.keys(json).filter((key) => !TOP_KEYS.includes(key)).map((key) => registryError(1, `顶层有不认识的字段 ${key}——顶层只能有 ${TOP_KEYS.join(" / ")}。`));
+  const exclude = excludeOf(json.exclude, errors);
   const rules = [];
   const seenNames = /* @__PURE__ */ new Map();
   json.rules.forEach((raw, index) => {
@@ -809,7 +830,55 @@ function parseRegistry(text) {
     for (const problem of built.problems ?? []) errors.push(registryError(line, `${label}${problem}——${FORMAT_HINT}`));
     if (built.rule) rules.push(built.rule);
   });
-  return { rules, errors: [...errors, ...uniquenessErrors(rules)] };
+  const noise = parseNoise(json.noise, text);
+  return { rules, exclude, noise: noise.entries, errors: [...errors, ...uniquenessErrors(rules), ...noise.errors] };
+}
+function noiseLine(text, raw) {
+  const fallback = /"noise"\s*:/.exec(text);
+  const base = fallback ? fallback.index : 0;
+  const probe = typeof raw?.clone === "string" ? raw.clone : typeof raw?.reason === "string" ? raw.reason : null;
+  if (probe !== null) {
+    const at = text.indexOf(JSON.stringify(probe).slice(1, -1), base);
+    if (at !== -1) return lineAt(text, at);
+  }
+  return fallback ? lineAt(text, fallback.index) : 1;
+}
+function noiseShapeProblems(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return ["必须是一个对象"];
+  const problems = Object.keys(raw).filter((key) => !NOISE_KEYS.includes(key)).map((key) => `有不认识的字段 ${key}(只能写 ${NOISE_KEYS.join(" / ")})`);
+  if (!isFilledString(raw.reason)) problems.push("缺少 reason(写明为什么这不是业务规则)");
+  const kinds = ["values", "clone"].filter((key) => raw[key] !== void 0);
+  if (kinds.length !== 1) problems.push("values 与 clone 必须且只能写一个");
+  return problems;
+}
+function buildNoise(raw, line) {
+  const problems = noiseShapeProblems(raw);
+  if (problems.length > 0) return { problems };
+  if (raw.values !== void 0) {
+    if (!Array.isArray(raw.values) || !raw.values.every(isScalar)) return { problems: ["values 必须是字符串 / 数字数组"] };
+    const unique = [...new Set(raw.values.map(taggedValue))].sort();
+    if (unique.length < 2) return { problems: ["values 至少要有 2 个不同的值(与检测器的取值集合口径一致)"] };
+    const set = valueSetKey(unique) ?? { key: JSON.stringify(unique), display: `{${unique.map((value) => value.slice(2)).join(", ")}}` };
+    return { entry: { kind: "values", key: set.key, display: set.display, reason: raw.reason, line } };
+  }
+  if (!isFilledString(raw.clone)) return { problems: ["clone 必须是「相对路径::函数或 Class.method」字符串"] };
+  const target = parseTarget(raw.clone);
+  if (target.problem) return { problems: [target.problem] };
+  if (target.symbol === null) return { problems: [`clone 缺少 ::函数名(${raw.clone})`] };
+  return { entry: { kind: "clone", target, reason: raw.reason, line } };
+}
+function parseNoise(noise, text = "") {
+  if (noise === void 0) return { entries: [], errors: [] };
+  if (!Array.isArray(noise)) return { entries: [], errors: [registryError(noiseLine(text, null), `噪声登记 noise 必须是数组——${FORMAT_HINT}`)] };
+  const entries = [];
+  const errors = [];
+  noise.forEach((raw, index) => {
+    const line = noiseLine(text, raw);
+    const built = buildNoise(raw, line);
+    for (const problem of built.problems ?? []) errors.push(registryError(line, `噪声登记第 ${index + 1} 条${problem}——${FORMAT_HINT}`));
+    if (built.entry) entries.push(built.entry);
+  });
+  return { entries, errors };
 }
 function uniquenessErrors(rules) {
   const errors = [];
@@ -929,13 +998,28 @@ function cloneFindingsOf(members) {
   }
   return findings;
 }
-function cloneFindings(files, ownerFps, usage) {
+function isNoiseMember(member, noise) {
+  const { fns } = member.file.features;
+  let index = member.index;
+  while (index !== -1 && index !== void 0) {
+    if (noise.isCloneNoise(member.file, fns[index][2])) return true;
+    index = fns[index][5];
+  }
+  return false;
+}
+function withoutNoise(members, noise) {
+  if (!noise?.hasClones()) return members;
+  const kept = members.filter((member) => !isNoiseMember(member, noise));
+  if (kept.length < members.length) noise.add("registered", members.length - kept.length);
+  return kept;
+}
+function cloneFindings(files, ownerFps, usage, noise = null) {
   const groups = groupBy(files, (file) => file.features.fns.map(([key, line, name], index) => ({ key, line, name, index })));
   const cloneKeys = new Set([...groups].filter(([, members]) => fileCount(members) >= 2).map(([key]) => key));
   const findings = [];
   for (const key of cloneKeys) {
     if (ownerFps.has(key)) continue;
-    const members = groups.get(key).map((member) => ({ ...member, ...lineage(member, cloneKeys) }));
+    const members = withoutNoise(groups.get(key), noise).map((member) => ({ ...member, ...lineage(member, cloneKeys) }));
     for (const member of members) usage.mark(member.exemptBy);
     findings.push(...cloneFindingsOf(members.filter((member) => member.exemptBy === void 0)));
   }
@@ -949,14 +1033,22 @@ function valuesetFinding(member, other, count) {
     message: `${member.file.rel}:${member.line} 取值集合 ${member.display} 在 ${count} 个文件里各写一份(另见 ${other.file.rel}:${other.line})——请定义在一处并引用;确属不同口径写「霰弹豁免：<理由>」`
   };
 }
-function valuesetFindings(files, ownerKeys, usage) {
+function isNoiseGroup(key, all, noise) {
+  if (!noise) return false;
+  noise.seeValues(key);
+  if (fileCount(all) < 2) return false;
+  const kind = noise.valuesetKind(key);
+  if (kind) noise.add(kind, fileCount(all));
+  return Boolean(kind);
+}
+function valuesetFindings(files, ownerKeys, usage, noise = null) {
   const groups = groupBy(
     files,
     (file) => file.features.colls.filter((item) => item[4] === 1).map(([key, display, line]) => ({ key, display, line }))
   );
   const findings = [];
   for (const [key, all] of groups) {
-    if (ownerKeys.has(key) || fileCount(all) < 2) continue;
+    if (ownerKeys.has(key) || isNoiseGroup(key, all, noise) || fileCount(all) < 2) continue;
     const members = all.filter((member) => {
       const exemptBy = member.file.cover(member.line);
       usage.mark(exemptBy);
@@ -1010,7 +1102,7 @@ function fixtureErrors(rule, env) {
   return [registryError(rule.line, `规则「${rule.name}」的夹具 ${basename} 没有被任何 TS 测试(*.test.ts / *.test.tsx)读到——请在 TS 一侧的测试里读这份夹具。`)];
 }
 function hasForbid(forbid) {
-  return [forbid.values, forbid.calls, forbid.regex, forbid.columns].some((list) => list.length > 0);
+  return [forbid.values, forbid.calls, forbid.regex, forbid.columns, forbid.attrs].some((list) => list.length > 0);
 }
 function emptyOwnerErrors(rule, env) {
   if (!rule.owner.symbol || languageOf(rule.owner.path) !== "ts" || hasForbid(rule.forbid)) return [];
@@ -1078,6 +1170,83 @@ function ownerIngredients(rule, features) {
   for (const source of rule.forbid.regex) out.res.add(source);
   for (const value of rule.forbid.values) out.lits.add(taggedValue(value));
   return out;
+}
+
+// scripts/shotgun-noise.mjs
+var TEST_SUPPORT_FILE = /(?:\.(?:test-mocks|test-support|test-kit|mocks|fixtures?)|-test-kit)\.(?:ts|tsx|mts)$/;
+function isTestSupportFile(rel) {
+  return TEST_SUPPORT_FILE.test(rel);
+}
+var PUNCTUATION_ONLY = /^[^\p{L}\p{N}]*$/u;
+var SIGNED_ZERO = /* @__PURE__ */ new Set(["-0", "+0"]);
+var CHINESE_NUMERAL = /^[一二三四五六七八九十百千零〇两]+$/u;
+var TYPE_NAMES = /* @__PURE__ */ new Set([
+  "int",
+  "float",
+  "str",
+  "bool",
+  "bytes",
+  "number",
+  "string",
+  "boolean",
+  "bigint",
+  "symbol",
+  "object",
+  "undefined",
+  "function",
+  "null",
+  "list",
+  "dict",
+  "tuple",
+  "set"
+]);
+var BUILTIN_NOISE = [
+  ["punctuation", (member) => PUNCTUATION_ONLY.test(member) || SIGNED_ZERO.has(member)],
+  ["chinese-numeral", (member) => CHINESE_NUMERAL.test(member)],
+  ["type-name", (member) => TYPE_NAMES.has(member)]
+];
+function builtinNoiseOf(key) {
+  let tagged;
+  try {
+    tagged = JSON.parse(key);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(tagged) || tagged.length === 0) return null;
+  const members = tagged.map((value) => value === "null" ? "null" : String(value).slice(2));
+  const hit = BUILTIN_NOISE.find(([, matches]) => members.every(matches));
+  return hit ? hit[0] : null;
+}
+function noiseContext(entries = [], { cloneKeyOf = () => null } = {}) {
+  const values = new Map(entries.filter((entry) => entry.kind === "values").map((entry) => [entry.key, entry]));
+  const clones = new Map(entries.filter((entry) => entry.kind === "clone").map((entry) => [entry.target.key, entry]));
+  const counts = { builtin: 0, registered: 0 };
+  const matchedValues = /* @__PURE__ */ new Set();
+  return {
+    counts,
+    /** 这组取值是不是噪声:-> "builtin" | "registered" | null(内置优先)。 */
+    valuesetKind(key) {
+      if (builtinNoiseOf(key)) return "builtin";
+      if (values.has(key)) {
+        matchedValues.add(key);
+        return "registered";
+      }
+      return null;
+    },
+    /** 登记过的取值集合在本侧代码里出现过(哪怕只在一个文件里),不算陈旧。 */
+    seeValues(key) {
+      if (values.has(key)) matchedValues.add(key);
+    },
+    hasClones: () => clones.size > 0,
+    isCloneNoise(file, name) {
+      return clones.size > 0 && clones.has(cloneKeyOf(file, name));
+    },
+    add(kind, count) {
+      counts[kind] += count;
+    },
+    /** 登记了却在本侧代码里一处也没出现的取值集合(只提示)。 */
+    staleValues: () => [...values.values()].filter((entry) => !matchedValues.has(entry.key))
+  };
 }
 
 // scripts/shotgun-report.mjs
@@ -1154,13 +1323,19 @@ function collectProductionFiles({ cwd, targets, isTestFile, isIgnored = () => fa
   const all = new Set(targets.flatMap((target) => walk(path3.resolve(cwd, target), [])));
   return [...all].filter((abs) => {
     const rel = toPosix(path3.relative(cwd, abs));
-    return !rel.split("/").some((segment) => SKIPPED_DIRS.has(segment)) && !isTestFile(rel) && !isIgnored(abs, rel);
+    return !rel.split("/").some((segment) => SKIPPED_DIRS.has(segment)) && !isTestFile(rel) && !isTestSupportFile(rel) && !isIgnored(abs, rel);
   }).sort();
 }
-function loadRules(registryRoot, store) {
+function readRegistry(registryRoot) {
   const registryPath = registryRoot ? path3.join(registryRoot, REGISTRY_FILE) : null;
-  if (!registryPath || !existsSync3(registryPath)) return { owners: [], errors: [], found: false };
-  const { rules, errors } = parseRegistry(readFileSync3(registryPath, "utf8"));
+  if (!registryPath || !existsSync3(registryPath)) return { found: false, rules: [], exclude: [], noise: [], errors: [] };
+  return { found: true, ...parseRegistry(readFileSync3(registryPath, "utf8")) };
+}
+function excludedBy(exclude, rel) {
+  const padded = `/${rel}`;
+  return exclude.some((fragment) => padded.includes(fragment));
+}
+function loadRules({ rules, noise, errors }, registryRoot, store) {
   const env = { registryRoot, featuresOf: (abs) => store.get(abs), tsTestTexts: tsTestTextLoader(registryRoot) };
   const landing = validateRules(rules, env);
   const owners = rules.filter((rule) => languageOf(rule.owner.path) === "ts").map((rule) => {
@@ -1169,7 +1344,37 @@ function loadRules(registryRoot, store) {
     const features = existsSync3(ownerAbs) ? store.get(ownerAbs) : null;
     return { rule, ownerAbs, mirrors, ingredients: ownerIngredients(rule, features) };
   });
-  return { owners, errors: [...errors, ...landing], found: true };
+  const noiseErrors = noiseLandingErrors(noise, owners, { registryRoot });
+  return { owners, noise: noise.filter((entry) => !noiseErrors.has(entry)), errors: [...errors, ...landing, ...noiseErrors.values()] };
+}
+function textHasSymbol(abs, symbol) {
+  const name = symbol.slice(symbol.lastIndexOf(".") + 1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\w$])${name}(?![\\w$])`, "u").test(readFileSync3(abs, "utf8"));
+}
+function cloneTargetProblem(entry, { registryRoot }) {
+  const { target } = entry;
+  const abs = path3.resolve(registryRoot, target.path);
+  if (!existsSync3(abs) || !statSync3(abs).isFile()) return `噪声登记的 clone 文件 ${target.path} 不存在——已移动或删除，请更新或删掉这条登记。`;
+  if (textHasSymbol(abs, target.symbol)) return null;
+  return `噪声登记的 clone ${target.raw} 在文件里找不到 ${target.symbol}——已改名或删除，请更新或删掉这条登记。`;
+}
+function noiseLandingErrors(noise, owners, env) {
+  const errors = /* @__PURE__ */ new Map();
+  for (const entry of noise) {
+    if (entry.kind === "clone") {
+      const problem = cloneTargetProblem(entry, env);
+      if (problem) errors.set(entry, registryError(entry.line, problem));
+      continue;
+    }
+    const owner = owners.find((candidate) => candidate.ingredients.colls.has(entry.key));
+    if (owner) {
+      errors.set(
+        entry,
+        registryError(entry.line, `噪声登记的取值集合 ${entry.display} 是规则「${owner.rule.name}」的属主取值——属主规则不能同时登记为噪声，请删掉这条噪声登记。`)
+      );
+    }
+  }
+  return errors;
 }
 var OWNER_KINDS = [
   ["colls", "colls", (item, ing) => `取值集合 ${ing.colls.get(item[0])}`],
@@ -1217,22 +1422,33 @@ function ownerUnion(owners, set) {
 function sortFindings(findings) {
   return findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
 }
-function findAll(files, owners, usage) {
+function findAll(files, owners, usage, noise) {
   return [
     ...files.flatMap((file) => ownerFindingsFor(file, owners, usage)),
-    ...cloneFindings(files, ownerUnion(owners, "fps"), usage),
-    ...valuesetFindings(files, ownerUnion(owners, "colls"), usage)
+    ...cloneFindings(files, ownerUnion(owners, "fps"), usage, noise),
+    ...valuesetFindings(files, ownerUnion(owners, "colls"), usage, noise)
   ];
+}
+function noiseSummary(noise) {
+  const warnings = noise.staleValues().map(
+    (entry) => `${REGISTRY_FILE}:${entry.line} 噪声登记的取值集合 ${entry.display} 当前在 TS 代码里没有任何出处——只用于 Python 侧可忽略，否则已无用，可删掉这条登记`
+  );
+  return { ...noise.counts, warnings };
 }
 function scanShotgun(options) {
   const { ts, cwd, targets, isTestFile, isIgnored, minNodes = DEFAULT_MIN_NODES, cachePath = null, changedFiles: changedFiles2 = null } = options;
   const registryRoot = options.registryRoot ?? options.repoRoot ?? null;
   const store = openFeatureStore({ ts, cachePath, minNodes });
-  const files = collectProductionFiles({ cwd, targets, isTestFile, isIgnored }).map((abs) => ({ abs, rel: toPosix(path3.relative(cwd, abs)), features: store.get(abs) })).filter((file) => file.features);
-  const { owners, errors, found } = loadRules(registryRoot, store);
+  const registry = readRegistry(registryRoot);
+  const skipped = (abs, rel) => excludedBy(registry.exclude, rel) || (isIgnored?.(abs, rel) ?? false);
+  const files = collectProductionFiles({ cwd, targets, isTestFile, isIgnored: skipped }).map((abs) => ({ abs, rel: toPosix(path3.relative(cwd, abs)), features: store.get(abs) })).filter((file) => file.features);
+  const { owners, noise: noiseEntries, errors } = loadRules(registry, registryRoot, store);
   const exemptErrors = prepareExemptions(files);
   const usage = exemptionUsage();
-  const findings = sortFindings(findAll(files, owners, usage));
+  const noise = noiseContext(noiseEntries, {
+    cloneKeyOf: (file, name) => registryRoot ? `${toPosix(path3.relative(registryRoot, file.abs))}::${name}` : null
+  });
+  const findings = sortFindings(findAll(files, owners, usage, noise));
   const report = changedFiles2 ? buildReport(files, new Set(changedFiles2)) : [];
   store.save();
   return {
@@ -1240,7 +1456,8 @@ function scanShotgun(options) {
     hardErrors: [...errors, ...exemptErrors],
     report,
     exemptions: usage.count(),
-    registryFound: found,
+    noise: noiseSummary(noise),
+    registryFound: registry.found,
     stats: { files: files.length, ...store.stats }
   };
 }
@@ -1331,6 +1548,9 @@ ${file} [${rule}] 该文件全部霰弹位置(其中 ${added} 条为新增):`);
 }
 function reportExemptions(result) {
   if (result.exemptions > 0) console.log(`霰弹豁免在用 ${result.exemptions} 处。`);
+  const noise = result.noise ?? { builtin: 0, registered: 0, warnings: [] };
+  console.log(`检测器噪声忽略 ${noise.builtin + noise.registered} 处(内置 ${noise.builtin} / 登记 ${noise.registered})。`);
+  for (const warning of noise.warnings) console.log(`  提示:${warning}`);
 }
 function reportCandidates(result) {
   if (result.report.length === 0) return;

@@ -6,6 +6,7 @@ import {
   readHeaderPair,
   setHeaderPair,
 } from '@vibeterm/shared/http/mesh-headers';
+import { parseSetSessionHeader } from '@vibeterm/shared/http/session-cookies';
 import {
   appendNavTicketCookie,
   buildClearCookie,
@@ -24,7 +25,6 @@ import {
   type MeshRoles,
   getMeshRequestContext,
   isStandaloneRoles,
-  parseSetSessionHeader,
   requestDispatchContext,
   setMeshRequestContext,
 } from './mesh-deps';

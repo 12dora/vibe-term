@@ -19,7 +19,6 @@ import {
   isSessionAuthFailure,
   loginRequiredError,
   parseSessionSetCookie,
-  parseSetSessionHeader,
 } from './http';
 import { nodeLoginRequiredAuthError } from './nodes-upgrade';
 import { POP_ERROR_MESSAGE_EN, POP_ERROR_MESSAGE_ZH } from './session-pop';
@@ -47,12 +46,6 @@ describe('cookie parsing', () => {
 
   test('ignores unrelated cookies', () => {
     expect(parseSessionSetCookie('share_abc=1; Path=/')).toBeNull();
-  });
-
-  test('parses the internal set-session header', () => {
-    expect(parseSetSessionHeader('sid-1;3600')).toEqual({ sid: 'sid-1', maxAgeSec: 3600 });
-    expect(parseSetSessionHeader(';0')).toEqual({ sid: '', maxAgeSec: 0 });
-    expect(parseSetSessionHeader('garbage')).toBeNull();
   });
 });
 

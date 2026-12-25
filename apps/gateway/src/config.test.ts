@@ -20,7 +20,6 @@ import {
   parseTurnHost,
   parseTurnPort,
   parseTurnRelayPortRange,
-  parseVibeTermRoles,
   resolveTmuxBin,
 } from './config';
 
@@ -213,59 +212,6 @@ describe('config.gatewayOwnerToken', () => {
   test('rejects malformed owner tokens', async () => {
     await expect(loadConfigWith({ VIBETERM_GATEWAY_OWNER_TOKEN: 'not-a-token' })).rejects.toThrow(
       'exactly 32 bytes'
-    );
-  });
-});
-
-describe('parseVibeTermRoles', () => {
-  test('defaults to standalone and accepts the legal values', () => {
-    expect(parseVibeTermRoles(undefined)).toEqual({ node: false, relay: false });
-    expect(parseVibeTermRoles('standalone')).toEqual({ node: false, relay: false });
-    expect(parseVibeTermRoles('node')).toEqual({ node: true, relay: false });
-  });
-
-  test('accepts the relay roles', () => {
-    expect(parseVibeTermRoles('relay')).toEqual({ node: false, relay: true });
-    expect(parseVibeTermRoles('relay,node')).toEqual({ node: true, relay: true });
-  });
-
-  test('maps leftover hub,node to node and warns once', () => {
-    const warn = console.warn;
-    const messages: string[] = [];
-    console.warn = (...args: unknown[]) => {
-      messages.push(String(args[0]));
-    };
-    try {
-      expect(parseVibeTermRoles('hub,node')).toEqual({ node: true, relay: false });
-      expect(parseVibeTermRoles('hub,node')).toEqual({ node: true, relay: false });
-    } finally {
-      console.warn = warn;
-    }
-    expect(messages).toEqual([
-      '[roles] VIBETERM_ROLES=hub,node is no longer supported; running as node',
-    ]);
-  });
-
-  test('rejects anything else including pure hub and reordered roles', () => {
-    for (const raw of [
-      '',
-      '   ',
-      'hub',
-      'node,hub',
-      'standalone,node',
-      'hub,node,node',
-      'HUB,NODE',
-      'hub,relay',
-      'node,relay',
-      'relay,hub,node',
-    ]) {
-      expect(() => parseVibeTermRoles(raw)).toThrow('VIBETERM_ROLES');
-    }
-  });
-
-  test('names the legal role set in the error message', () => {
-    expect(() => parseVibeTermRoles('hub')).toThrow(
-      'VIBETERM_ROLES must be one of standalone | node | relay | relay,node'
     );
   });
 });

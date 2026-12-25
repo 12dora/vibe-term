@@ -1,3 +1,4 @@
+import { DC_HIGH_WATER_BYTES, DC_LOW_WATER_BYTES } from '@vibeterm/shared/link';
 import type { Carrier, CarrierSendResult } from '../../ws/carrier';
 import { fanoutMaxPendingBytes } from './channel-fanout';
 import {
@@ -12,8 +13,7 @@ import type { DataChannelLike } from './native';
 import { copyBytes, sendBinary, toUint8Array } from './native';
 import { rtcLog } from './rtc-log';
 
-export const DC_HIGH_WATER_BYTES = 4 * 1024 * 1024;
-export const DC_LOW_WATER_BYTES = 1 * 1024 * 1024;
+export { DC_HIGH_WATER_BYTES, DC_LOW_WATER_BYTES };
 export const DC_PRIORITY_QUEUE_CAP = 16;
 export const DC_REGULAR_QUEUE_CAP = 1;
 

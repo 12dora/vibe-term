@@ -7,6 +7,17 @@ import { b } from '@zorsh/zorsh';
 import { ERROR_PAYLOAD_DECODE_FAILED, WsBorshError } from './errors';
 import { HelloC2SSchema } from './schema';
 
+/** HELLO 里的客户端实现标识；`legacyWeb` 是缓存里的旧前端 bundle 仍在用的自称。 */
+export const WS_CLIENT_IMPL = {
+  web: 'vibeterm-fe',
+  legacyWeb: 'tmex-fe',
+  cli: 'vibeterm-cli',
+} as const;
+
+export function isWebFrontendClientImpl(clientImpl: string | null): boolean {
+  return clientImpl === WS_CLIENT_IMPL.web || clientImpl === WS_CLIENT_IMPL.legacyWeb;
+}
+
 export const HelloScreenIntentSchema = b.struct({
   requestId: b.bytes(16),
   deviceId: b.string(),

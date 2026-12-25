@@ -2,6 +2,9 @@
 
 import type { DeviceEventType, TmuxEventType, TmuxSession } from './tmux';
 
+/** 会话或凭证失效的 WS 关闭码（节点会话、分享凭证、exec 通道共用）。 */
+export const WS_CLOSE_LOGIN_REQUIRED = 4401;
+
 export interface StateSnapshotPayload {
   deviceId: string;
   session: TmuxSession | null;

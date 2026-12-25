@@ -7,6 +7,7 @@ import {
   decodeBase64url,
   encodeAdmitNodePayload,
 } from '@vibeterm/shared/auth';
+import { RELAY_PASSWORD_MIN_LENGTH } from '@vibeterm/shared/relay';
 import type { CliContext } from './context';
 import { CliError, NetworkError, NotFoundError, UsageError } from './errors';
 import type { HttpClient } from './http';
@@ -190,6 +191,13 @@ function rateLimitedError(body: Record<string, unknown>): CliError {
   return new CliError(`rate limited (${code})${wait}`, 1, undefined, code);
 }
 
+/** 加入口令过短：本地输入检查与服务端返回同一错误。 */
+export function enrollPasswordTooShort(): UsageError {
+  return new UsageError(
+    `enroll password must be at least ${RELAY_PASSWORD_MIN_LENGTH} characters (relay_password_too_short)`
+  );
+}
+
 const PASSWORD_CODE_ERRORS: Record<string, (body: Record<string, unknown>) => CliError> = {
   relay_password_invalid: () =>
     new CliError(
@@ -200,8 +208,7 @@ const PASSWORD_CODE_ERRORS: Record<string, (body: Record<string, unknown>) => Cl
     ),
   INVALID_URL: () => new UsageError('invalid relay url (INVALID_URL)'),
   MALFORMED: () => new UsageError('malformed enroll-password request (MALFORMED)'),
-  relay_password_too_short: () =>
-    new UsageError('enroll password must be at least 8 characters (relay_password_too_short)'),
+  relay_password_too_short: enrollPasswordTooShort,
   relay_password_unset: () =>
     new CliError(
       'enroll password is not set on the relay (relay_password_unset)',

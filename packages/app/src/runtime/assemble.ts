@@ -26,13 +26,17 @@ import {
 } from '../../../../apps/gateway/src/share/share-origins';
 import { getBaseVersion } from '../../../../apps/gateway/src/system/version';
 import type { LocalAuthContext } from '../lib/local-auth';
-import { type VibeTermRoles, isStandaloneRoles, parseVibeTermRoles } from '../lib/roles';
+import {
+  type VibeTermRoles,
+  isRelayOnly,
+  isStandaloneRoles,
+  parseVibeTermRoles,
+} from '../lib/roles';
 import { HttpsListener } from '../tls/https-listener';
 import type { TlsService } from '../tls/tls-service';
 import {
   MASTER_KEY_RECOVERY_HINT,
   createAssembleAuthSurface,
-  isRelayOnly,
   resolveLocalAuthEffective,
   syncLocalSiteNameFromMesh,
 } from './assemble-auth';
@@ -57,7 +61,7 @@ export {
   createProcessShutdown,
   installShutdownHandlers,
 } from './assemble-shutdown';
-export { MASTER_KEY_RECOVERY_HINT, isRelayOnly };
+export { MASTER_KEY_RECOVERY_HINT };
 
 export async function startTlsWithRecovery(
   tls: Pick<TlsService, 'startup' | 'stop'>

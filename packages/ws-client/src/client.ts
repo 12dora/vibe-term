@@ -64,7 +64,7 @@ export {
 } from './heartbeat-cadence';
 
 const DEFAULT_OPTIONS: BorshClientOptions = {
-  clientImpl: 'vibeterm-fe',
+  clientImpl: wsBorsh.WS_CLIENT_IMPL.web,
   clientVersion: getDefaultClientVersion(),
   maxFrameBytes: 1048576, // 1MB
   reconnectDelayMs: 1000,

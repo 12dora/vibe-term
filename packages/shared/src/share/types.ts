@@ -84,8 +84,6 @@ export const SHARE_ID_LENGTH = 22;
 
 /** 分享连接关闭码：终止 / 到期 / 窗口关闭。 */
 export const SHARE_WS_CLOSE_ENDED = 4410;
-/** 分享连接关闭码：凭证无效或缺失。 */
-export const SHARE_WS_CLOSE_LOGIN_REQUIRED = 4401;
 
 export const SHARE_LOG_PAGE_MAX_ENTRIES = 2000;
 export const SHARE_LOG_PAGE_MAX_BYTES = 2 * 1024 * 1024;

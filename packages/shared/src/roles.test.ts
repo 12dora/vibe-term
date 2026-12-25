@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  isRelayOnly,
   isRelayRoleName,
   isStandaloneRoles,
   isVibeTermRoleName,
   normalizeLegacyRoleName,
+  parseVibeTermRoleName,
+  parseVibeTermRoles,
   roleNameFromFlags,
   rolesFromName,
+  servesGatewayApp,
 } from './roles';
 
 const STANDALONE = { node: false, relay: false };
@@ -83,5 +87,74 @@ describe('isStandaloneRoles', () => {
     expect(isStandaloneRoles(NODE)).toBe(false);
     expect(isStandaloneRoles(RELAY)).toBe(false);
     expect(isStandaloneRoles(RELAY_NODE)).toBe(false);
+  });
+});
+
+const ROLE_ERROR = 'VIBETERM_ROLES must be one of standalone | node | relay | relay,node';
+
+describe('parseVibeTermRoles', () => {
+  // 必须排在前面：告警只打一次。
+  it('把 leftover hub,node 映射为 node 且只告警一次', () => {
+    const warn = console.warn;
+    const messages: string[] = [];
+    console.warn = (...args: unknown[]) => {
+      messages.push(String(args[0]));
+    };
+    try {
+      expect(parseVibeTermRoles('hub,node')).toEqual(NODE);
+      expect(parseVibeTermRoles('hub, node')).toEqual(NODE);
+      expect(parseVibeTermRoleName('  hub , node  ')).toBe('node');
+    } finally {
+      console.warn = warn;
+    }
+    expect(messages).toEqual([
+      '[roles] VIBETERM_ROLES=hub,node is no longer supported; running as node',
+    ]);
+  });
+
+  it('未设置、空串、纯空白都是 standalone', () => {
+    for (const raw of [undefined, '', '   ']) {
+      expect(parseVibeTermRoles(raw)).toEqual(STANDALONE);
+    }
+  });
+
+  it('接受四个合法值并去空白', () => {
+    expect(parseVibeTermRoles('standalone')).toEqual(STANDALONE);
+    expect(parseVibeTermRoles('node')).toEqual(NODE);
+    expect(parseVibeTermRoles('relay')).toEqual(RELAY);
+    expect(parseVibeTermRoles('relay,node')).toEqual(RELAY_NODE);
+    expect(parseVibeTermRoles('  node  ')).toEqual(NODE);
+  });
+
+  it('拒绝其它写法', () => {
+    for (const raw of [
+      'hub',
+      'node,hub',
+      'standalone,node',
+      'hub,node,node',
+      'HUB,NODE',
+      'hub,relay',
+      'node,relay',
+      'relay,hub,node',
+    ]) {
+      expect(() => parseVibeTermRoles(raw)).toThrow(ROLE_ERROR);
+    }
+  });
+
+  it('单个角色名只有 undefined 取默认值', () => {
+    expect(parseVibeTermRoleName(undefined)).toBe('standalone');
+    expect(() => parseVibeTermRoleName('')).toThrow(ROLE_ERROR);
+    expect(() => parseVibeTermRoleName('   ')).toThrow(ROLE_ERROR);
+  });
+});
+
+describe('isRelayOnly / servesGatewayApp', () => {
+  it('只有纯 relay 不承载网关应用面', () => {
+    for (const roles of [STANDALONE, NODE, RELAY_NODE]) {
+      expect(isRelayOnly(roles)).toBe(false);
+      expect(servesGatewayApp(roles)).toBe(true);
+    }
+    expect(isRelayOnly(RELAY)).toBe(true);
+    expect(servesGatewayApp(RELAY)).toBe(false);
   });
 });

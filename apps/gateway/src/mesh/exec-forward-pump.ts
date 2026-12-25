@@ -1,3 +1,4 @@
+import { WS_CLOSE_LOGIN_REQUIRED } from '@vibeterm/shared';
 import { isPopFailureCode } from '@vibeterm/shared/auth';
 import { LinkError, type LinkStream } from '@vibeterm/shared/link';
 
@@ -10,7 +11,7 @@ const DRAIN_POLL_MS = 100;
 const SEGMENT_MAX_BYTES = 64 * 1024;
 const SEGMENT_OWN_MIN_BYTES = 16 * 1024;
 const SEGMENT_INITIAL_BYTES = 1024;
-const PASSTHROUGH_EXEC_CLOSE_CODES = new Set([4400, 4401, 4403, 4408, 4409]);
+const PASSTHROUGH_EXEC_CLOSE_CODES = new Set([4400, WS_CLOSE_LOGIN_REQUIRED, 4403, 4408, 4409]);
 
 export type ExecForwardSocket = {
   send(data: Uint8Array): number | undefined;
@@ -29,10 +30,12 @@ export function execForwardCloseFor(info: StreamEnd): WsClose {
   const message = info.message ?? '';
   if (info.reason === 'rst') {
     if (message === 'unknown-stream-type') return { code: 4404, reason: 'exec_unsupported' };
-    if (message.startsWith('auth:')) return { code: 4401, reason: execAuthCloseReason(message) };
+    if (message.startsWith('auth:')) {
+      return { code: WS_CLOSE_LOGIN_REQUIRED, reason: execAuthCloseReason(message) };
+    }
     const passthrough = /^exec:(\d{4})$/.exec(message);
     const code = passthrough ? Number(passthrough[1]) : 0;
-    if (code === 4401) return { code, reason: 'NODE_LOGIN_REQUIRED' };
+    if (code === WS_CLOSE_LOGIN_REQUIRED) return { code, reason: 'NODE_LOGIN_REQUIRED' };
     if (PASSTHROUGH_EXEC_CLOSE_CODES.has(code)) return { code, reason: 'exec_closed' };
   }
   return { code: 4502, reason: 'NODE_UNREACHABLE' };
